@@ -34,8 +34,10 @@
 // - layers: the idle dim and the break screen cover the room.
 // - reset: Hold needs a fingertip for three seconds and then a tap (or
 //   Enter twice); a palm, two fingers or a short hold do nothing.
+// - old: a browser from before inert (as Test Lab's Pixel 6a WebView 95)
+//   still shows and plays the tab.
 // ONLY=layout,first,miss,tap,keys,fingers,band,cancel,basket,house,save,
-// hint,life,reduced,layers,reset runs some parts.
+// hint,life,reduced,layers,reset,old runs some parts.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -62,7 +64,7 @@ const evidence = fs.mkdtempSync(path.join(os.tmpdir(), "animal-house-"));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const KEY = "animal-sounds-house-v1";
 
-async function openHouse(browser, viewport = TABLET, { saved, storage = true, reduced = false } = {}) {
+async function openHouse(browser, viewport = TABLET, { saved, storage = true, reduced = false, noInert = false } = {}) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     hasTouch: true,
@@ -72,6 +74,9 @@ async function openHouse(browser, viewport = TABLET, { saved, storage = true, re
   const cdp = await context.newCDPSession(page);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  // A WebView from before inert (Chrome 101 and older; Test Lab's Pixel 6a
+  // had 95): the property does not exist.
+  if (noInert) await page.addInitScript(() => { delete HTMLElement.prototype.inert; });
   await page.addInitScript(([key, value, allowed]) => {
     const realNow = Date.now.bind(Date);
     let offset = 0;
@@ -979,6 +984,19 @@ async function checkLife(browser) {
   console.log("life: motion stops when still and when left; a long carry keeps the screen awake");
 }
 
+// ---------- an older WebView ----------
+
+async function checkOld(browser) {
+  const house = await openHouse(browser, PHONE, { noInert: true });
+  const state = await house.debug();
+  assert.ok(state.geometry && state.geometry.width > 300, `the room is laid out without inert: ${JSON.stringify(state.geometry)}`);
+  await house.putAway("block", "living.bin");
+  assert.equal((await house.debug()).state.place.block?.at, "living.bin", "and play works");
+  assert.deepEqual(house.errors, []);
+  await house.context.close();
+  console.log("old: the House tab lays out and plays in a browser without inert");
+}
+
 // ---------- the grown-ups' reset ----------
 
 async function checkReset(browser) {
@@ -1114,6 +1132,7 @@ async function checkReduced(browser) {
     if (runs("reduced")) await checkReduced(browser);
     if (runs("layers")) await checkLayers(browser);
     if (runs("reset")) await checkReset(browser);
+    if (runs("old")) await checkOld(browser);
     console.log(`House checks passed. Screenshots: ${evidence}`);
   } finally {
     await browser.close();

@@ -1178,8 +1178,8 @@ const HouseBoard = (() => {
       stageLayer.append(heart);
       const animation = heart.animate(reducedMotion()
         ? [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }]
-        : [{ opacity: 0, translate: "0 10px" }, { opacity: 1, translate: "0 -6px", offset: 0.3 }, { opacity: 1, translate: "0 -14px", offset: 0.75 }, { opacity: 0, translate: "0 -24px" }],
-      { duration: 1300, easing: "ease-out" });
+        : [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "translateY(-6px)", offset: 0.3 }, { opacity: 1, transform: "translateY(-14px)", offset: 0.75 }, { opacity: 0, transform: "translateY(-24px)" }],
+      { duration: 1300, easing: "ease-out", pseudoElement: "::before" });
       animation.onfinish = () => heart.remove();
     }
 

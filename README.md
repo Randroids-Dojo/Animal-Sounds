@@ -661,7 +661,11 @@ finger rests on the room); a long carry keeping the screen awake while a
 still finger lets it dim; reduced motion; and the idle dim and break screen
 covering the room's things (the room is its own stacking context, so the
 things' z-indexes stay inside it); and the grown-ups' Hold (a palm, two
-fingers, a short hold and an unanswered question do nothing). `ONLY=layout,first` runs some parts;
+fingers, a short hold and an unanswered question do nothing); and a browser
+from before `inert` (Chrome 101 and older, as the WebView 95 on Test Lab's
+Pixel 6a), where the tab must still show: pages are hidden and shown by the
+`inert` attribute, not the property, since older browsers would keep the
+attribute and the stylesheet hides inert pages. `ONLY=layout,first` runs some parts;
 screenshots are saved to a temporary folder named in the output.
 Run `node tests/browser-house-paint.cjs` to count the House tab's drawing
 in a trace, as for the Words tab: the carried thing has its own layer that

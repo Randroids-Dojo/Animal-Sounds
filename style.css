@@ -1550,11 +1550,11 @@ body[data-page="house"] #safe-area > div { background: none; }
 .house-thing.outlined .house-thing-shadow,
 .house-thing:focus-visible .house-thing-shadow {
   display: block;
-  scale: 1.5 2.4;
+  transform: translate(-50%, -50%) scale(1.5, 2.4);
   background: radial-gradient(closest-side, rgba(255, 246, 190, 0.95), rgba(255, 214, 90, 0.7) 55%, rgba(255, 214, 90, 0));
 }
 
-.house-thing.selected .house-thing-art { translate: 0 -10px; }
+.house-thing.selected .house-thing-art { transform: translateY(-10px); }
 .house-thing:focus-visible { outline: none; }
 
 /* Where the carried thing would land. */
@@ -1876,5 +1876,5 @@ body[data-page="house"] #safe-area > div { background: none; }
   .house-crumbs { transition: none; }
   .house-bubbles > span { animation-duration: 0.01s; }
   .house-home.pulsing { animation: none; box-shadow: 0 0 0 8px rgba(255, 214, 90, 0.75); }
-  .house-thing.selected .house-thing-art { translate: none; }
+  .house-thing.selected .house-thing-art { transform: none; }
 }

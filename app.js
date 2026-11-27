@@ -1194,7 +1194,9 @@ function showPage(page) {
   document.body.dataset.page = page;
   document.querySelectorAll(".app-screen").forEach((screen) => {
     screen.hidden = screen.id !== PAGE_SCREENS[page];
-    screen.inert = screen.hidden;
+    // The attribute, not the property: browsers from before inert keep the
+    // attribute otherwise, and the stylesheet hides inert screens.
+    screen.toggleAttribute("inert", screen.hidden);
   });
   if (changed) {
     stopLesson();
