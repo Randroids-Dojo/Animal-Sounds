@@ -23,6 +23,9 @@
   <script defer src="fish-tank.js"></script>
   <script defer src="word-game.js"></script>
   <script defer src="word-board.js"></script>
+  <script defer src="house-game.js"></script>
+  <script defer src="house-art.js"></script>
+  <script defer src="house-board.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body data-page="animals">
@@ -41,6 +44,7 @@
       <button type="button" data-page-target="puzzle" aria-pressed="false">🧩 <span class="tab-label">Puzzle</span></button>
       <button type="button" data-page-target="fish" aria-pressed="false">🐠 <span class="tab-label">Fish</span></button>
       <button type="button" data-page-target="words" aria-pressed="false">🅰️ <span class="tab-label">Words</span></button>
+      <button type="button" data-page-target="house" aria-pressed="false">🏠 <span class="tab-label">House</span></button>
     </nav>
   </header>
 
@@ -210,6 +214,31 @@
         <img class="words-picture" alt="">
         <div class="words-glow" aria-hidden="true"></div>
         <div class="words-table" aria-label="Letters"></div>
+      </section>
+      <section id="house-screen" class="app-screen" aria-label="Put it here" hidden inert>
+        <!-- house-board.js paints a room once per visit and moves the things
+             to put away over it; house-art.js draws everything. -->
+        <div class="house-room" hidden>
+          <canvas class="house-backdrop" aria-hidden="true"></canvas>
+          <div class="house-stage"></div>
+          <div class="house-keys"></div>
+          <div class="house-warm" aria-hidden="true"></div>
+          <button type="button" class="house-home" aria-label="House map"><span class="house-home-check" aria-hidden="true"></span></button>
+        </div>
+        <div class="house-map" hidden>
+          <div class="house-roof" aria-hidden="true"></div>
+          <div class="house-plan">
+            <button type="button" class="house-tile" data-room="laundry"><span class="house-tile-picture"></span><span class="house-tile-check" hidden></span><span class="house-tile-badges"></span></button>
+            <button type="button" class="house-tile" data-room="kitchen"><span class="house-tile-picture"></span><span class="house-tile-check" hidden></span><span class="house-tile-badges"></span></button>
+            <div class="house-hall">
+              <div class="house-hall-basket" aria-label="Carry basket" hidden></div>
+              <button type="button" class="house-replay" aria-label="Make a new mess" hidden></button>
+            </div>
+            <button type="button" class="house-tile" data-room="living"><span class="house-tile-picture"></span><span class="house-tile-check" hidden></span><span class="house-tile-badges"></span></button>
+            <button type="button" class="house-tile" data-room="playroom"><span class="house-tile-picture"></span><span class="house-tile-check" hidden></span><span class="house-tile-badges"></span></button>
+          </div>
+          <button type="button" class="house-reset" aria-label="Hold for three seconds to start the house over" hidden><span>Hold</span></button>
+        </div>
       </section>
     </div>
   </div>

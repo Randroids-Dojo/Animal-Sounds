@@ -71,9 +71,11 @@ const puzzleSuccess = document.getElementById("puzzle-success");
 const puzzleCuts = document.getElementById("puzzle-cuts");
 const puzzleHueRotate = document.getElementById("puzzle-hue-rotate");
 const pageTabs = document.querySelectorAll("[data-page-target]");
-const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen" };
+const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen" };
 const fishTankElement = document.getElementById("fish-tank");
 const wordsScreen = document.getElementById("words-screen");
+const houseScreen = document.getElementById("house-screen");
+const HOUSE_KEY = "animal-sounds-house-v1";
 let playViewport = { width: 0, height: 0, rotation: 0 };
 
 // Reuse the player for consecutive Sounds taps; release its iframe and
@@ -150,6 +152,7 @@ let fishTalkTimer = null;
 // The tank's sounds still playing, so leaving the tank can stop them.
 const fishSoundNodes = new Set();
 let wordBoard = null;
+let houseBoard = null;
 
 function saveScreenTime() {
   try {
@@ -445,6 +448,7 @@ async function init() {
   renderLessons();
   createFishTank();
   createWordBoard();
+  createHouseBoard();
   // The header's height, which the puzzle layout uses, settles with the font.
   document.fonts?.ready.then(positionPages);
   // A piece's box is its cell plus room for knobs on every side.
@@ -1209,7 +1213,7 @@ function showPage(page) {
     puzzleScreen.classList.remove("puzzle-complete");
     puzzleSuccess.classList.remove("playing");
     puzzleSuccess.hidden = true;
-    if (page !== "fish" && page !== "words") audioContext?.suspend();
+    if (page !== "fish" && page !== "words" && page !== "house") audioContext?.suspend();
   }
   positionPages();
   syncLiveTabs();
@@ -1236,6 +1240,7 @@ function positionPages() {
   document.body.style.setProperty("--play-height", `${height}px`);
   if (puzzle && currentPuzzle) layoutPuzzle(document.querySelector(".topbar").offsetHeight);
   if (document.body.dataset.page === "words") wordBoard?.resize();
+  if (document.body.dataset.page === "house") houseBoard?.resize();
 }
 
 // The board spans the portrait play surface less a small margin, and the tray
@@ -1686,26 +1691,31 @@ document.addEventListener("pointermove", (event) => {
   movePuzzlePiece(event);
   moveFishFollower(event);
   wordBoard?.pointerMove(event);
+  houseBoard?.pointerMove(event);
 }, { capture: true });
 document.addEventListener("pointerup", (event) => {
   endTileTap(event);
   endPuzzleDrag(event);
   endFishFollower(event);
   wordBoard?.pointerEnd(event);
+  houseBoard?.pointerEnd(event);
 }, { capture: true });
 document.addEventListener("pointercancel", (event) => {
   endTileTap(event);
   endPuzzleDrag(event);
   endFishFollower(event);
   wordBoard?.pointerEnd(event);
+  houseBoard?.pointerEnd(event);
 }, { capture: true });
 fishTankElement.addEventListener("pointerdown", beginFishFollower);
 wordsScreen.addEventListener("pointerdown", beginWordDrag);
+houseScreen.addEventListener("pointerdown", beginHouseDrag);
 pageTabs.forEach((tab) => {
   tab.addEventListener("click", () => showPage(tab.dataset.pageTarget));
 });
 document.addEventListener("lostpointercapture", (event) => {
   wordBoard?.lostCapture(event);
+  houseBoard?.lostCapture(event);
   const candidate = puzzleDragCandidates.get(event.pointerId);
   if (candidate && event.target === candidate.piece) puzzleDragCandidates.delete(event.pointerId);
   const drag = puzzleDrags.get(event.pointerId);
@@ -1992,6 +2002,7 @@ function syncWordBoard() {
 function syncLiveTabs() {
   syncFishTank();
   syncWordBoard();
+  syncHouseBoard();
 }
 
 function beginWordDrag(event) {
@@ -2020,6 +2031,65 @@ const wordSounds = {
   letter: (char) => sayLetter(char),
   preloadLetters: (chars) => chars.forEach(loadLetter),
   stopLetter: () => stopLetter(),
+};
+
+// ---------- House ----------
+
+function createHouseBoard() {
+  houseBoard = HouseBoard.create({
+    screen: houseScreen,
+    band: safeEdge,
+    dragSlop: DRAG_SLOP_PX,
+    touchLimits,
+    sound: houseSounds,
+    played: () => recordInteraction(),
+    reducedMotion,
+    // The house is saved on this device; without storage it lasts the visit.
+    load: () => localStorage.getItem(HOUSE_KEY),
+    save: (text) => localStorage.setItem(HOUSE_KEY, text),
+  });
+}
+
+// The house animates only while it is on screen and awake.
+function syncHouseBoard() {
+  if (!houseBoard) return;
+  const showing = document.body.dataset.page === "house" && idleDim.hidden && timeLimit.hidden
+    && overlay.hidden && !document.hidden;
+  if (showing) houseBoard.activate();
+  else houseBoard.deactivate();
+}
+
+function beginHouseDrag(event) {
+  if (event.pointerType !== "touch" && event.pointerType !== "mouse" && event.pointerType !== "pen") return;
+  if (event.button !== 0 || document.body.dataset.page !== "house" || !idleDim.hidden || !timeLimit.hidden) return;
+  if (inSafeArea(event.clientX, event.clientY)) return;
+  houseBoard?.pointerDown(event);
+}
+
+// Quiet sounds made on the spot, like the puzzle's click. Nothing buzzes.
+const houseSounds = {
+  pickup: () => tone("sine", 520, 780, 0.06, 0.04),
+  // The puzzle's wooden click as a thing settles into its home.
+  snap: playSnapSound,
+  // A soft slide back for a thing let go somewhere else.
+  miss: () => tone("sine", 320, 250, 0.16, 0.03),
+  // The sponge squeaks over the crumbs.
+  wipe: () => {
+    tone("triangle", 1500, 1900, 0.05, 0.016);
+    tone("sine", 2400, 2000, 0.04, 0.01, 0.03);
+  },
+  wash: () => [0, 1, 2, 3, 4, 5].forEach((i) => tone("sine", 600 + i * 90, 1100 + i * 90, 0.07, 0.03, i * 0.13)),
+  pair: () => {
+    tone("sine", 659.25, 659.25, 0.14, 0.06);
+    tone("sine", 880, 880, 0.22, 0.06, 0.12);
+  },
+  room: playSuccessChime,
+  house: () => {
+    playSuccessChime();
+    [783.99, 1046.5, 1318.5].forEach((frequency, index) => tone("sine", frequency, frequency, 0.32, 0.08, 0.5 + index * 0.13));
+  },
+  basket: () => tone("triangle", 260, 200, 0.12, 0.05),
+  step: () => tone("sine", 440, 520, 0.05, 0.03),
 };
 
 // ---------- Letter names ----------

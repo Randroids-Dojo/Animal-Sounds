@@ -39,9 +39,9 @@ The videos come from this YouTube playlist:
   SVG illustrations in `images/alphabet/`; phrase recordings are in `audio/alphabet/`.
 - Tap the large **Puzzle** tab in the header to open **Animal Puzzle**; tap the
   large **Sounds** tab to return. Swipe navigation is deliberately disabled so
-  dragging a puzzle piece cannot accidentally change pages. When eight labeled
+  dragging a puzzle piece cannot accidentally change pages. When nine labeled
   tabs do not fit in one row, as on a phone, the tabs show their pictures only
-  (the labels remain for screen readers), sized to fit eight across. On the
+  (the labels remain for screen readers), sized to fit nine across. On the
   tablet's 800 px portrait width each label sits under its picture; from about
   880 px wide the labels sit beside them. The title and **Today** timer sit in
   the top grip band, where they take no room from the pages.
@@ -220,6 +220,104 @@ The videos come from this YouTube playlist:
     a long one never dims the screen.
   - Drawing and touches are in `word-board.js`; the letters are the
     self-hosted Fredoka typeface.
+- The **House** tab ("Put it here") is a toy house of four rooms to tidy, for
+  children who cannot read yet. It follows the first-release design in
+  `Put-It-Here-Game-Design.pdf` (kept outside the repo), with the
+  differences listed at the end of this item. Rules and the rooms' layout
+  are in `house-game.js` (node-tested), all the drawing in `house-art.js`,
+  touches, motion, hints, the map and saving in `house-board.js`.
+  - Rooms and things: the living room (two books for the bookshelf or the
+    side table; a chunky block, a beach ball and a toy car for the toy bin
+    or the top of the bookshelf; a yellow mug and a striped sock for the
+    carry basket), the kitchen (three bowls that nest by size in any order,
+    three jars for the jar shelf, the mug for the sink, and crumbs on the
+    table for the sponge), the laundry room (two towels that fold and stack
+    on the folding mat, two shirts for the shirt basket, a sock for the sock
+    tray) and the playroom (two blocks and a ball for drawers marked with a
+    square and a circle, a picture book and a toy bunny for the shelf, a
+    train for its track or its cubby). 24 things and the sponge in all.
+    Things put away stay put.
+  - A new house opens in the living room. The chunky block next to the toy
+    bin wiggles once; picking it up opens the bin's lid a little and shows
+    the block's outline where it would go. The map button (a little house,
+    top left) leads to the house map: four room tiles off a hall, under a
+    roof.
+  - Touch and move: a thing is picked up as soon as a finger moves on it (no
+    hold), floats 20 px above the finger with a shadow where it would land,
+    and every home that takes it shows its outline. Only the home nearest
+    the landing point lights up, and it stays lit until the finger clearly
+    leaves it. Let go there and it snaps in with a click (140 ms, a tiny
+    settle); anywhere else, on a wrong or full home or on the floor, it
+    eases back in 180 ms with a soft sound, nothing lost and nothing saved.
+    Grab areas are at least 48 px, drop areas at least 64 px plus 14 px of
+    padding, and empty space grabs nothing. Only one thing moves at a time:
+    other fingers, a resting finger and a palm are ignored, and the grip
+    band picks nothing up. A cancelled touch, turning the screen, dimming,
+    hiding the app or leaving the tab puts a carried thing back.
+  - Tap instead: tap a thing (it rises and lights every home it can go to),
+    then tap a lit home; it travels there. Tap it again or blank space to
+    stop. A tap may drift up to 12 px, as on the Sounds tiles; a thing
+    nudged no further than that goes back and counts as a tap. With a keyboard or switch, focus a thing and press Enter, then
+    Enter on one of its homes (focus moves there); Escape stops. Focus then
+    moves on to the next thing to put away, or the map button; Enter on the
+    map button focuses the next room to visit, and Enter on a room its
+    first thing.
+  - The carry basket stands at the doorway only where it is useful: in the
+    living room while the mug or the sock lies about, and in the kitchen and
+    laundry room when it holds something for them. Putting a stray in the
+    basket clears it from the living room. On the map the basket shows in
+    the hall with what it holds, and each room's tile shows what is coming
+    to it. In the kitchen only the mug comes out of the basket; the sock
+    stays tucked away until the laundry room. The mug dropped in the sink
+    bubbles clean and hops onto the drying rack. The two socks pair on the
+    tray with a heart, whichever arrives first. The sponge wipes every crumb
+    patch it is drawn over (not the finger below it) and goes back to its
+    dish; a tapped sponge wipes across the table by itself.
+  - A room is ready when everything that started there has a home and the
+    kitchen's crumbs are gone: its light warms for a beat, a chime plays,
+    the map button gets a check and pulses, and its tile on the map gets a
+    check. No results screen. The house is ready when all four rooms are
+    and the basket is empty: a longer chime, and the house turns cozy
+    (evening windows, a warm glow, a cat asleep on the sofa) to visit
+    freely. A replay button in the hall then brings the second mess (the
+    same things, starting elsewhere), and the two messes take turns. Before
+    the house is finished, a grown-up can bring the mess back: hold
+    **Hold** (the map's top right corner, beside the roof and away from the
+    rooms) with one fingertip for three seconds, then tap it again within
+    four seconds when it reads "Tap to start over". A palm, two fingers or
+    letting go early does nothing; with keys, Enter twice.
+  - After the first whole tidy, a spare toy basket stands by the bookshelf
+    and can be moved to the rug (two large snap spots); it wiggles once to
+    say so. It takes toys, and in every mess two toys lie by the rug, so
+    with the basket there they need shorter trips. Nothing gets messier
+    while the app is away.
+  - Hints: after 6 quiet seconds, or two misses with the same thing, one
+    thing wiggles and one of its homes glows once, again every 8 seconds; in
+    a ready room the map button pulses instead, and on the map the next room
+    to visit (where the basket's things go first) wiggles. Hints wait while
+    a finger is on the room, and stop moving as soon as one touches it; a
+    swipe across empty floor or a palm starts the 6 seconds again. Reduced
+    motion swaps travel, wiggles and
+    sparkles for an instant move, an outline or a fade, and every cue shows
+    without sound.
+  - Saved on the device (`animal-sounds-house-v1`): where each thing is, the
+    crumbs, which mess, how many tidies, where the spare basket stands, and
+    the room or map last shown, once per thing put away and on each room
+    change. A save is replayed through the rules before it is trusted; a
+    muddled one starts a fresh house, and without storage the house lasts
+    the visit. Carrying, a tap that picks or puts a thing, the sponge and
+    the map count as play for screen time, every second of a long carry
+    included.
+  - Cheap to draw, like the other tabs: each room is painted once per visit
+    into one canvas (at most 1.5x, dropping to 1x if carrying drops frames),
+    each thing is drawn once into a small canvas and only ever moved, and
+    motion runs only while something moves.
+  - Differences from the design: plain JavaScript like the rest of the app,
+    not TypeScript; each thing on its own small moved canvas over the
+    painted room rather than one redrawn canvas, the way the tablet was
+    shown to draw the puzzle and the Words tab smoothly; the app's sounds
+    play as on the other tabs, with no separate sound switch; all art is
+    drawn in code, so there are no room packs to load.
 - The Puzzle tab stays in portrait when the device turns. It requests a native
   orientation lock where supported, and counter-rotates its play surface in
   kiosk WebViews that reject the lock. Piece sizes and completed slots stay
@@ -292,8 +390,9 @@ The videos come from this YouTube playlist:
   here), and a little in from the very edge if the corner itself does not
   respond.
 - Screen time starts only after an animal-tile tap, a moved puzzle piece, a
-  carried letter, or play in the fish tank (a tap, a lead, Feed or Change
-  water). After 45 seconds
+  carried letter, play in the fish tank (a tap, a lead, Feed or Change
+  water), or play in the house (a carry, a tap that picks or puts a thing,
+  or a room tile). After 45 seconds
   without any of these, the app dims and pauses the clock. The next tap only
   wakes the app; a following tile tap, puzzle move or tank play resumes
   counting. Watching the fish swim does not count.
@@ -542,6 +641,44 @@ slowed six times. Each check is first shown its fault (letters drawn into the
 page, a scaled carry, the board redrawn, slow motion) and must flag it. The
 header's Today timer is held still during the count; it redraws its strip
 once a second on every tab.
+Run `node tests/browser-house.cjs` to play the House tab with real touches,
+keys and a mouse: every room and the map on six screens (down to 320 px and
+both sideways, down to 568×320) with nine tabs in one row, everything to pick up clear of the
+grip band and the map button with 48 px grab areas, and nothing scrolling;
+the first move (the block wiggles, the bin opens, the block floats 20 px
+above the finger with its shadow at the finger, one home lit and kept lit
+until the finger clearly leaves, a near drop snapping in and saving once);
+wrong, full and floor drops easing back with no save and two misses bringing
+a hint; tap-to-place, its cancels and taps that drift; keys (and focus kept
+through a turn and the dim); a second finger, a resting finger
+and a palm; the grip band; a cancelled touch, turning, hiding, dimming and
+leaving mid-carry; the carry basket's trip through the map to the kitchen and
+laundry room, the mug's wash, the socks pairing and the sponge; the whole
+house by taps alone with the sound off and again by keys alone, the cozy
+house, the spare basket and the second mess; reloading mid-room with a full
+basket, a muddled save and no storage; hint timing (6 s, and none while a
+finger rests on the room); a long carry keeping the screen awake while a
+still finger lets it dim; reduced motion; and the idle dim and break screen
+covering the room's things (the room is its own stacking context, so the
+things' z-indexes stay inside it); and the grown-ups' Hold (a palm, two
+fingers, a short hold and an unanswered question do nothing). `ONLY=layout,first` runs some parts;
+screenshots are saved to a temporary folder named in the output.
+Run `node tests/browser-house-paint.cjs` to count the House tab's drawing
+in a trace, as for the Words tab: the carried thing has its own layer that
+only translates and is not redrawn, nothing else is redrawn while it is
+carried, no canvas is painted during the carry, and frame callbacks stay
+small with the CPU slowed six times. Each check is first shown its fault
+(the carried thing redrawn every frame, a scaled carry, part of the room
+redrawn every frame, slow motion) and must flag it. CSS-animated faults are
+not used: in headless Chrome they did not repaint every frame.
+`node --test tests/*.test.js` includes the house's rules
+(`tests/house-game.test.js`: the rooms and their things, every thing having
+a home, every stage and mess keeping things apart, on the floor and clear of
+furniture, the baskets and the map button, the block beside the bin, two toys
+by the rug in every mess, full homes, the strays and the carry basket, the
+mug's wash, nesting, stacking and pairing, the sponge, forty random orders of
+play all finishing the house, the second mess and the spare basket, saves
+coming back exactly and seventeen kinds of muddled save rejected).
 `node --test tests/*.test.js` includes the word game's rules
 (`tests/word-game.test.js`: which names are words, short and long words
 taking turns, the extra letters (how many, none from the word, none twice,
