@@ -287,6 +287,17 @@ The videos come from this YouTube playlist:
     rooms) with one fingertip for three seconds, then tap it again within
     four seconds when it reads "Tap to start over". A palm, two fingers or
     letting go early does nothing; with keys, Enter twice.
+  - Stars: the house is timed from the first thing put away (or the first
+    wipe of the crumbs) to the last, counting only play time: the timer
+    waits while the tab is left, the screen dims, a break is on or the app
+    is closed, and the time so far is saved. No clock shows while playing.
+    When the house is ready, one to three stars pop up over the room, each
+    with a rising chime, and fade on their own (nothing to tap away): three
+    within 6 minutes, two within 10, one for finishing at all
+    (`HouseGame.STAR_LIMITS_MS`). The stars and the time (as 4:12) then
+    wait in the map's hall above the replay button until the next mess.
+    A house begun before the timer existed starts timing at its next thing
+    put away.
   - After the first whole tidy, a spare toy basket stands by the bookshelf
     and can be moved to the rug (two large snap spots); it wiggles once to
     say so. It takes toys, and in every mess two toys lie by the rug, so
@@ -318,7 +329,8 @@ The videos come from this YouTube playlist:
     painted room rather than one redrawn canvas, the way the tablet was
     shown to draw the puzzle and the Words tab smoothly; the app's sounds
     play as on the other tabs, with no separate sound switch; all art is
-    drawn in code, so there are no room packs to load.
+    drawn in code, so there are no room packs to load; and, at the owner's
+    request, the timer and stars that the design left out.
 - The Puzzle tab stays in portrait when the device turns. It requests a native
   orientation lock where supported, and counter-rotates its play surface in
   kiosk WebViews that reject the lock. Piece sizes and completed slots stay
@@ -669,7 +681,10 @@ drawn into its own canvas at three sizes, and the map's room pictures, badges
 and buttons at four, with nothing touching the canvas's edge (the carry
 basket's handle and the map's washer and sofa were once cut off). For the old browser: pages are hidden and shown by the
 `inert` attribute, not the property, since older browsers would keep the
-attribute and the stylesheet hides inert pages. `ONLY=layout,first` runs some parts;
+attribute and the stylesheet hides inert pages. the timer and stars (no timing before the first thing, paused while the tab
+is left, kept through a reload, 3, 2 and 1 stars at 5, 8 and 12 minutes over
+the room and then in the hall with the time, a chime per star, and a new mess
+untimed); `ONLY=layout,first` runs some parts;
 screenshots are saved to a temporary folder named in the output.
 Run `node tests/browser-house-paint.cjs` to count the House tab's drawing
 in a trace, as for the Words tab: the carried thing has its own layer that

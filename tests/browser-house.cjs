@@ -35,12 +35,15 @@
 // - reset: Hold needs a fingertip for three seconds and then a tap (or
 //   Enter twice); a palm, two fingers or a short hold do nothing.
 // - nest: bowls put away little, big, middle sink inside each other.
+// - stars: the timer starts with the first thing put away, stops while
+//   the tab is left, survives a reload, and the finished house gets 3, 2
+//   or 1 stars by time, over the room and then in the hall.
 // - art: nothing drawn (things, baskets, fronts, the map's pictures and
 //   badges, the buttons' pictures) is cut off by its canvas.
 // - old: a browser from before inert (as Test Lab's Pixel 6a WebView 95)
 //   still shows and plays the tab.
 // ONLY=layout,first,miss,tap,keys,fingers,band,cancel,basket,house,save,
-// hint,life,reduced,layers,reset,old,art,nest runs some parts.
+// hint,life,reduced,layers,reset,old,art,nest,stars runs some parts.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -987,6 +990,97 @@ async function checkLife(browser) {
   console.log("life: motion stops when still and when left; a long carry keeps the screen awake");
 }
 
+// ---------- the timer and the stars ----------
+
+async function checkStars(browser) {
+  const house = await openHouse(browser, PHONE);
+  const { page } = house;
+  await wait(1500);
+  let state = await house.debug();
+  assert.equal(state.timing, false, "no timing before the first thing is put away");
+  assert.equal(state.elapsed, 0);
+  await house.putAway("block", "living.bin");
+  state = await house.debug();
+  assert.equal(state.timing, true, "the first thing put away starts the timer");
+  await wait(1200);
+  const running = (await house.debug()).elapsed;
+  assert.ok(running > 900 && running < 4000, `it counts: ${Math.round(running)} ms`);
+  // Away from the tab, it waits.
+  await page.evaluate(() => showPage("words"));
+  const away = (await house.debug()).elapsed;
+  await wait(2000);
+  assert.ok((await house.debug()).elapsed - away < 50, "it stops while the tab is left");
+  await page.evaluate(() => showPage("house"));
+  await wait(300);
+  const back = (await house.debug()).elapsed;
+  assert.ok(back - away < 600, `and goes on from where it was: ${Math.round(away)} -> ${Math.round(back)} ms`);
+  // And through a reload.
+  await wait(500);
+  const saved = (await house.debug()).elapsed;
+  await page.reload();
+  await page.locator(".tile").first().waitFor();
+  await house.tap({ x: PHONE.width / 2, y: PHONE.height / 2 });
+  await house.tap(await house.tabCenter("house"));
+  await house.until("the house comes back", (value) => value.view === "living" && value.geometry);
+  await page.evaluate(() => {
+    window.sounds = [];
+    for (const [name, make] of Object.entries(houseSounds)) {
+      houseSounds[name] = (...args) => {
+        window.sounds.push({ name, t: performance.now() });
+        return make(...args);
+      };
+    }
+  });
+  state = await house.debug();
+  assert.ok(state.timing && state.elapsed >= saved - 600 && state.elapsed < saved + 2500, `the time is kept through a reload: ${Math.round(saved)} -> ${Math.round(state.elapsed)} ms`);
+  // Finishing the house at different times: the stars over the room, then
+  // in the hall with the time.
+  const minute = 60 * 1000;
+  for (const [ms, stars] of [[5 * minute, 3], [8 * minute, 2], [12 * minute, 1]]) {
+    await page.evaluate((elapsed) => {
+      let next = HouseGame.fresh();
+      for (const roomId of ["living", "kitchen", "laundry", "playroom", "kitchen", "laundry"]) {
+        for (const id of HouseGame.ITEM_IDS) {
+          if (id === "car") continue;
+          const [home] = HouseGame.homesFor(next, id, roomId);
+          if (home) next = HouseGame.place(next, id, home, roomId).state;
+        }
+      }
+      next = HouseGame.wipe(next).state;
+      houseBoard.setState({ ...next, view: "living", elapsed });
+    }, ms);
+    await house.quiet();
+    await house.putAway("car", "living.bin");
+    state = await house.until(`${stars} stars show`, (value) => value.stars !== null, 2500);
+    assert.equal(state.stars, stars, `${ms / minute} minutes: ${stars} stars over the room`);
+    assert.equal(state.timing, false, "the timer stops with the last thing");
+    // Once all three have popped in.
+    await wait(1900);
+    await page.screenshot({ path: path.join(evidence, `stars-${stars}.png`) });
+    await house.until("the stars fade on their own", (value) => value.stars === null, 7000);
+    await house.goHome();
+    state = await house.debug();
+    assert.equal(state.hallStars?.earned, stars, `and ${stars} in the hall`);
+    assert.match(state.hallStars.time, /^\d+:\d\d$/, "with the time");
+    assert.equal(state.hallStars.time, `${Math.floor(Math.round(state.state.result.ms / 1000) / 60)}:${String(Math.round(state.state.result.ms / 1000) % 60).padStart(2, "0")}`);
+    await page.screenshot({ path: path.join(evidence, `stars-hall-${stars}.png`) });
+    await house.goRoom("living");
+  }
+  const sounds = await page.evaluate(() => window.sounds.filter((sound) => sound.name === "star").length);
+  assert.equal(sounds, 3 + 2 + 1, "a chime for each star earned");
+  // A new mess starts untimed, with no stars in the hall.
+  await house.goHome();
+  await house.tap(await house.center(".house-replay"));
+  state = await house.until("a new mess", (value) => value.view === "living" && !value.state.done);
+  assert.equal(state.timing, false);
+  assert.equal(state.elapsed, 0);
+  await house.goHome();
+  assert.equal((await house.debug()).hallStars, null, "no stars until the new mess is tidied");
+  assert.deepEqual(house.errors, []);
+  await house.context.close();
+  console.log("stars: timed from the first thing to the last, paused away, kept through a reload; 3, 2 and 1 stars by time");
+}
+
 // ---------- nested bowls ----------
 
 // Bowls dragged in the awkward order: the little one, then the big one
@@ -1221,6 +1315,7 @@ async function checkReduced(browser) {
     if (runs("old")) await checkOld(browser);
     if (runs("art")) await checkArt(browser);
     if (runs("nest")) await checkNest(browser);
+    if (runs("stars")) await checkStars(browser);
     console.log(`House checks passed. Screenshots: ${evidence}`);
   } finally {
     await browser.close();

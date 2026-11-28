@@ -1869,6 +1869,59 @@ body[data-page="house"] #safe-area > div { background: none; }
   opacity: 1;
 }
 
+/* Stars for a finished house: gold for each earned, pale for the rest.
+   They pop up over the room, then wait in the hall with the time. */
+.house-star {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 3l5.3 10.8 11.9 1.7-8.6 8.4 2 11.8L20 30.1 9.4 35.7l2-11.8-8.6-8.4 11.9-1.7z' fill='%23FFFFFF' fill-opacity='0.6' stroke='%23A89BB8' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.house-star.earned {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath d='M20 3l5.3 10.8 11.9 1.7-8.6 8.4 2 11.8L20 30.1 9.4 35.7l2-11.8-8.6-8.4 11.9-1.7z' fill='%23FFD34E' stroke='%23C98A1E' stroke-width='2.5' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.house-stars {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26%;
+  z-index: 99996;
+  display: flex;
+  justify-content: center;
+  gap: 0.1em;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 0.18em 0.35em;
+  border-radius: 0.5em;
+  background: radial-gradient(closest-side, rgba(255, 250, 232, 0.92), rgba(255, 250, 232, 0.7) 70%, rgba(255, 250, 232, 0));
+  font-size: clamp(56px, 17vw, 140px);
+  pointer-events: none;
+  will-change: opacity;
+}
+
+.house-stars[hidden],
+.house-hall-stars[hidden] { display: none; }
+
+.house-hall-stars {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 30px;
+}
+
+.house-time {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .house-spot-ghost,
   .house-spot-glow,

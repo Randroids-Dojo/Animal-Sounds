@@ -90,6 +90,17 @@ const HouseGame = (() => {
   const NEST_DROP = 3;
   const STACK_STEP = { "living.table": 30, "laundry.mat": 34 };
 
+  // Stars for how fast the house is tidied: timed from the first thing put
+  // away to the last, counting only time the tab is open and awake. Three
+  // within 6 minutes, two within 10, and one for finishing at all.
+  const STAR_LIMITS_MS = [6 * 60 * 1000, 10 * 60 * 1000];
+  const MAX_ELAPSED_MS = 24 * 60 * 60 * 1000;
+
+  function starsFor(ms) {
+    if (ms <= STAR_LIMITS_MS[0]) return 3;
+    return ms <= STAR_LIMITS_MS[1] ? 2 : 1;
+  }
+
   // The crumbs on the kitchen table, as little patches the sponge wipes.
   const CRUMB_REACH = 46;
 
@@ -324,6 +335,11 @@ const HouseGame = (() => {
       place: {},
       crumbs: false,
       done: false,
+      // The timer: whether the first thing has been put away, the play time
+      // since, and the finished house's time and stars.
+      started: false,
+      elapsed: 0,
+      result: null,
     };
   }
 
@@ -393,6 +409,7 @@ const HouseGame = (() => {
   function place(state, id, targetId, roomId) {
     if (!homesFor(state, id, roomId).includes(targetId)) return null;
     const next = copy(state);
+    next.started = true;
     const events = [];
     const target = TARGETS[targetId];
     next.place[id] = { at: targetId, slot: freeSlot(state, targetId) };
@@ -409,6 +426,7 @@ const HouseGame = (() => {
   function wipe(state) {
     if (state.crumbs) return null;
     const next = copy(state);
+    next.started = true;
     next.crumbs = true;
     const events = [{ type: "wiped" }];
     finishChecks(state, next, events);
@@ -422,7 +440,9 @@ const HouseGame = (() => {
     if (!before.done && houseReady(after)) {
       after.done = true;
       after.tidies = before.tidies + 1;
-      events.push({ type: "house" });
+      const ms = Math.round(after.elapsed);
+      after.result = { ms, stars: starsFor(ms) };
+      events.push({ type: "house", ms, stars: after.result.stars });
     }
   }
 
@@ -536,6 +556,19 @@ const HouseGame = (() => {
     // finished is marked so.
     if (data.done !== houseReady(state)) return null;
     state.done = data.done;
+    // The timer. Saves from before it had none: their timer starts at the
+    // next thing put away.
+    const started = data.started ?? false;
+    const elapsed = data.elapsed ?? 0;
+    if (typeof started !== "boolean") return null;
+    if (typeof elapsed !== "number" || !Number.isFinite(elapsed) || elapsed < 0 || elapsed > MAX_ELAPSED_MS) return null;
+    let result = data.result ?? null;
+    if (result !== null) {
+      if (typeof result !== "object" || !data.done || !Number.isFinite(result.ms) || result.ms < 0
+        || result.ms > MAX_ELAPSED_MS || result.stars !== starsFor(result.ms)) return null;
+      result = { ms: result.ms, stars: result.stars };
+    }
+    Object.assign(state, { started, elapsed, result });
     return state;
   }
 
@@ -549,6 +582,9 @@ const HouseGame = (() => {
       place: state.place,
       crumbs: state.crumbs,
       done: state.done,
+      started: state.started,
+      elapsed: Math.round(state.elapsed),
+      result: state.result,
     });
   }
 
@@ -627,6 +663,9 @@ const HouseGame = (() => {
     PLACES,
     LAYOUTS,
     CRUMB_REACH,
+    STAR_LIMITS_MS,
+    MAX_ELAPSED_MS,
+    starsFor,
     item,
     fresh,
     roomOf,

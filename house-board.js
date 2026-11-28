@@ -84,6 +84,8 @@ const HouseBoard = (() => {
     const hall = screen.querySelector(".house-hall");
     const replayButton = screen.querySelector(".house-replay");
     const resetButton = screen.querySelector(".house-reset");
+    const starsBox = screen.querySelector(".house-stars");
+    const hallStars = screen.querySelector(".house-hall-stars");
 
     let state = (() => {
       try {
@@ -126,6 +128,9 @@ const HouseBoard = (() => {
     const frameTimes = [];
     // For checks: what happened, in order.
     const log = [];
+    // When the timer's current stretch began (performance.now), while the
+    // house is being tidied and the tab is open and awake.
+    let timerSince = null;
 
     function note(type, detail = {}) {
       log.push({ type, t: performance.now(), ...detail });
@@ -140,7 +145,38 @@ const HouseBoard = (() => {
       }
     }
 
+    // ---------- The timer ----------
+
+    function elapsedNow() {
+      return state.elapsed + (timerSince === null ? 0 : performance.now() - timerSince);
+    }
+
+    // Adds the running stretch to the saved time.
+    function foldTimer() {
+      if (timerSince === null) return;
+      const now = performance.now();
+      state = { ...state, elapsed: Math.min(state.elapsed + now - timerSince, HouseGame.MAX_ELAPSED_MS) };
+      timerSince = now;
+    }
+
+    // Runs only between the first thing put away and the last, while the
+    // tab is showing and awake.
+    function syncTimer() {
+      const running = active && state.started && !state.done;
+      if (running && timerSince === null) timerSince = performance.now();
+      else if (!running && timerSince !== null) {
+        foldTimer();
+        timerSince = null;
+      }
+    }
+
+    function clockText(ms) {
+      const seconds = Math.round(ms / 1000);
+      return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    }
+
     function persist() {
+      foldTimer();
       try {
         options.save(HouseGame.serialize(state));
       } catch (_) { /* Play goes on for this visit. */ }
@@ -611,6 +647,14 @@ const HouseBoard = (() => {
           badge.append(HouseArt.itemIcon(thing, 34, density));
           return badge;
         }));
+      }
+      // A finished house shows its stars and its time in the hall.
+      const result = state.done ? state.result : null;
+      hallStars.hidden = !result;
+      if (result) {
+        hallStars.querySelectorAll(".house-star").forEach((star, index) => star.classList.toggle("earned", index < result.stars));
+        hallStars.querySelector(".house-time").textContent = clockText(result.ms);
+        hallStars.setAttribute("aria-label", `${result.stars} ${result.stars === 1 ? "star" : "stars"}, ${clockText(result.ms)}`);
       }
       replayButton.hidden = !state.done;
       if (!replayButton.firstChild) replayButton.append(HouseArt.iconCanvas("replay", 52, density));
@@ -1100,11 +1144,13 @@ const HouseBoard = (() => {
         scheduleHint();
         return;
       }
+      foldTimer();
       const result = HouseGame.place(state, id, targetId, roomId);
       if (!result) return;
       const placed = HouseGame.arrangement(state, targetId, stage, roomId, id)[id];
       const moving = HouseGame.arrangement(state, targetId, stage, roomId);
       state = result.state;
+      syncTimer();
       if (targetId === CARRY) carryShown = true;
       persist();
       misses.delete(id);
@@ -1216,6 +1262,7 @@ const HouseBoard = (() => {
       { duration: houseDone ? 2400 : 1500, easing: "ease-in-out" });
       placeHome();
       if (houseDone) {
+        showStars(state.result);
         later(() => {
           paintBackdrop();
           if (roomId === "living" && !things.has("spare")) {
@@ -1227,6 +1274,33 @@ const HouseBoard = (() => {
       later(() => {
         if (!drag) pulseHome();
       }, houseDone ? 2400 : 1600);
+    }
+
+    // The stars pop up over the room, one by one, and fade on their own:
+    // nothing to dismiss, nothing blocked.
+    function showStars(result) {
+      if (!result || !active) return;
+      starsBox.hidden = false;
+      starsBox.setAttribute("aria-label", `${result.stars} ${result.stars === 1 ? "star" : "stars"}`);
+      starsBox.getAnimations().forEach((animation) => animation.cancel());
+      [...starsBox.children].forEach((star, index) => {
+        star.classList.toggle("earned", index < result.stars);
+        star.getAnimations().forEach((animation) => animation.cancel());
+        const delay = 500 + index * 380;
+        star.animate(reducedMotion()
+          ? [{ opacity: 0 }, { opacity: 1 }]
+          : [{ transform: "scale(0.2) rotate(-30deg)", opacity: 0 }, { transform: "scale(1.25)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }],
+        { duration: 420, delay, easing: "ease-out", fill: "backwards" });
+        if (index < result.stars) later(() => sound.star(index), delay + 150);
+      });
+      note("stars", { stars: result.stars, ms: result.ms });
+      later(() => {
+        const fade = starsBox.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 600, fill: "forwards" });
+        fade.onfinish = () => {
+          starsBox.hidden = true;
+          fade.cancel();
+        };
+      }, 4600);
     }
 
     function pulseHome() {
@@ -1261,9 +1335,11 @@ const HouseBoard = (() => {
       sound.wipe();
       note("wipe", { left: crumbs.size });
       if (crumbs.size) return;
+      foldTimer();
       const result = HouseGame.wipe(state);
       if (!result) return;
       state = result.state;
+      syncTimer();
       persist();
       const table = stageRect(places().crumbs.hit);
       sparkle((table.left + table.right) / 2, (table.top + table.bottom) / 2);
@@ -1541,6 +1617,7 @@ const HouseBoard = (() => {
       if (!active || !state.done) return;
       played();
       state = HouseGame.replay(state);
+      syncTimer();
       sound.step();
       note("replay", { layout: state.layout });
       showRoom("living");
@@ -1584,6 +1661,7 @@ const HouseBoard = (() => {
     function confirmReset() {
       stopReset();
       state = { ...HouseGame.fresh(state.layout, { tidies: state.tidies, spare: state.spare }), view: "map" };
+      timerSince = null;
       persist();
       note("reset");
       buildMap();
@@ -1653,6 +1731,7 @@ const HouseBoard = (() => {
       stopReset();
       stopHintMotion();
       warm.getAnimations().forEach((animation) => animation.cancel());
+      starsBox.hidden = true;
       plan.querySelectorAll(".outlined").forEach((element) => element.classList.remove("outlined"));
       replayButton.classList.remove("outlined");
     }
@@ -1679,12 +1758,18 @@ const HouseBoard = (() => {
       active = true;
       if (state.view === "map") showMap({ quiet: true });
       else showRoom(state.view, { quiet: true });
+      syncTimer();
     }
 
     function deactivate() {
       if (!active) return;
       cancelAll();
       active = false;
+      // The timer stops while away, and the time so far is kept.
+      if (timerSince !== null) {
+        syncTimer();
+        persist();
+      }
       cancelAnimationFrame(frame);
       frame = null;
       lastTick = null;
@@ -1721,6 +1806,8 @@ const HouseBoard = (() => {
       showMap: () => showMap(),
       setState(next) {
         state = next;
+        timerSince = null;
+        syncTimer();
         if (active) (state.view === "map" ? showMap({ quiet: true }) : showRoom(state.view, { quiet: true }));
       },
       debug: () => ({
@@ -1736,6 +1823,10 @@ const HouseBoard = (() => {
         selected,
         carryShown,
         density: roomDensity,
+        elapsed: elapsedNow(),
+        timing: timerSince !== null,
+        stars: starsBox.hidden ? null : starsBox.querySelectorAll(".house-star.earned").length,
+        hallStars: hallStars.hidden ? null : { earned: hallStars.querySelectorAll(".house-star.earned").length, time: hallStars.querySelector(".house-time").textContent },
         origin: { left: origin.left, top: origin.top, width: origin.width, height: origin.height },
         geometry: geometry && { scale: geometry.scale, left: geometry.left, top: geometry.top, width: geometry.width, height: geometry.height, inner: { ...geometry.inner } },
         home: (() => {

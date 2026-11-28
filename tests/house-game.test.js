@@ -336,6 +336,55 @@ test("a save comes back exactly, and a muddled one is not trusted", () => {
   assert.deepEqual(HouseGame.load(JSON.stringify({ ...good, place: { mug: { at: "kitchen.rack", slot: 0 } } })).place, { mug: { at: "kitchen.rack", slot: 0 } });
 });
 
+test("the timer starts with the first thing put away and the stars follow the time", () => {
+  const minute = 60 * 1000;
+  assert.deepEqual([0, 6 * minute, 6 * minute + 1, 10 * minute, 10 * minute + 1, 60 * minute].map(HouseGame.starsFor), [3, 3, 2, 2, 1, 1]);
+  let state = HouseGame.fresh();
+  assert.deepEqual([state.started, state.elapsed, state.result], [false, 0, null], "nothing timed before the first thing");
+  for (const first of [["mug", CARRY, "living"], ["block", "living.bin", "living"]]) {
+    assert.equal(HouseGame.place(HouseGame.fresh(), ...first).state.started, true, `${first[0]} starts the timer`);
+  }
+  assert.equal(HouseGame.wipe(HouseGame.fresh()).state.started, true, "so does wiping the crumbs");
+  // The board keeps the time in the state; finishing records it.
+  for (const [ms, stars] of [[5 * minute, 3], [8 * minute, 2], [11 * minute, 1]]) {
+    const states = playThrough(HouseGame.fresh(), seeded(3));
+    const last = states.at(-2);
+    const result = (() => {
+      for (const roomId of ROOM_IDS) {
+        for (const id of ITEM_IDS) {
+          const [target] = HouseGame.homesFor({ ...last, elapsed: ms }, id, roomId);
+          if (target) return HouseGame.place({ ...last, elapsed: ms }, id, target, roomId);
+        }
+      }
+      return HouseGame.wipe({ ...last, elapsed: ms });
+    })();
+    assert.ok(result.events.some((event) => event.type === "house" && event.stars === stars && event.ms === ms));
+    assert.deepEqual(result.state.result, { ms, stars }, `${ms / minute} minutes earns ${stars}`);
+    const again = HouseGame.replay(result.state);
+    assert.deepEqual([again.started, again.elapsed, again.result], [false, 0, null], "a new mess starts untimed");
+  }
+});
+
+test("saves keep the timer, saves from before it load untimed, and a muddled timer is not trusted", () => {
+  const state = { ...HouseGame.place(HouseGame.fresh(), "block", "living.bin", "living").state, elapsed: 61234 };
+  assert.deepEqual(HouseGame.load(HouseGame.serialize(state)), state);
+  const old = JSON.parse(HouseGame.serialize(state));
+  delete old.started;
+  delete old.elapsed;
+  delete old.result;
+  const loaded = HouseGame.load(JSON.stringify(old));
+  assert.deepEqual([loaded.started, loaded.elapsed, loaded.result], [false, 0, null]);
+  assert.deepEqual(loaded.place, state.place, "with everything else kept");
+  const done = playThrough(HouseGame.fresh(), seeded(4)).at(-1);
+  assert.deepEqual(HouseGame.load(HouseGame.serialize(done)).result, done.result);
+  const good = JSON.parse(HouseGame.serialize(state));
+  for (const bad of [{ elapsed: -1 }, { elapsed: "61" }, { elapsed: 1e12 }, { started: "yes" }, { result: { ms: 1000, stars: 3 } }]) {
+    assert.equal(HouseGame.load(JSON.stringify({ ...good, ...bad })), null, JSON.stringify(bad));
+  }
+  const goodDone = JSON.parse(HouseGame.serialize(done));
+  assert.equal(HouseGame.load(JSON.stringify({ ...goodDone, result: { ms: 20 * 60 * 1000, stars: 3 } })), null, "stars that do not match the time");
+});
+
 test("the stage that suits a screen is the one that draws the room larger", () => {
   assert.equal(HouseGame.stageFor(316, 640), "portrait");
   assert.equal(HouseGame.stageFor(704, 1170), "portrait");
