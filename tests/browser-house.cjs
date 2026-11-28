@@ -517,6 +517,21 @@ async function checkKeys(browser) {
   await wait(400);
   const next = await page.evaluate(() => document.activeElement.dataset.id || document.activeElement.className);
   assert.ok(next && next !== "book-red", `focus moves on to the next thing: ${next}`);
+  // A quick player picks the next thing before focus would move on: the
+  // move must not pull focus off the home they are about to choose.
+  await house.quiet();
+  await page.evaluate(() => document.querySelector('.house-thing[data-id="car"]').focus());
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await house.quiet();
+  await page.evaluate(() => document.querySelector('.house-thing[data-id="ball"]').focus());
+  await page.keyboard.press("Enter");
+  assert.equal((await house.debug()).selected, "ball");
+  await wait(500);
+  assert.ok(await page.evaluate(() => Boolean(document.activeElement.dataset.target)), "focus stays on the ball's home");
+  await page.keyboard.press("Enter");
+  state = await house.quiet();
+  assert.ok(state.state.place.ball, "and Enter puts the ball there");
   await page.evaluate(() => document.querySelector(".house-home").focus());
   await page.keyboard.press("Enter");
   await house.until("the map", (value) => value.view === "map");
@@ -527,16 +542,16 @@ async function checkKeys(browser) {
   const thing = await page.evaluate(() => document.activeElement.dataset.id);
   assert.ok(thing, `and Enter on a room focuses a thing to put away there: ${thing}`);
   // Turning the screen and the dim keep focus on the same thing.
-  await page.evaluate(() => document.querySelector('.house-thing[data-id="ball"]').focus());
+  await page.evaluate(() => document.querySelector('.house-thing[data-id="book-blue"]').focus());
   await page.setViewportSize({ width: TABLET.height, height: TABLET.width });
   await house.until("laid out sideways", (value) => value.stage === "landscape");
   await wait(100);
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "ball", "focus stays on the ball when the screen turns");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "book-blue", "focus stays on the book when the screen turns");
   await page.evaluate(() => showIdleDim());
   await wait(80);
   await page.evaluate(() => wakeIdleScreen());
   await house.quiet();
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "ball", "and through the dim");
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.id), "book-blue", "and through the dim");
   assert.deepEqual(house.errors, []);
   await house.context.close();
   console.log("keys: focus and Enter pick a thing and put it in a home; Escape stops");

@@ -1484,6 +1484,8 @@ const HouseBoard = (() => {
     // After a thing is put away with keys, focus goes to the next thing to
     // put away, or the map button, unless it has been moved elsewhere since.
     function focusNextThing() {
+      // Already picking the next thing: leave focus where the player put it.
+      if (selected) return;
       const current = document.activeElement;
       if (current && current !== document.body && room.contains(current) && !keysLayer.contains(current)) return;
       if (current && current !== document.body && !room.contains(current)) return;
