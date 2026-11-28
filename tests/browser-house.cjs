@@ -35,6 +35,7 @@
 // - reset: Hold needs a fingertip for three seconds and then a tap (or
 //   Enter twice); a palm, two fingers or a short hold do nothing.
 // - nest: bowls put away little, big, middle sink inside each other.
+// - vary: each new mess scatters things anew, and a reload keeps the mess.
 // - stars: the timer starts with the first thing put away, stops while
 //   the tab is left, survives a reload, and the finished house gets 3, 2
 //   or 1 stars by time, over the room and then in the hall.
@@ -43,7 +44,7 @@
 // - old: a browser from before inert (as Test Lab's Pixel 6a WebView 95)
 //   still shows and plays the tab.
 // ONLY=layout,first,miss,tap,keys,fingers,band,cancel,basket,house,save,
-// hint,life,reduced,layers,reset,old,art,nest,stars runs some parts.
+// hint,life,reduced,layers,reset,old,art,nest,stars,vary runs some parts.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -177,6 +178,20 @@ async function openHouse(browser, viewport = TABLET, { saved, storage = true, re
     await quiet();
   };
   const saves = async () => (await debug()).log.filter((entry) => entry.type === "save").length;
+  // A spot on the floor clear of every thing and every home, by 24 px, as a
+  // finger on empty floor (each mess puts things somewhere new).
+  const emptyFloor = async () => {
+    const state = await debug();
+    const homes = await page.evaluate(() => houseBoard.targetsHere().map((target) => target.hit));
+    const busy = [...state.things.map((entry) => entry.grab), ...homes];
+    const { inner } = state.geometry;
+    for (let y = inner.bottom - 20; y > (inner.top + inner.bottom) / 2; y -= 12) {
+      for (let x = inner.left + 24; x < inner.right - 24; x += 12) {
+        if (!busy.some((box) => x > box.left - 24 && x < box.right + 24 && y > box.top - 24 && y < box.bottom + 24)) return screenOf(state, x, y);
+      }
+    }
+    throw new Error("no empty floor");
+  };
   const logOf = async (type) => (await debug()).log.filter((entry) => entry.type === type);
   const tabCenter = (name) => page.locator(`[data-page-target="${name}"]`).evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -215,7 +230,7 @@ async function openHouse(browser, viewport = TABLET, { saved, storage = true, re
   await quiet();
   return {
     context, page, cdp, errors, press, shift, lift, cancel, glide, line, tap, debug, until, quiet, screenOf, thing,
-    grabPoint, homes, homePoint, hitCenter, carry, putAway, saves, logOf, tabCenter, center, goHome, goRoom,
+    grabPoint, homes, homePoint, hitCenter, carry, putAway, saves, logOf, tabCenter, center, goHome, goRoom, emptyFloor,
   };
 }
 
@@ -436,7 +451,7 @@ async function checkTap(browser) {
   assert.equal(state.selected, "car", "a tap picks the car");
   assert.deepEqual([...state.lit].sort(), ["living.bin", "living.shelf-top"], "and lights every home it can go to");
   // Blank floor stops.
-  const blank = house.screenOf(state, state.geometry.inner.left + 30, state.geometry.inner.bottom - 20);
+  const blank = await house.emptyFloor();
   await house.tap(blank);
   assert.equal((await house.debug()).selected, null, "a tap on blank space stops");
   await house.tap(house.grabPoint(state, "car"));
@@ -460,7 +475,7 @@ async function checkTap(browser) {
   state = await house.debug();
   await drift(house.grabPoint(state, "car"));
   assert.equal((await house.debug()).selected, "car", "a drifting tap picks the car");
-  await drift(house.screenOf(state, state.geometry.inner.left + 30, state.geometry.inner.bottom - 20));
+  await drift(await house.emptyFloor());
   assert.equal((await house.debug()).selected, null, "a drifting tap on the floor stops");
   await drift(house.grabPoint(state, "car"));
   await drift(await house.homePoint("car", "living.bin"));
@@ -924,7 +939,7 @@ async function checkHint(browser) {
   const { page } = house;
   // A finger resting on the room holds the hint back.
   let state = await house.debug();
-  const blank = house.screenOf(state, state.geometry.inner.left + 40, state.geometry.inner.bottom - 30);
+  const blank = await house.emptyFloor();
   const before = (await house.logOf("hint")).length;
   await house.press(1, blank);
   await wait(7000);
@@ -942,7 +957,7 @@ async function checkHint(browser) {
   assert.ok(overlaps(pulses.at(-1).rect, bin.hit), "which glows once");
   await page.screenshot({ path: path.join(evidence, "hint.png") });
   // A swipe across blank floor, or a palm, brings the hints back too.
-  const quietFloor = house.screenOf(state, state.geometry.inner.left + 30, state.geometry.inner.bottom - 30);
+  const quietFloor = await house.emptyFloor();
   await house.press(2, quietFloor);
   await house.glide(2, house.line(quietFloor, { x: quietFloor.x + 120, y: quietFloor.y - 10 }, 8));
   await house.lift(2);
@@ -988,6 +1003,52 @@ async function checkLife(browser) {
   assert.deepEqual(house.errors, []);
   await house.context.close();
   console.log("life: motion stops when still and when left; a long carry keeps the screen awake");
+}
+
+// ---------- a new mess every time ----------
+
+async function checkVary(browser) {
+  const spotsOf = (state) => Object.fromEntries(state.things.filter((entry) => entry.movable).map((entry) => [entry.id, [Math.round(entry.x), Math.round(entry.y)]]));
+  const first = await openHouse(browser, PHONE);
+  const second = await openHouse(browser, PHONE);
+  const a = await first.debug();
+  const b = await second.debug();
+  assert.notEqual(a.state.seed, b.state.seed, "two new houses get different messes");
+  const moved = Object.keys(spotsOf(a)).filter((id) => JSON.stringify(spotsOf(a)[id]) !== JSON.stringify(spotsOf(b)[id]));
+  assert.ok(moved.length >= 5, `things start in different spots: ${moved.join(", ")}`);
+  await second.context.close();
+  // The same mess comes back after a reload.
+  const { page } = first;
+  await page.reload();
+  await page.locator(".tile").first().waitFor();
+  await first.tap({ x: PHONE.width / 2, y: PHONE.height / 2 });
+  await first.tap(await first.tabCenter("house"));
+  const again = await first.until("the house comes back", (value) => value.view === "living" && value.geometry);
+  assert.equal(again.state.seed, a.state.seed);
+  assert.deepEqual(spotsOf(again), spotsOf(a), "the same mess after a reload");
+  // A new mess after a finished house is somewhere new again.
+  await page.evaluate(() => {
+    let next = houseBoard.debug().state;
+    next = { ...HouseGame.fresh(next.layout, { seed: next.seed }), view: "living" };
+    for (const roomId of ["living", "kitchen", "laundry", "playroom", "kitchen", "laundry"]) {
+      for (const id of HouseGame.ITEM_IDS) {
+        const [home] = HouseGame.homesFor(next, id, roomId);
+        if (home) next = HouseGame.place(next, id, home, roomId).state;
+      }
+    }
+    next = HouseGame.wipe(next).state;
+    houseBoard.setState({ ...next, view: "map" });
+  });
+  await first.quiet();
+  await first.tap(await first.center(".house-replay"));
+  const replayed = await first.until("a new mess", (value) => value.view === "living" && !value.state.done && value.geometry);
+  assert.notEqual(replayed.state.seed, a.state.seed);
+  const movedAgain = Object.keys(spotsOf(a)).filter((id) => JSON.stringify(spotsOf(a)[id]) !== JSON.stringify(spotsOf(replayed)[id]));
+  assert.ok(movedAgain.length >= 5, `the next mess is different too: ${movedAgain.join(", ")}`);
+  await page.screenshot({ path: path.join(evidence, "new-mess.png") });
+  assert.deepEqual(first.errors, []);
+  await first.context.close();
+  console.log(`vary: each new mess scatters things anew (${moved.length} and ${movedAgain.length} of 7 moved), and a reload keeps the mess`);
 }
 
 // ---------- the timer and the stars ----------
@@ -1316,6 +1377,7 @@ async function checkReduced(browser) {
     if (runs("art")) await checkArt(browser);
     if (runs("nest")) await checkNest(browser);
     if (runs("stars")) await checkStars(browser);
+    if (runs("vary")) await checkVary(browser);
     console.log(`House checks passed. Screenshots: ${evidence}`);
   } finally {
     await browser.close();

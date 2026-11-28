@@ -100,12 +100,21 @@ test("each stage holds its furniture, homes and slots", () => {
   }));
 });
 
+// Each mess is checked on every stage: things start apart, on the floor,
+// clear of furniture, the baskets' places, the crumbs and the map button.
+// The hand-placed messes (saves from before scattering) and many seeds.
+const SEEDS = Array.from({ length: 400 }, (_, i) => (i * 2654435761) >>> 0);
+const MESSES = [
+  ...LAYOUTS.map((layout, index) => ({ label: `hand-placed mess ${index + 1}`, state: HouseGame.fresh(index) })),
+  ...SEEDS.map((seed, index) => ({ label: `seed ${seed}`, state: HouseGame.fresh(index % 2, { seed }) })),
+];
+
 test("in every mess and on every stage, things start apart, on the floor, clear of furniture and the map button", () => {
-  LAYOUTS.forEach((layout, layoutIndex) => STAGE_NAMES.forEach((stage) => ROOM_IDS.forEach((roomId) => {
+  MESSES.forEach(({ label: mess, state }) => STAGE_NAMES.forEach((stage) => ROOM_IDS.forEach((roomId) => {
     const place = PLACES[roomId][stage];
     const { width, height, floor } = STAGES[stage];
-    const state = HouseGame.fresh(layoutIndex);
-    const label = `mess ${layoutIndex + 1} ${stage} ${roomId}`;
+    const layout = LAYOUTS[state.layout];
+    const label = `${mess} ${stage} ${roomId}`;
     const ids = ITEM_IDS.filter((id) => ITEMS[id].room === roomId);
     assert.deepEqual([...layout.order[roomId]].sort(), [...ids].sort(), `${label}: hints know every thing`);
     const boxes = ids.map((id) => {
@@ -115,7 +124,11 @@ test("in every mess and on every stage, things start apart, on the floor, clear 
     });
     // Furniture, the carry basket at the door and both spots of the spare
     // basket.
-    const blocked = place.decor.filter((decor) => !FLOOR_DECOR.has(decor.art)).map((decor) => ({ id: decor.art, box: rect(decor.box) }));
+    // The toy bin's lid stands above the bin.
+    const blocked = place.decor.filter((decor) => !FLOOR_DECOR.has(decor.art)).map((decor) => {
+      const [x, y, w, h] = decor.box;
+      return { id: decor.art, box: decor.art === "bin" ? rect([x, y - 50, w, h + 50]) : rect(decor.box) };
+    });
     // The carry basket stands at the door of the rooms the strays come
     // from and go to.
     const [cx, cy] = place.carry;
@@ -143,24 +156,48 @@ test("in every mess and on every stage, things start apart, on the floor, clear 
 });
 
 test("the first thing to do is the chunky block, beside the toy bin", () => {
-  const state = HouseGame.fresh(0);
-  assert.deepEqual(HouseGame.hint(state, "living"), { item: "block", target: "living.bin" });
-  STAGE_NAMES.forEach((stage) => {
+  assert.deepEqual(HouseGame.hint(HouseGame.fresh(0), "living"), { item: "block", target: "living.bin" });
+  // Every scattered mess, and the first hand-placed one (the second, kept
+  // only for old saves, never had this).
+  MESSES.filter(({ state }) => state.seed !== null || state.layout === 0).forEach(({ label, state }) => STAGE_NAMES.forEach((stage) => {
     const [x, y] = HouseGame.startOf(state, "block", stage);
     const bin = rect(PLACES.living[stage].targets["living.bin"].hit);
     const gap = Math.max(bin.left - x, x - bin.right, bin.top - y, y - bin.bottom - 0);
-    assert.ok(gap < 160, `${stage}: the block is near the bin (${gap})`);
-  });
+    assert.ok(gap < 160, `${label} ${stage}: the block is near the bin (${gap})`);
+  }));
+});
+
+test("every new mess scatters things somewhere new, and the same mess comes back the same", () => {
+  STAGE_NAMES.forEach((stage) => ITEM_IDS.forEach((id) => {
+    const spots = new Set(SEEDS.slice(0, 40).map((seed) => HouseGame.startOf(HouseGame.fresh(0, { seed }), id, stage).join(",")));
+    assert.ok(spots.size >= 20, `${stage}: ${id} starts in many places (${spots.size} in 40 messes)`);
+  }));
+  const seed = SEEDS[7];
+  const again = HouseGame.load(HouseGame.serialize(HouseGame.fresh(0, { seed })));
+  assert.equal(again.seed, seed, "the seed is saved");
+  STAGE_NAMES.forEach((stage) => ITEM_IDS.forEach((id) => {
+    assert.deepEqual(HouseGame.startOf(again, id, stage), HouseGame.startOf(HouseGame.fresh(0, { seed }), id, stage), `${id} comes back in the same spot`);
+  }));
+  // A new mess is new; a save from before scattering keeps its spots.
+  const next = HouseGame.replay(HouseGame.fresh(0, { seed }), SEEDS[8]);
+  assert.equal(next.seed, SEEDS[8]);
+  assert.notDeepEqual(HouseGame.startOf(next, "ball", "portrait"), HouseGame.startOf(again, "ball", "portrait"));
+  const old = JSON.parse(HouseGame.serialize(HouseGame.fresh(1)));
+  delete old.seed;
+  assert.deepEqual(HouseGame.startOf(HouseGame.load(JSON.stringify(old)), "ball", "portrait"), LAYOUTS[1].portrait.ball);
+  for (const bad of [-1, 1.5, "7", 2 ** 32]) {
+    assert.equal(HouseGame.load(JSON.stringify({ ...old, seed: bad })), null, `seed ${bad} is not trusted`);
+  }
 });
 
 test("in every mess two toys lie by the rug, where the spare basket can stand", () => {
-  LAYOUTS.forEach((layout, index) => STAGE_NAMES.forEach((stage) => {
+  MESSES.forEach(({ label, state }) => STAGE_NAMES.forEach((stage) => {
     const [rx, ry] = PLACES.living[stage].spare.rug;
     const near = ["block", "ball", "car"].filter((id) => {
-      const [x, y] = HouseGame.startOf(HouseGame.fresh(index), id, stage);
+      const [x, y] = HouseGame.startOf(state, id, stage);
       return Math.hypot(x - rx, y - ry) < 260;
     });
-    assert.ok(near.length >= 2, `mess ${index + 1} ${stage}: ${near.join(", ")}`);
+    assert.ok(near.length >= 2, `${label} ${stage}: ${near.join(", ")}`);
   }));
 });
 

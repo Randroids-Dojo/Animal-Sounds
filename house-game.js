@@ -332,6 +332,9 @@ const HouseGame = (() => {
       tidies: keep.tidies || 0,
       spare: keep.spare || "wall",
       view: "living",
+      // Where things start in this mess: scattered from this number, or the
+      // mess's hand-placed spots when it is null (saves from before).
+      seed: Number.isInteger(keep.seed) ? keep.seed >>> 0 : null,
       place: {},
       crumbs: false,
       done: false,
@@ -498,8 +501,8 @@ const HouseGame = (() => {
 
   // A new mess in the same house, the other layout. The spare basket and
   // where it stands are kept.
-  function replay(state) {
-    return fresh(state.layout + 1, { tidies: state.tidies, spare: state.spare });
+  function replay(state, seed = null) {
+    return fresh(state.layout + 1, { tidies: state.tidies, spare: state.spare, seed });
   }
 
   function moveSpare(state, spot) {
@@ -535,8 +538,10 @@ const HouseGame = (() => {
     if (data.spare !== "wall" && data.spare !== "rug") return null;
     if (data.view !== "map" && !ROOM_IDS.includes(data.view)) return null;
     if (typeof data.crumbs !== "boolean" || typeof data.done !== "boolean") return null;
+    const seed = data.seed ?? null;
+    if (seed !== null && (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF)) return null;
     if (!data.place || typeof data.place !== "object" || Array.isArray(data.place)) return null;
-    const state = { ...fresh(layout, { tidies, spare: data.spare }), view: data.view, crumbs: data.crumbs };
+    const state = { ...fresh(layout, { tidies, spare: data.spare, seed }), view: data.view, crumbs: data.crumbs };
     const taken = new Set();
     for (const [id, at] of Object.entries(data.place)) {
       const thing = own(ITEMS, id);
@@ -579,6 +584,7 @@ const HouseGame = (() => {
       tidies: state.tidies,
       spare: state.spare,
       view: state.view,
+      seed: state.seed,
       place: state.place,
       crumbs: state.crumbs,
       done: state.done,
@@ -597,8 +603,146 @@ const HouseGame = (() => {
   // Where a thing starts in this mess, on this stage.
   function startOf(state, id, stage) {
     if (id === SPONGE.id) return PLACES.kitchen[stage].sponge;
-    const spot = layoutOf(state)[stage][id];
+    if (state.seed !== null && state.seed !== undefined) return scatterRoom(state.seed, ITEMS[id].room, stage)[id];
+    return layoutSpot(state.layout, id, stage);
+  }
+
+  function layoutSpot(layout, id, stage) {
+    const spot = LAYOUTS[layout % LAYOUTS.length][stage][id];
     return spot === "sofa" ? PLACES.living[stage].sofa : spot;
+  }
+
+  // ---------- Scattering a new mess ----------
+  // Every mess puts things in new spots, worked out from the mess's seed so
+  // the same mess comes back after a reload or a turn of the screen. Things
+  // lie on the floor apart from each other and clear of the furniture, the
+  // baskets' places, the crumbs and the map button; the chunky block lies
+  // near the toy bin, so the first move stays short; two toys lie by the
+  // rug, where the spare basket can stand; and the mug, and sometimes a
+  // book, may be left on the sofa.
+  const FLOOR_DECOR = new Set(["rug", "round-rug", "track"]);
+  const APART = 22;
+  const CLEAR = 10;
+  const BLOCK_NEAR_BIN = 140;
+  const BY_THE_RUG = 240;
+  const scattered = new Map();
+
+  function rng(seed) {
+    let value = seed >>> 0;
+    return () => {
+      value = (value + 0x6D2B79F5) | 0;
+      let t = Math.imul(value ^ (value >>> 15), 1 | value);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function nameHash(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return hash >>> 0;
+  }
+
+  const rect = ([left, top, width, height]) => ({ left, top, right: left + width, bottom: top + height });
+  const footBox = ([x, y], [w, h]) => ({ left: x - w / 2, right: x + w / 2, top: y - h, bottom: y });
+  const overlaps = (a, b, pad = 0) => Math.min(a.right + pad, b.right) - Math.max(a.left - pad, b.left) > 0
+    && Math.min(a.bottom + pad, b.bottom) - Math.max(a.top - pad, b.top) > 0;
+
+  // What things must stay clear of in a room, on a stage.
+  function blockedIn(roomId, stage) {
+    const place = PLACES[roomId][stage];
+    // The toy bin's lid stands above the bin itself.
+    const blocked = place.decor.filter((decor) => !FLOOR_DECOR.has(decor.art)).map((decor) => {
+      const [x, y, w, h] = decor.box;
+      return decor.art === "bin" ? rect([x, y - 50, w, h + 50]) : rect(decor.box);
+    });
+    if (STRAYS.some((id) => ITEMS[id].room === roomId || ITEMS[id].to === roomId)) {
+      const [x, y] = place.carry;
+      blocked.push(rect([x - 88, y - 124, 176, 124]));
+    }
+    if (roomId === "living") Object.values(place.spare).forEach(([x, y]) => blocked.push(rect([x - 75, y - 104, 150, 104])));
+    if (roomId === "kitchen") blocked.push(rect(place.crumbs.hit));
+    blocked.push(rect([0, 0, 130, 130]));
+    return blocked;
+  }
+
+  function scatterRoom(seed, roomId, stage) {
+    const key = `${seed}:${roomId}:${stage}`;
+    if (scattered.has(key)) return scattered.get(key);
+    const random = rng(seed ^ nameHash(`${roomId}/${stage}`));
+    const result = tryScatter(random, roomId, stage) || Object.fromEntries(ITEM_IDS
+      .filter((id) => ITEMS[id].room === roomId).map((id) => [id, layoutSpot(0, id, stage)]));
+    scattered.set(key, result);
+    return result;
+  }
+
+  function tryScatter(random, roomId, stage) {
+    const { width, height, floor } = STAGES[stage];
+    const place = PLACES[roomId][stage];
+    const blocked = blockedIn(roomId, stage);
+    const boxes = [];
+    const result = {};
+    const pick = (low, high) => low + (high - low) * random();
+    const fits = (id, spot, onFloor = true) => {
+      const box = footBox(spot, ITEMS[id].size.rest);
+      if (box.left < CLEAR || box.right > width - CLEAR || box.top < 0 || box.bottom > height - 6) return false;
+      if (onFloor && (spot[1] < floor + 50 || blocked.some((other) => overlaps(box, other, CLEAR)))) return false;
+      return !boxes.some((other) => overlaps(box, other, APART));
+    };
+    const put = (id, spot) => {
+      result[id] = spot;
+      boxes.push(footBox(spot, ITEMS[id].size.rest));
+    };
+    // Tries spots in an area until one fits; extra adds a test of its own.
+    const scatter = (id, area = {}, extra = () => true) => {
+      const left = Math.max(area.left ?? 0, 0);
+      const right = Math.min(area.right ?? width, width);
+      const top = Math.max(area.top ?? floor + 50, floor + 50);
+      const bottom = Math.min(area.bottom ?? height, height);
+      for (let tries = 0; tries < 400; tries += 1) {
+        const spot = [Math.round(pick(left, right)), Math.round(pick(top, bottom))];
+        if (fits(id, spot) && extra(spot)) {
+          put(id, spot);
+          return true;
+        }
+      }
+      return false;
+    };
+    const ids = ITEM_IDS.filter((id) => ITEMS[id].room === roomId);
+    for (let i = ids.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    if (roomId === "living") {
+      // The block near the toy bin.
+      const bin = rect(place.targets["living.bin"].hit);
+      if (!scatter("block", { left: bin.left - 260, right: bin.right + 260, top: bin.top - 200, bottom: bin.bottom + 200 },
+        ([x, y]) => Math.max(bin.left - x, x - bin.right, bin.top - y, y - bin.bottom, 0) <= BLOCK_NEAR_BIN)) return null;
+      // Two toys by the rug, the block counting if it is there already.
+      const [rx, ry] = place.spare.rug;
+      const near = (spot) => Math.hypot(spot[0] - rx, spot[1] - ry) < BY_THE_RUG;
+      const toys = ["ball", "car"].sort(() => random() - 0.5);
+      const wanted = near(result.block) ? 1 : 2;
+      for (const id of toys.slice(0, wanted)) {
+        if (!scatter(id, { left: rx - BY_THE_RUG, right: rx + BY_THE_RUG, top: ry - BY_THE_RUG, bottom: ry + BY_THE_RUG }, near)) return null;
+      }
+      // The mug, and now and then a book, left on the sofa.
+      const sofa = place.decor.find((decor) => decor.art === "sofa").box;
+      const onSofa = ["mug"].concat(random() < 0.3 ? [random() < 0.5 ? "book-blue" : "book-red"] : []);
+      for (const id of onSofa) {
+        if (random() < (id === "mug" ? 0.5 : 1)) {
+          const [w] = ITEMS[id].size.rest;
+          for (let tries = 0; tries < 60 && !result[id]; tries += 1) {
+            const spot = [Math.round(pick(sofa[0] + 34 + w / 2, sofa[0] + sofa[2] - 34 - w / 2)), place.sofa[1]];
+            if (fits(id, spot, false)) put(id, spot);
+          }
+        }
+      }
+    }
+    for (const id of ids) {
+      if (!result[id] && !scatter(id)) return null;
+    }
+    return result;
   }
 
   // The feet of what is in a target, in its slots or piled and nested.
@@ -666,6 +810,8 @@ const HouseGame = (() => {
     STAR_LIMITS_MS,
     MAX_ELAPSED_MS,
     starsFor,
+    scatterRoom,
+    blockedIn,
     item,
     fresh,
     roomOf,

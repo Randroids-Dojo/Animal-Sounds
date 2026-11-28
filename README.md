@@ -238,6 +238,16 @@ The videos come from this YouTube playlist:
     square and a circle, a picture book and a toy bunny for the shelf, a
     train for its track or its cubby). 24 things and the sponge in all.
     Things put away stay put.
+  - Every new mess is different: things are scattered to new spots each
+    time a house begins (a new house, the replay button or a grown-up's
+    start-over), worked out from a number saved with the house, so a reload
+    or a turn of the screen brings back the same mess. They lie on the
+    floor apart from each other, clear of the furniture, the toy bin's lid,
+    the baskets' places, the crumbs and the map button; the chunky block
+    always lies near the toy bin, two toys always lie by the rug, and the
+    mug (and now and then a book) may be left on the sofa
+    (`HouseGame.scatterRoom`). A house begun before scattering keeps its
+    hand-placed spots until it is finished.
   - A new house opens in the living room. The chunky block next to the toy
     bin wiggles once; picking it up opens the bin's lid a little and shows
     the block's outline where it would go. The map button (a little house,
@@ -280,8 +290,8 @@ The videos come from this YouTube playlist:
     check. No results screen. The house is ready when all four rooms are
     and the basket is empty: a longer chime, and the house turns cozy
     (evening windows, a warm glow, a cat asleep on the sofa) to visit
-    freely. A replay button in the hall then brings the second mess (the
-    same things, starting elsewhere), and the two messes take turns. Before
+    freely. A replay button in the hall then brings a new mess (the same
+    things, scattered somewhere new). Before
     the house is finished, a grown-up can bring the mess back: hold
     **Hold** (the map's top right corner, beside the roof and away from the
     rooms) with one fingertip for three seconds, then tap it again within
@@ -684,7 +694,8 @@ basket's handle and the map's washer and sofa were once cut off). For the old br
 attribute and the stylesheet hides inert pages. the timer and stars (no timing before the first thing, paused while the tab
 is left, kept through a reload, 3, 2 and 1 stars at 5, 8 and 12 minutes over
 the room and then in the hall with the time, a chime per star, and a new mess
-untimed); `ONLY=layout,first` runs some parts;
+untimed); each new mess scattering things anew and a reload keeping it;
+`ONLY=layout,first` runs some parts;
 screenshots are saved to a temporary folder named in the output.
 Run `node tests/browser-house-paint.cjs` to count the House tab's drawing
 in a trace, as for the Words tab: the carried thing has its own layer that
@@ -697,11 +708,14 @@ not used: in headless Chrome they did not repaint every frame.
 `node --test tests/*.test.js` includes the house's rules
 (`tests/house-game.test.js`: the rooms and their things, every thing having
 a home, every stage and mess keeping things apart, on the floor and clear of
-furniture, the baskets and the map button, the block beside the bin, two toys
-by the rug in every mess, full homes, the strays and the carry basket, the
+furniture, the bin's lid, the baskets and the map button, the block beside
+the bin and two toys by the rug, for both hand-placed messes and 400
+scattered ones on both stages; each thing starting in many places over 40
+messes, the same mess coming back from its saved number, and bad numbers
+rejected; full homes, the strays and the carry basket, the
 mug's wash, nesting, stacking and pairing, the sponge, forty random orders of
 play all finishing the house, the second mess and the spare basket, saves
-coming back exactly and seventeen kinds of muddled save rejected).
+coming back exactly and twenty-five kinds of muddled save rejected).
 `node --test tests/*.test.js` includes the word game's rules
 (`tests/word-game.test.js`: which names are words, short and long words
 taking turns, the extra letters (how many, none from the word, none twice,

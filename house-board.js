@@ -87,13 +87,17 @@ const HouseBoard = (() => {
     const starsBox = screen.querySelector(".house-stars");
     const hallStars = screen.querySelector(".house-hall-stars");
 
-    let state = (() => {
+    const loaded = (() => {
       try {
         return HouseGame.load(readSave());
       } catch (_) {
         return null;
       }
-    })() || HouseGame.fresh();
+    })();
+    let state = loaded || HouseGame.fresh(0, { seed: newSeed() });
+    // A new house is saved as soon as it shows, so a reload brings back the
+    // same mess.
+    let unsaved = !loaded;
     {
       const density = Math.min(window.devicePixelRatio || 1, SPRITE_DENSITY);
       home.prepend(HouseArt.iconCanvas("home", 44, density));
@@ -135,6 +139,11 @@ const HouseBoard = (() => {
     function note(type, detail = {}) {
       log.push({ type, t: performance.now(), ...detail });
       if (log.length > 200) log.shift();
+    }
+
+    // A new mess's seed: where everything starts in it.
+    function newSeed() {
+      return Math.floor((options.random || Math.random)() * 0x100000000) >>> 0;
     }
 
     function readSave() {
@@ -1616,7 +1625,7 @@ const HouseBoard = (() => {
     replayButton.addEventListener("click", (event) => {
       if (!active || !state.done) return;
       played();
-      state = HouseGame.replay(state);
+      state = HouseGame.replay(state, newSeed());
       syncTimer();
       sound.step();
       note("replay", { layout: state.layout });
@@ -1660,7 +1669,7 @@ const HouseBoard = (() => {
     }
     function confirmReset() {
       stopReset();
-      state = { ...HouseGame.fresh(state.layout, { tidies: state.tidies, spare: state.spare }), view: "map" };
+      state = { ...HouseGame.fresh(state.layout, { tidies: state.tidies, spare: state.spare, seed: newSeed() }), view: "map" };
       timerSince = null;
       persist();
       note("reset");
@@ -1759,6 +1768,10 @@ const HouseBoard = (() => {
       if (state.view === "map") showMap({ quiet: true });
       else showRoom(state.view, { quiet: true });
       syncTimer();
+      if (unsaved) {
+        unsaved = false;
+        persist();
+      }
     }
 
     function deactivate() {
