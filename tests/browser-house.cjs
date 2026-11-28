@@ -34,10 +34,11 @@
 // - layers: the idle dim and the break screen cover the room.
 // - reset: Hold needs a fingertip for three seconds and then a tap (or
 //   Enter twice); a palm, two fingers or a short hold do nothing.
+// - art: nothing drawn (things, baskets, fronts) is cut off by its canvas.
 // - old: a browser from before inert (as Test Lab's Pixel 6a WebView 95)
 //   still shows and plays the tab.
 // ONLY=layout,first,miss,tap,keys,fingers,band,cancel,basket,house,save,
-// hint,life,reduced,layers,reset,old runs some parts.
+// hint,life,reduced,layers,reset,old,art runs some parts.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -984,6 +985,46 @@ async function checkLife(browser) {
   console.log("life: motion stops when still and when left; a long carry keeps the screen awake");
 }
 
+// ---------- nothing drawn is cut off ----------
+
+// Every thing in every look, and every basket and front, drawn into its own
+// canvas: nothing may touch the canvas's edge, or part of it is cut off
+// (the carry basket's handle was, on the phone).
+async function checkArt(browser) {
+  const house = await openHouse(browser, PHONE);
+  const clipped = await house.page.evaluate(() => {
+    const touchesEdge = (canvas) => {
+      const { width, height } = canvas;
+      const data = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+      const alpha = (x, y) => data[(y * width + x) * 4 + 3];
+      for (let x = 0; x < width; x += 1) if (alpha(x, 0) > 8 || alpha(x, height - 1) > 8) return true;
+      for (let y = 0; y < height; y += 1) if (alpha(0, y) > 8 || alpha(width - 1, y) > 8) return true;
+      return false;
+    };
+    const found = [];
+    for (const scale of [0.4, 1, 1.6]) {
+      for (const id of [...HouseGame.ITEM_IDS, "sponge"]) {
+        const thing = HouseGame.item(id);
+        for (const [look, size] of Object.entries(thing.size)) {
+          if (touchesEdge(HouseArt.itemCanvas(id, look, size, scale, 2))) found.push(`${id} ${look} at ${scale}`);
+          if (touchesEdge(HouseArt.silhouetteCanvas(id, look, size, scale, 2))) found.push(`${id} ${look} outline at ${scale}`);
+        }
+      }
+      for (const name of ["carry-back", "carry-front", "spare-back", "spare-front", "bin-lid"]) {
+        if (touchesEdge(HouseArt.partCanvas(name, null, scale, 2))) found.push(`${name} at ${scale}`);
+      }
+      for (const [name, size] of [["bin-front", [180, 150]], ["hamper-front", [168, 200]], ["blocks-front", [162, 170]], ["balls-front", [136, 170]], ["crumbs", null]]) {
+        if (touchesEdge(HouseArt.partCanvas(name, size, scale, 2, 3))) found.push(`${name} at ${scale}`);
+      }
+    }
+    return found;
+  });
+  assert.deepEqual(clipped, [], "nothing drawn reaches the edge of its canvas");
+  assert.deepEqual(house.errors, []);
+  await house.context.close();
+  console.log("art: no thing, basket or front is cut off at any size");
+}
+
 // ---------- an older WebView ----------
 
 async function checkOld(browser) {
@@ -1133,6 +1174,7 @@ async function checkReduced(browser) {
     if (runs("layers")) await checkLayers(browser);
     if (runs("reset")) await checkReset(browser);
     if (runs("old")) await checkOld(browser);
+    if (runs("art")) await checkArt(browser);
     console.log(`House checks passed. Screenshots: ${evidence}`);
   } finally {
     await browser.close();

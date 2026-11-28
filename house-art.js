@@ -1507,9 +1507,13 @@ const HouseArt = (() => {
     return canvas;
   }
 
+  // The carry basket's handle arches about a third of its height above
+  // the basket, so its canvas leaves room for it.
+  const PART_PAD = { "carry-back": 48, "carry-front": 48 };
+
   function partCanvas(name, size, scale, density, seed = 1) {
     const [w, h] = size || PART_SIZE[name];
-    return sprite((ctx) => PART_ART[name](ctx, w, h, seed), w, h, scale, density);
+    return sprite((ctx) => PART_ART[name](ctx, w, h, seed), w, h, scale, density, PART_PAD[name] || 10);
   }
 
   // ---------- Map and button pictures ----------
