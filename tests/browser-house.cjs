@@ -15,7 +15,13 @@
 //   about 180 ms, quietly; two misses bring a hint.
 // - tap: tap a thing, then a lit home; tap it again or blank space to stop.
 // - keys: focus and Enter pick a thing; Enter on a home puts it there.
-// - fingers: a second finger, a resting finger and a palm move nothing.
+// - fingers: several fingers carry several things at once, as on the
+//   puzzle; a carried thing cannot be taken by another finger; a resting
+//   finger and a palm move nothing; two toys let go on a home with room
+//   for one leave one there and ease the other back; two things lifted
+//   together over one home each click in; a touch that overlapped a carry
+//   is no tap; the spare basket is no home while carried and cannot be
+//   taken while it snaps into place.
 // - band: the grip band picks up nothing.
 // - cancel: a cancelled touch, turning the screen, hiding, dimming and
 //   leaving the tab all put the thing back and save nothing.
@@ -559,47 +565,185 @@ async function checkKeys(browser) {
 
 // ---------- fingers ----------
 
+// Several fingers carry several things at once, as on the puzzle: each
+// thing follows its own finger and goes to its own home. A finger cannot
+// take a thing another one carries; a resting finger and a palm move
+// nothing; two things let go on a home with room for one leave one there
+// and ease the other back, nothing stuck in the air.
 async function checkFingers(browser) {
   const house = await openHouse(browser, TABLET);
   let state = await house.debug();
-  // A second finger while one carries moves nothing.
   const book = house.grabPoint(state, "book-blue");
   const car = house.grabPoint(state, "car");
-  await house.press(1, book);
-  await house.glide(1, house.line(book, { x: book.x + 30, y: book.y - 30 }, 4));
-  await house.press(2, car);
-  await house.glide(2, house.line(car, { x: car.x + 60, y: car.y + 40 }, 6));
-  state = await house.debug();
-  assert.equal(state.drag?.id, "book-blue", "the first finger keeps its book");
-  assert.equal(state.candidates, 0, "and the second finger is ignored");
-  await house.lift(2);
   const shelf = await house.homePoint("book-blue", "living.shelf");
-  await house.glide(1, house.line({ x: book.x + 30, y: book.y - 30 }, shelf, 10));
+  const bin = await house.homePoint("car", "living.bin");
+  await house.press(1, book);
+  await house.press(2, car);
+  for (let i = 1; i <= 14; i += 1) {
+    await house.shift(1, { x: book.x + (shelf.x - book.x) * i / 14, y: book.y + (shelf.y - book.y) * i / 14 });
+    await house.shift(2, { x: car.x + (bin.x - car.x) * i / 14, y: car.y + (bin.y - car.y) * i / 14 });
+    await wait(16);
+  }
+  await wait(60);
+  state = await house.debug();
+  assert.deepEqual(state.drags.map((drag) => drag.id).sort(), ["book-blue", "car"], "two fingers carry two things");
+  assert.deepEqual(state.drags.map((drag) => drag.target).sort(), ["living.bin", "living.shelf"], "each over its own home");
+  const book1 = house.thing(state, "book-blue");
+  const car1 = house.thing(state, "car");
+  assert.ok(Math.abs(book1.x - (shelf.x - state.origin.left)) < 2 && Math.abs(car1.x - (bin.x - state.origin.left)) < 2, "each following its own finger");
   await house.lift(1);
+  await house.lift(2);
   state = await house.quiet();
   assert.equal(state.state.place["book-blue"]?.at, "living.shelf");
-  assert.ok(Math.abs(house.thing(state, "car").x - (await house.debug()).things.find((entry) => entry.id === "car").x) < 0.5);
-  assert.equal(state.state.place.car, undefined, "the car never moved");
-  // A finger resting on the car does not stop another from carrying.
-  await house.press(3, car);
+  assert.equal(state.state.place.car?.at, "living.bin", "both put away");
+  // A finger cannot take a thing another finger carries.
   const ball = house.grabPoint(state, "ball");
   await house.press(1, ball);
-  await house.glide(1, house.line(ball, { x: ball.x + 50, y: ball.y + 20 }, 6));
+  await house.glide(1, house.line(ball, { x: ball.x + 40, y: ball.y + 30 }, 5));
+  await wait(120);
   state = await house.debug();
-  assert.equal(state.drag?.id, "ball", "a resting finger blocks nothing");
+  const lifted = house.thing(state, "ball");
+  const onBall = house.screenOf(state, (lifted.grab.left + lifted.grab.right) / 2, (lifted.grab.top + lifted.grab.bottom) / 2);
+  await house.press(2, onBall);
+  await house.glide(2, house.line(onBall, { x: onBall.x - 80, y: onBall.y + 60 }, 6));
+  state = await house.debug();
+  assert.deepEqual(state.drags.map((drag) => drag.id), ["ball"], "a second finger cannot take the ball");
+  await house.lift(2);
+  await house.lift(1);
+  await house.quiet();
+  // A finger resting on the block does not stop another from carrying.
+  state = await house.debug();
+  const block = house.grabPoint(state, "block");
+  await house.press(3, block);
+  const ball2 = house.grabPoint(state, "ball");
+  await house.press(1, ball2);
+  await house.glide(1, house.line(ball2, { x: ball2.x + 50, y: ball2.y + 20 }, 6));
+  state = await house.debug();
+  assert.deepEqual(state.drags.map((drag) => drag.id), ["ball"], "a resting finger blocks nothing and carries nothing");
   await house.lift(1);
   await house.lift(3);
   await house.quiet();
   // A palm moves nothing.
   state = await house.debug();
-  const block = house.grabPoint(state, "block");
-  await house.press(4, block, { radiusX: 45, radiusY: 45 });
-  await house.glide(4, house.line(block, { x: block.x + 60, y: block.y }, 6).map((point) => ({ ...point, radiusX: 45, radiusY: 45 })));
+  const block2 = house.grabPoint(state, "block");
+  await house.press(4, block2, { radiusX: 45, radiusY: 45 });
+  await house.glide(4, house.line(block2, { x: block2.x + 60, y: block2.y }, 6).map((point) => ({ ...point, radiusX: 45, radiusY: 45 })));
   assert.equal((await house.debug()).drag, null, "a palm picks nothing up");
   await house.lift(4);
+  // Two toys let go together on the top of the shelf, which holds one.
+  state = await house.debug();
+  const starts = { block: house.thing(state, "block"), ball: house.thing(state, "ball") };
+  const top = (await house.page.evaluate(() => houseBoard.targetsHere())).find((target) => target.id === "living.shelf-top");
+  const topMiddle = house.hitCenter(state, top.hit);
+  const fromBlock = house.grabPoint(state, "block");
+  const fromBall = house.grabPoint(state, "ball");
+  await house.press(1, fromBlock);
+  await house.press(2, fromBall);
+  for (let i = 1; i <= 12; i += 1) {
+    await house.shift(1, { x: fromBlock.x + (topMiddle.x - 12 - fromBlock.x) * i / 12, y: fromBlock.y + (topMiddle.y - fromBlock.y) * i / 12 });
+    await house.shift(2, { x: fromBall.x + (topMiddle.x + 12 - fromBall.x) * i / 12, y: fromBall.y + (topMiddle.y - fromBall.y) * i / 12 });
+    await wait(16);
+  }
+  await wait(60);
+  await house.lift(1);
+  await house.lift(2);
+  state = await house.quiet();
+  const onTop = ["block", "ball"].filter((id) => state.state.place[id]?.at === "living.shelf-top");
+  assert.equal(onTop.length, 1, `one toy fits on the top of the shelf: ${onTop}`);
+  const other = onTop[0] === "block" ? "ball" : "block";
+  assert.equal(state.state.place[other], undefined, "the other is not put away");
+  const back = house.thing(state, other);
+  assert.ok(Math.abs(back.x - starts[other].x) < 0.5 && Math.abs(back.y - starts[other].y) < 0.5, "and eases back where it was, not stuck in the air");
+  assert.equal(state.drags.length, 0);
+  const { page } = house;
+  // Two fingers lifting together over one home: each thing clicks in.
+  const together = async (first, second, target) => {
+    const now = await house.debug();
+    const a = house.grabPoint(now, first);
+    const b = house.grabPoint(now, second);
+    const home = house.hitCenter(now, (await house.homes(first)).find((entry) => entry.id === target).hit);
+    await page.evaluate(() => { window.sounds.length = 0; });
+    await house.press(1, a);
+    await house.press(2, b);
+    for (let i = 1; i <= 12; i += 1) {
+      await house.shift(1, { x: a.x + (home.x - 10 - a.x) * i / 12, y: a.y + (home.y - a.y) * i / 12 });
+      await house.shift(2, { x: b.x + (home.x + 10 - b.x) * i / 12, y: b.y + (home.y - b.y) * i / 12 });
+      await wait(16);
+    }
+    await wait(60);
+    await house.lift(1);
+    await house.lift(2);
+    const after = await house.quiet();
+    await wait(200);
+    const snaps = await page.evaluate(() => window.sounds.filter((sound) => sound.name === "snap").length);
+    return { after, snaps };
+  };
+  await page.evaluate(() => houseBoard.setState({ ...HouseGame.fresh(0, { seed: 77 }), view: "living" }));
+  await house.quiet();
+  let both = await together("car", "ball", "living.bin");
+  assert.ok(both.after.state.place.car && both.after.state.place.ball, "both toys in the bin");
+  assert.equal(both.snaps, 2, "each toy clicks in");
+  await page.evaluate(() => houseBoard.showRoom("kitchen"));
+  await house.quiet();
+  both = await together("bowl-small", "bowl-big", "kitchen.bowls");
+  assert.equal(both.snaps, 2, "each bowl clicks in");
+  const bowls = Object.fromEntries(both.after.things.filter((entry) => entry.id.startsWith("bowl-")).map((entry) => [entry.id, entry.look]));
+  assert.equal(bowls["bowl-big"], "rest");
+  assert.equal(bowls["bowl-small"], "nested", "and the little one ends up inside the big one");
+  // A tap made while another finger carries is not a tap, whichever lifts
+  // first.
+  await page.evaluate(() => houseBoard.setState({ ...HouseGame.fresh(0, { seed: 78 }), view: "living" }));
+  state = await house.quiet();
+  const carFrom = house.grabPoint(state, "car");
+  await house.press(1, carFrom);
+  await house.glide(1, house.line(carFrom, { x: carFrom.x + 40, y: carFrom.y + 40 }, 5));
+  await house.press(2, house.grabPoint(state, "ball"));
+  await wait(60);
+  await house.lift(1);
+  await wait(30);
+  await house.lift(2);
+  await house.quiet();
+  assert.equal((await house.debug()).selected, null, "a touch that overlapped a carry picks nothing");
+  // The spare basket: a toy's outline leaves it while another finger
+  // carries it, and a finger cannot take it while it snaps into place.
+  await page.evaluate(() => {
+    let next = HouseGame.fresh(0, { seed: 79, tidies: 1, spare: "wall" });
+    next = HouseGame.place(next, "car", HouseGame.SPARE, "living").state;
+    houseBoard.setState({ ...next, view: "living" });
+  });
+  state = await house.quiet();
+  const ballFrom = house.grabPoint(state, "ball");
+  await house.press(1, ballFrom);
+  await house.glide(1, house.line(ballFrom, { x: ballFrom.x + 30, y: ballFrom.y - 30 }, 5));
+  await wait(60);
+  assert.ok((await house.debug()).spots.includes("living.spare"), "the ball could go in the spare basket");
+  const spareFrom = house.grabPoint(state, "spare");
+  const rug = house.hitCenter(state, (await house.homes("spare"))[0].hit);
+  await house.press(2, spareFrom);
+  await house.glide(2, house.line(spareFrom, { x: spareFrom.x - 60, y: spareFrom.y + 40 }, 6));
+  await wait(60);
+  state = await house.debug();
+  assert.ok(!state.spots.includes("living.spare"), "but not while another finger carries the basket");
+  await house.glide(2, house.line({ x: spareFrom.x - 60, y: spareFrom.y + 40 }, rug, 8));
+  await wait(40);
+  await house.lift(1);
+  // A third finger lands on the basket as it is let go, then slides off.
+  const floating = house.thing(await house.debug(), "spare");
+  const onSpare = house.screenOf(state, (floating.grab.left + floating.grab.right) / 2, (floating.grab.top + floating.grab.bottom) / 2);
+  await house.press(3, onSpare);
+  await house.lift(2);
+  await house.glide(3, house.line(onSpare, { x: onSpare.x + 70, y: onSpare.y + 50 }, 4), 8);
+  await house.lift(3);
+  state = await house.quiet();
+  assert.equal(state.state.spare, "rug", "the basket went to the rug");
+  const drawn = { spare: house.thing(state, "spare").z, back: state.spareBack, car: house.thing(state, "car").z };
+  await house.goHome();
+  await house.goRoom("living");
+  state = await house.debug();
+  assert.deepEqual(drawn, { spare: house.thing(state, "spare").z, back: state.spareBack, car: house.thing(state, "car").z }, "and is drawn in the right order, as when the room is drawn afresh");
   assert.deepEqual(house.errors, []);
   await house.context.close();
-  console.log("fingers: a second finger, a resting finger and a palm move nothing");
+  console.log("fingers: two fingers carry two things at once; a carried thing cannot be taken; resting fingers and palms move nothing; one spot for two toys leaves one and sends the other back");
 }
 
 // ---------- grip band ----------

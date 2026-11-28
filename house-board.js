@@ -115,12 +115,15 @@ const HouseBoard = (() => {
     const things = new Map();
     const parts = new Map();
     const crumbs = new Map();
+    // Where a carried or picked thing could go, by who is showing them (a
+    // finger's pointer id, or "pick" for a thing picked by a tap or a key).
     const spots = new Map();
     let carryShown = false;
     let spareHinted = false;
     // Fingers: contacts that may become a carry or a tap, and the carry.
     const candidates = new Map();
-    let drag = null;
+    // Fingers carrying things, by pointer: several at once, like the puzzle.
+    const drags = new Map();
     let selected = null;
     const misses = new Map();
     // Motion: things gliding on their own.
@@ -295,6 +298,11 @@ const HouseBoard = (() => {
       return TARGETS[at.at].room === roomId;
     }
 
+    function carried(id) {
+      for (const drag of drags.values()) if (drag.id === id) return true;
+      return false;
+    }
+
     function canMove(id) {
       if (!roomId) return false;
       if (id === SPONGE.id) return roomId === "kitchen" && !state.crumbs;
@@ -311,7 +319,7 @@ const HouseBoard = (() => {
         return [{ id: `spot:${other}`, hit: stageRect([x - 100, y - 170, 200, 200]), x, y, look: "rest" }];
       }
       if (id === SPONGE.id) return [];
-      return HouseGame.homesFor(state, id, roomId).map((targetId) => {
+      return HouseGame.homesFor(state, id, roomId).filter((targetId) => targetId !== SPARE || !carried("spare")).map((targetId) => {
         let box;
         if (targetId === CARRY) {
           const [x, y] = carryFoot();
@@ -439,7 +447,7 @@ const HouseBoard = (() => {
 
     function refreshAccess(entry) {
       const movable = canMove(entry.id);
-      entry.el.tabIndex = movable && !drag ? 0 : -1;
+      entry.el.tabIndex = movable && !drags.size ? 0 : -1;
       entry.el.setAttribute("aria-disabled", String(!movable));
       entry.el.classList.toggle("loose", movable);
     }
@@ -507,7 +515,7 @@ const HouseBoard = (() => {
       const dy = entry.y - foot.y;
       HouseGame.occupants(state, SPARE).forEach((id) => {
         const thing = things.get(id);
-        if (!thing || tweens.has(id) || drag?.id === id) return;
+        if (!thing || tweens.has(id) || carried(id)) return;
         const place = restingPlace(id);
         const local = toLocal(place.x, place.y);
         thing.x = local.x + dx;
@@ -683,7 +691,7 @@ const HouseBoard = (() => {
     function tick(now) {
       frame = null;
       if (!active) return;
-      if (lastTick !== null && drag) {
+      if (lastTick !== null && drags.size) {
         frameTimes.push(now - lastTick);
         if (frameTimes.length > 90) frameTimes.shift();
         // Frames slipping while carrying: paint rooms at 1x from now on.
@@ -710,7 +718,7 @@ const HouseBoard = (() => {
           tween.done?.();
         }
       });
-      if (drag) {
+      drags.forEach((drag) => {
         const entry = things.get(drag.id);
         if (entry && !tweens.has(drag.id)) {
           entry.x = drag.x;
@@ -718,9 +726,9 @@ const HouseBoard = (() => {
           if (drag.id === "spare") writeSpare(entry);
           else writePosition(entry);
         }
-        positionDropShadow();
-      }
-      if (drag || tweens.size) frame = requestAnimationFrame(tick);
+        positionDropShadow(drag);
+      });
+      if (drags.size || tweens.size) frame = requestAnimationFrame(tick);
       else lastTick = null;
     }
 
@@ -785,16 +793,17 @@ const HouseBoard = (() => {
 
     // ---------- Showing where a thing goes ----------
 
-    const dropShadow = el("div", "house-drop-shadow", { "aria-hidden": "true" });
-
-    function positionDropShadow() {
-      if (!drag) return;
-      dropShadow.style.transform = `translate3d(${drag.x}px, ${drag.y}px, 0)`;
+    function positionDropShadow(drag) {
+      drag.shadow.style.transform = `translate3d(${drag.x}px, ${drag.y}px, 0)`;
     }
 
-    function showSpots(id, all) {
-      clearSpots();
+    // Shows a thing's outline at each home that takes it, for one finger
+    // or for a pick; a pick lights them all and adds buttons for keys.
+    function showSpots(id, all, owner = "pick") {
+      clearSpots(owner);
       const homes = homesOf(id);
+      const mine = new Map();
+      spots.set(owner, mine);
       homes.forEach((homeSpot) => {
         const spot = el("div", "house-spot", { "aria-hidden": "true" });
         const glow = el("div", "house-spot-glow");
@@ -808,12 +817,11 @@ const HouseBoard = (() => {
         glow.style.width = `${(size[0] + 70) * geometry.scale}px`;
         glow.style.height = `${(size[1] + 60) * geometry.scale}px`;
         stageLayer.append(spot);
-        spots.set(homeSpot.id, { el: spot, home: homeSpot });
+        mine.set(homeSpot.id, { el: spot, home: homeSpot });
         if (all) spot.classList.add("near");
       });
-      // The toy bin opens a little for a toy.
-      const lid = parts.get("lid");
-      if (lid) lid.classList.toggle("open", homes.some((homeSpot) => homeSpot.id === "living.bin"));
+      updateLid();
+      if (owner !== "pick") return homes;
       // Keys and switch users reach the homes as buttons.
       keysLayer.replaceChildren(...homes.map((homeSpot) => {
         const button = el("button", "house-key-target", { type: "button", "aria-label": homeName(homeSpot.id), "data-target": homeSpot.id });
@@ -837,15 +845,39 @@ const HouseBoard = (() => {
       return TARGETS[targetId].name;
     }
 
-    function lightSpot(targetId) {
-      spots.forEach((spot, key) => spot.el.classList.toggle("near", key === targetId));
+    function lightSpot(owner, targetId) {
+      spots.get(owner)?.forEach((spot, key) => spot.el.classList.toggle("near", key === targetId));
     }
 
-    function clearSpots() {
-      spots.forEach((spot) => spot.el.remove());
-      spots.clear();
-      keysLayer.replaceChildren();
-      parts.get("lid")?.classList.remove("open");
+    function clearSpots(owner = "pick") {
+      spots.get(owner)?.forEach((spot) => spot.el.remove());
+      spots.delete(owner);
+      if (owner === "pick") keysLayer.replaceChildren();
+      updateLid();
+    }
+
+    function clearAllSpots() {
+      [...spots.keys()].forEach((owner) => clearSpots(owner));
+    }
+
+    // The toy bin opens a little while a toy could go in it.
+    function updateLid() {
+      const lid = parts.get("lid");
+      if (!lid) return;
+      let open = false;
+      spots.forEach((mine) => { if (mine.has("living.bin")) open = true; });
+      lid.classList.toggle("open", open);
+    }
+
+    // After something is put away, the other fingers' outlines show where
+    // their things could go now.
+    function refreshSpots() {
+      drags.forEach((drag, pointerId) => {
+        if (drag.id === SPONGE.id) return;
+        drag.homes = showSpots(drag.id, false, pointerId);
+        drag.target = pickHome(drag.homes, drag.x, drag.y, drag.target);
+        lightSpot(pointerId, drag.target);
+      });
     }
 
     // ---------- Touches ----------
@@ -891,12 +923,11 @@ const HouseBoard = (() => {
     function pointerDown(event) {
       if (!active || !roomId || !geometry) return false;
       if (event.target.closest?.(".house-home")) return false;
-      if (drag) return false;
       origin = screen.getBoundingClientRect();
       const point = local(event.clientX, event.clientY);
       const entry = thingAt(point.x, point.y);
       if (entry) event.preventDefault();
-      const candidate = TouchIntent.beginCandidate(event, { id: entry?.id || null });
+      const candidate = TouchIntent.beginCandidate(event, { id: entry?.id || null, overlapped: drags.size > 0 });
       candidates.set(event.pointerId, candidate);
       try { screen.setPointerCapture(event.pointerId); } catch (_) { /* Document listeners still follow it. */ }
       stopHintMotion();
@@ -904,8 +935,9 @@ const HouseBoard = (() => {
     }
 
     function pointerMove(event) {
-      if (drag && event.pointerId === drag.pointerId) {
-        moveDrag(event);
+      const drag = drags.get(event.pointerId);
+      if (drag) {
+        moveDrag(drag, event);
         return;
       }
       const candidate = candidates.get(event.pointerId);
@@ -913,28 +945,32 @@ const HouseBoard = (() => {
       TouchIntent.updateCandidate(candidate, event);
       if (candidate.maxDistance <= dragSlop) return;
       // On empty floor or a home a finger may drift as far as a tap may.
-      if (!candidate.id && !drag && candidate.maxDistance <= touchLimits.maxDistance
+      if (!candidate.id && candidate.maxDistance <= touchLimits.maxDistance
         && !TouchIntent.looksLikeBroadContact(candidate, touchLimits)) return;
-      if (TouchIntent.looksLikeBroadContact(candidate, touchLimits) || !candidate.id || drag) {
+      if (TouchIntent.looksLikeBroadContact(candidate, touchLimits) || !candidate.id) {
         candidates.delete(event.pointerId);
-        if (!candidates.size && !drag) scheduleHint();
+        if (!candidates.size && !drags.size) scheduleHint();
         return;
       }
       claim(candidate, event);
     }
 
-    // A contact becomes a carry once it moves like one. Every other finger
-    // is ignored until it is put down.
+    // A contact becomes a carry once it moves like one, so a resting finger
+    // or a palm blocks nothing. Several fingers carry several things; a
+    // finger cannot take a thing another one carries.
     function claim(candidate, event) {
-      candidates.clear();
+      candidates.delete(event.pointerId);
       const entry = things.get(candidate.id);
-      if (!entry || !canMove(candidate.id)) return;
+      if (!entry || !canMove(candidate.id) || carried(candidate.id) || tweens.has(candidate.id)) return;
+      candidates.forEach((other, pointerId) => {
+        if (other.id === candidate.id) candidates.delete(pointerId);
+      });
       // What was picked by a tap, in case this turns out to be a tap too.
       const previous = selected;
       deselect();
       const point = local(event.clientX, event.clientY);
       const pressed = local(candidate.startX, candidate.startY);
-      drag = {
+      const drag = {
         previous,
         pressedX: pressed.x,
         pressedY: pressed.y,
@@ -951,24 +987,32 @@ const HouseBoard = (() => {
         homes: [],
         creditedAt: event.timeStamp,
         wipedFrom: spongeCenter(point.x, point.y),
+        shadow: el("div", "house-drop-shadow", { "aria-hidden": "true" }),
       };
+      // Every finger touching meanwhile shares this carry's time, so none of
+      // them counts as a tap.
+      drag.overlapped = drags.size > 0;
+      drags.forEach((other) => { other.overlapped = true; });
+      candidates.forEach((other) => { other.overlapped = true; });
+      drags.set(event.pointerId, drag);
       entry.el.classList.add("held");
-      entry.el.style.zIndex = "100000";
-      stageLayer.append(dropShadow);
-      dropShadow.hidden = false;
-      positionDropShadow();
+      entry.el.style.zIndex = String(100000 + drags.size);
+      stageLayer.append(drag.shadow);
+      positionDropShadow(drag);
       if (candidate.id === SPONGE.id) pulse(stageRect(places().crumbs.hit));
-      else drag.homes = showSpots(candidate.id, false);
+      else drag.homes = showSpots(candidate.id, false, event.pointerId);
+      // A toy being carried can no longer go in the spare basket.
+      if (candidate.id === "spare") refreshSpots();
       things.forEach(refreshAccess);
       // Lifting: the thing rises to float above the finger.
       tween(candidate.id, point.x, point.y - LIFT, PICK_MS, easeOut);
       sound.pickup();
       played();
-      note("pickup", { id: candidate.id });
-      moveDrag(event);
+      note("pickup", { id: candidate.id, fingers: drags.size });
+      moveDrag(drag, event);
     }
 
-    function moveDrag(event) {
+    function moveDrag(drag, event) {
       const point = local(event.clientX, event.clientY);
       // Keep the landing point on the room's floor and walls.
       const { inner } = geometry;
@@ -988,7 +1032,7 @@ const HouseBoard = (() => {
       const target = pickHome(drag.homes, drag.x, drag.y, drag.target);
       if (target !== drag.target) {
         drag.target = target;
-        lightSpot(target);
+        lightSpot(drag.pointerId, target);
       }
       // A long carry is play too, so it must not let the screen dim.
       if (event.timeStamp - drag.creditedAt >= 1000) {
@@ -1005,12 +1049,13 @@ const HouseBoard = (() => {
     }
 
     function pointerEnd(event) {
-      if (drag && event.pointerId === drag.pointerId) {
+      const drag = drags.get(event.pointerId);
+      if (drag) {
         releaseCapture(event.pointerId);
         if (event.type === "pointerup") {
-          moveDrag(event);
-          drop(event);
-        } else cancelDrag();
+          moveDrag(drag, event);
+          drop(drag, event);
+        } else cancelDrag(drag);
         return;
       }
       const candidate = candidates.get(event.pointerId);
@@ -1018,7 +1063,8 @@ const HouseBoard = (() => {
       candidates.delete(event.pointerId);
       releaseCapture(event.pointerId);
       scheduleHint();
-      if (event.type !== "pointerup" || drag) return;
+      // Taps wait while other fingers carry things.
+      if (event.type !== "pointerup" || drags.size || candidate.overlapped) return;
       if (!TouchIntent.isPlausibleTap(candidate, event.timeStamp, touchLimits)) return;
       tap(local(event.clientX, event.clientY));
     }
@@ -1033,43 +1079,43 @@ const HouseBoard = (() => {
     function lostCapture(event) {
       if (event.target !== screen) return;
       const had = candidates.delete(event.pointerId);
-      if (drag && drag.pointerId === event.pointerId) cancelDrag();
-      else if (had && !candidates.size && !drag) scheduleHint();
+      const drag = drags.get(event.pointerId);
+      if (drag) cancelDrag(drag);
+      else if (had && !candidates.size && !drags.size) scheduleHint();
     }
 
-    function endDragVisuals(entry) {
+    function endDragVisuals(entry, held) {
       entry.el.classList.remove("held");
-      dropShadow.remove();
-      clearSpots();
+      held.shadow.remove();
+      clearSpots(held.pointerId);
     }
 
-    // Let go: into the lit home, or back where it came from.
-    function drop(event) {
-      const held = drag;
-      drag = null;
+    // Let go: into the lit home, or back where it came from. The homes are
+    // checked again, since another finger may have filled one meanwhile.
+    function drop(held, event) {
+      drags.delete(held.pointerId);
       const entry = things.get(held.id);
       if (!entry) return;
-      endDragVisuals(entry);
+      endDragVisuals(entry, held);
       tweens.delete(held.id);
       // Only nudged, as a tap often is: it goes back and counts as a tap.
       const nudged = event && Math.hypot(held.x - held.pressedX, held.y - held.pressedY) <= touchLimits.maxDistance
         && event.timeStamp - held.pressedAt <= touchLimits.maxDuration;
       if (nudged) {
         returnHome(entry, held, false);
-        tapNudged(held);
+        // Taps wait while other fingers carry things.
+        if (!held.overlapped) tapNudged(held);
         return;
       }
       if (held.id === SPONGE.id) {
         returnHome(entry, held, false);
         return;
       }
-      const target = pickHome(held.homes, held.x, held.y, held.target);
-      if (target) {
-        commit(held.id, target, SNAP_MS);
-        return;
-      }
+      const target = pickHome(homesOf(held.id), held.x, held.y, held.target);
+      if (target && commit(held.id, target, SNAP_MS)) return;
       const moved = Math.hypot(held.x - held.startX, held.y - held.startY) > MISS_DISTANCE;
       returnHome(entry, held, moved);
+      if (held.id === "spare") refreshSpots();
     }
 
     // A nudged thing does what a tap on it would have done: with another
@@ -1091,16 +1137,20 @@ const HouseBoard = (() => {
       select(id);
     }
 
-    function cancelDrag() {
-      if (!drag) return;
-      const held = drag;
-      drag = null;
+    function cancelDrag(held) {
+      drags.delete(held.pointerId);
+      releaseCapture(held.pointerId);
       const entry = things.get(held.id);
       if (!entry) return;
-      endDragVisuals(entry);
+      endDragVisuals(entry, held);
       tweens.delete(held.id);
       returnHome(entry, held, false);
+      if (held.id === "spare") refreshSpots();
       note("cancel", { id: held.id });
+    }
+
+    function cancelDrags() {
+      [...drags.values()].forEach(cancelDrag);
     }
 
     // Eases a thing back to where it rests: no buzzer, nothing lost.
@@ -1133,7 +1183,7 @@ const HouseBoard = (() => {
       if (id === "spare") {
         const spot = targetId.slice(5);
         const next = HouseGame.moveSpare(state, spot);
-        if (!next) return;
+        if (!next) return false;
         state = next;
         persist();
         const foot = toLocal(...spareFoot());
@@ -1150,12 +1200,13 @@ const HouseBoard = (() => {
           things.forEach(refreshAccess);
         });
         misses.clear();
+        refreshSpots();
         scheduleHint();
-        return;
+        return true;
       }
       foldTimer();
       const result = HouseGame.place(state, id, targetId, roomId);
-      if (!result) return;
+      if (!result) return false;
       const placed = HouseGame.arrangement(state, targetId, stage, roomId, id)[id];
       const moving = HouseGame.arrangement(state, targetId, stage, roomId);
       state = result.state;
@@ -1177,18 +1228,28 @@ const HouseBoard = (() => {
         thing.el.style.zIndex = String(placedZ(targetId, spot));
         setLook(thing, spot.look);
         const local2 = toLocal(spot.x, spot.y);
-        if (Math.abs(local2.x - thing.x) > 0.5 || Math.abs(local2.y - thing.y) > 0.5) tween(other, local2.x, local2.y, SNAP_MS + 60, easeOut);
+        const gliding = tweens.get(other);
+        if (gliding) {
+          // Still snapping in from another finger: steer it, keep its snap.
+          gliding.toX = local2.x;
+          gliding.toY = local2.y;
+        } else if (Math.abs(local2.x - thing.x) > 0.5 || Math.abs(local2.y - thing.y) > 0.5) tween(other, local2.x, local2.y, SNAP_MS + 60, easeOut);
       });
       tween(id, to.x, to.y, duration, easeOut, () => {
-        entry.el.style.zIndex = String(z);
-        setLook(entry, placed.look);
+        // Where the rules have it now, in case something joined it meanwhile;
+        // the mug stays at the sink for its wash.
+        const final = TARGETS[targetId].then ? { z, look: placed.look } : restingPlace(id);
+        entry.el.style.zIndex = String(final.z);
+        setLook(entry, final.look);
         sound.snap();
         settle(entry);
         afterPlace(id, targetId, result.events);
         things.forEach(refreshAccess);
       });
       things.forEach(refreshAccess);
+      refreshSpots();
       scheduleHint();
+      return true;
     }
 
     // A tiny settle as it lands.
@@ -1281,7 +1342,7 @@ const HouseBoard = (() => {
         }, 700);
       }
       later(() => {
-        if (!drag) pulseHome();
+        if (!drags.size) pulseHome();
       }, houseDone ? 2400 : 1600);
     }
 
@@ -1472,7 +1533,7 @@ const HouseBoard = (() => {
 
     // Enter or a switch on a thing picks it; on a lit home, puts it there.
     function keyActivate(event, id) {
-      if (event.detail !== 0 || !active || drag) return;
+      if (event.detail !== 0 || !active || drags.size) return;
       event.preventDefault();
       if (selected === id) {
         deselect();
@@ -1525,7 +1586,7 @@ const HouseBoard = (() => {
     function showHint(forId = null) {
       hintTimer = null;
       if (!active) return;
-      if (drag || candidates.size || selected || tweens.size) {
+      if (drags.size || candidates.size || selected || tweens.size) {
         scheduleHint(HINT_EVERY_MS);
         return;
       }
@@ -1617,7 +1678,7 @@ const HouseBoard = (() => {
     });
 
     home.addEventListener("click", (event) => {
-      if (!active || drag) return;
+      if (!active || drags.size) return;
       played();
       sound.step();
       showMap();
@@ -1732,7 +1793,7 @@ const HouseBoard = (() => {
     function cancelAll() {
       rememberFocus();
       candidates.clear();
-      cancelDrag();
+      cancelDrags();
       deselect();
       // Whatever was gliding or carried is drawn where it rests at once; the
       // rules already have it there.
@@ -1749,7 +1810,8 @@ const HouseBoard = (() => {
 
     function settleAll() {
       if (!roomId || !geometry) return;
-      dropShadow.remove();
+      stageLayer.querySelectorAll(".house-drop-shadow").forEach((shadow) => shadow.remove());
+      clearAllSpots();
       things.forEach((entry) => {
         entry.el.classList.remove("held");
         if (entry.id === "spare") {
@@ -1833,11 +1895,16 @@ const HouseBoard = (() => {
         house: HouseGame.houseReady(state),
         running: frame !== null,
         tweens: tweens.size,
-        drag: drag && { id: drag.id, target: drag.target, x: drag.x, y: drag.y },
+        drag: (() => {
+          const first = drags.values().next().value;
+          return first ? { id: first.id, target: first.target, x: first.x, y: first.y } : null;
+        })(),
+        drags: [...drags.values()].map((one) => ({ id: one.id, target: one.target, x: one.x, y: one.y })),
         candidates: candidates.size,
         selected,
         carryShown,
         density: roomDensity,
+        spareBack: things.get("spare") ? Number(things.get("spare").back.style.zIndex) : null,
         elapsed: elapsedNow(),
         timing: timerSince !== null,
         stars: starsBox.hidden ? null : starsBox.querySelectorAll(".house-star.earned").length,
@@ -1858,8 +1925,8 @@ const HouseBoard = (() => {
           grab: grabRect(entry),
         })) : [],
         crumbs: [...crumbs.values()].map((crumb) => toLocal(crumb.x, crumb.y)),
-        spots: [...spots.keys()],
-        lit: [...spots.entries()].filter(([, spot]) => spot.el.classList.contains("near")).map(([key]) => key),
+        spots: [...new Set([...spots.values()].flatMap((mine) => [...mine.keys()]))],
+        lit: [...new Set([...spots.values()].flatMap((mine) => [...mine.entries()].filter(([, spot]) => spot.el.classList.contains("near")).map(([key]) => key)))],
         lid: parts.get("lid")?.classList.contains("open") || false,
         log: log.slice(),
       }),

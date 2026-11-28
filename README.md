@@ -261,9 +261,12 @@ The videos come from this YouTube playlist:
     settle); anywhere else, on a wrong or full home or on the floor, it
     eases back in 180 ms with a soft sound, nothing lost and nothing saved.
     Grab areas are at least 48 px, drop areas at least 64 px plus 14 px of
-    padding, and empty space grabs nothing. Only one thing moves at a time:
-    other fingers, a resting finger and a palm are ignored, and the grip
-    band picks nothing up. A cancelled touch, turning the screen, dimming,
+    padding, and empty space grabs nothing. Several fingers carry several
+    things at once, as on the puzzle, each thing following its own finger;
+    a finger cannot take a thing another one carries, a resting finger and
+    a palm pick nothing up, and the grip band picks nothing up. Where each
+    thing may go is checked again as it is let go, so two things let go on
+    a home with room for one leave one there and ease the other back. A cancelled touch, turning the screen, dimming,
     hiding the app or leaving the tab puts a carried thing back.
   - Tap instead: tap a thing (it rises and lights every home it can go to),
     then tap a lit home; it travels there. Tap it again or blank space to
@@ -340,7 +343,8 @@ The videos come from this YouTube playlist:
     shown to draw the puzzle and the Words tab smoothly; the app's sounds
     play as on the other tabs, with no separate sound switch; all art is
     drawn in code, so there are no room packs to load; and, at the owner's
-    request, the timer and stars that the design left out.
+    request, the timer and stars that the design left out, and several
+    fingers at once where the design ignored extra fingers.
 - The Puzzle tab stays in portrait when the device turns. It requests a native
   orientation lock where supported, and counter-rotates its play surface in
   kiosk WebViews that reject the lock. Piece sizes and completed slots stay
@@ -673,8 +677,9 @@ above the finger with its shadow at the finger, one home lit and kept lit
 until the finger clearly leaves, a near drop snapping in and saving once);
 wrong, full and floor drops easing back with no save and two misses bringing
 a hint; tap-to-place, its cancels and taps that drift; keys (and focus kept
-through a turn and the dim); a second finger, a resting finger
-and a palm; the grip band; a cancelled touch, turning, hiding, dimming and
+through a turn and the dim); two fingers carrying two things to their homes
+at once, a carried thing that another finger cannot take, a resting finger
+and a palm, and two toys let go together on a home with room for one; the grip band; a cancelled touch, turning, hiding, dimming and
 leaving mid-carry; the carry basket's trip through the map to the kitchen and
 laundry room, the mug's wash, the socks pairing and the sponge; the whole
 house by taps alone with the sound off and again by keys alone, the cozy
