@@ -261,14 +261,34 @@ function watchResetHold(event) {
     return;
   }
   if (resetHold) return;
-  resetHold = { startedAt: performance.now(), spots, tick: null };
+  resetHold = { startedAt: performance.now(), spots, fingers: fingerPlaces(event.touches), tick: null };
   placeResetHoldNote(spots);
   tickResetHold();
 }
 
+function fingerPlaces(touches) {
+  return [...touches].map((touch) => ({ clientX: touch.clientX, clientY: touch.clientY }));
+}
+
 // A finger that slides off its spot ends the hold; both must be put down again.
 function moveResetHold(event) {
-  if (resetHold && !resetHoldHeld(event.touches, resetHold.spots)) cancelResetHold();
+  if (!resetHold) return;
+  if (resetHoldHeld(event.touches, resetHold.spots)) resetHold.fingers = fingerPlaces(event.touches);
+  else cancelResetHold();
+}
+
+// The screen changed size. A turned tablet moves the two spots out from under
+// the fingers, which ends the hold; a kiosk that only re-fits its window
+// leaves them where they were, and the hold goes on.
+function remeasureResetHold() {
+  if (!resetHold) return;
+  const spots = [resetHoldSpot(appTitle), resetHoldSpot(dailyTime)];
+  if (!resetHoldHeld(resetHold.fingers, spots)) {
+    cancelResetHold();
+    return;
+  }
+  resetHold.spots = spots;
+  placeResetHoldNote(spots);
 }
 
 function startOfTomorrow() {
@@ -1729,8 +1749,15 @@ shield.addEventListener("pointerdown", (e) => e.preventDefault());
   document.addEventListener(type, watchResetHold, { capture: true, passive: true });
 });
 document.addEventListener("touchmove", moveResetHold, { capture: true, passive: true });
-window.addEventListener("resize", cancelResetHold);
-window.addEventListener("blur", cancelResetHold);
+window.addEventListener("resize", remeasureResetHold);
+// On the break and dimmed screens the fingers rest on those layers, not on the
+// grip band. Like the band, the layers let no resting or drifting finger turn
+// into a browser pan or pinch, which would take the touches away from the page.
+[timeLimit, idleDim].forEach((layer) => {
+  layer.addEventListener("touchmove", (event) => {
+    if (event.cancelable) event.preventDefault();
+  }, { passive: false });
+});
 // This capture guard must run before the normal tile and puzzle handlers.
 // Waking removes the visual dim immediately, but consumes the entire gesture.
 ["pointerdown", "pointermove", "pointerup", "pointercancel"].forEach((type) => {

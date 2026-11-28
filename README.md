@@ -419,6 +419,10 @@ The videos come from this YouTube playlist:
     the count, and it starts again from 30 once that touch lifts. Lifting a
     finger, sliding one off its spot, turning the tablet or leaving the app
     also stops it; put both fingers down again to start over.
+  - The page does not update itself. A tablet that loaded the page before a
+    change keeps the old one, break screen included, until FreeKiosk reloads
+    it or the tablet restarts. The break screen of this version shows the
+    Today clock in its top right corner.
   - Taps do nothing, however many. The reset used to be 17 taps on the title
     or in the break screen's corner, which a kiosk app counting taps for its
     own settings screen also saw; a hold ends as two touches far apart.
@@ -633,9 +637,10 @@ Run `node tests/browser-screen-time.cjs` against the local server below, or
 pass a deployed URL, to check that usage and locks survive reloads and fresh
 WebView sessions. It also checks the admin reset with real touches: one whole
 30-second hold timed against the clock, then holds cut short by a lifted
-finger, a third finger, a finger sliding off its spot, a lost focus and a
-turned screen; fingers on the wrong spots and 17 taps anywhere, which do
-nothing; the locked and dimmed screens, play with no break showing, a
+finger, a third finger, a finger sliding off its spot, a hidden app and a
+turned screen; fingers that wander on the break screen without the browser
+taking them for a pan or pinch; fingers on the wrong spots and 17 taps
+anywhere, which do nothing; the locked and dimmed screens, play with no break showing, a
 sideways tablet and two phone sizes, saved resets, and the local calendar-day
 reset.
 `PLAYWRIGHT_MODULE` selects an existing Playwright installation and

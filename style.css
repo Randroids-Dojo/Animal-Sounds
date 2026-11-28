@@ -802,6 +802,7 @@ body[data-page="puzzle"] #safe-area > div { background: none; }
 /* ---------- Screen-time break ---------- */
 
 #time-limit {
+  touch-action: none;
   position: fixed;
   inset: 0;
   z-index: 20;

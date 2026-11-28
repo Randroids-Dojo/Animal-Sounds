@@ -268,13 +268,52 @@ const { join } = require("node:path");
     await touch("touchMove", [{ ...title, x: title.x + 20, y: title.y - 8 }, { ...clock, x: clock.x - 20, y: clock.y + 8 }]);
     await settle();
     assert.equal((await hold()).on, true, "a finger drifting within its spot keeps the hold");
-    // Leaving the app, or the screen changing size, stops it.
+    // Real fingers wander and drift apart. On the break screen that must not
+    // become a browser pan or pinch, which would take the touches away.
+    assert.equal(await page.evaluate(() => getComputedStyle(timeLimit).touchAction), "none", "the break screen allows no browser gestures");
+    const prevented = await page.evaluateHandle(() => {
+      const seen = { moves: 0, prevented: 0, canceled: 0 };
+      document.addEventListener("touchmove", (event) => { seen.moves += 1; if (event.defaultPrevented) seen.prevented += 1; });
+      document.addEventListener("touchcancel", () => { seen.canceled += 1; }, true);
+      return seen;
+    });
+    for (let step = 1; step <= 30; step += 1) {
+      const t = step / 30;
+      await touch("touchMove", [
+        { ...title, x: title.x - 10 * t + 2 * Math.sin(step), y: title.y + 12 * t },
+        { ...clock, x: clock.x + 10 * t + 2 * Math.cos(step), y: clock.y + 12 * t },
+      ]);
+    }
+    await settle();
+    const drift = await prevented.jsonValue();
+    assert.ok(drift.moves > 0 && drift.prevented === drift.moves && drift.canceled === 0,
+      `every finger move on the break screen is kept from the browser: ${JSON.stringify(drift)}`);
+    assert.equal((await hold()).on, true, "wandering fingers keep the hold");
+    assert.equal(await page.evaluate(() => visualViewport.scale), 1, "and zoom nothing");
+    // A kiosk window losing focus or re-fitting itself is not a reason to stop.
     await page.evaluate(() => window.dispatchEvent(new Event("blur")));
-    assert.equal((await hold()).on, false, "losing focus stops the hold");
-    await lift();
-    await press([title, clock]);
+    assert.equal((await hold()).on, true, "a lost focus keeps the hold");
     await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    assert.equal((await hold()).on, true, "a window re-fitted to the same size keeps the hold");
+    // A turned tablet moves the spots out from under the fingers.
+    await page.setViewportSize({ width: 1340, height: 800 });
+    await settle();
     assert.equal((await hold()).on, false, "a turned screen stops the hold");
+    await lift();
+    await page.setViewportSize({ width: 800, height: 1340 });
+    await settle();
+    // A hidden app stops it too.
+    await press([title, clock]);
+    assert.equal((await hold()).on, true);
+    const hide = (hidden) => page.evaluate((value) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, hidden);
+    await hide(true);
+    assert.equal((await hold()).on, false, "a hidden app stops the hold");
+    await hide(false);
+    await page.evaluate(() => { delete document.hidden; });
+    assert.equal((await hold()).on, false, "and showing it again does not bring the hold back");
     await lift();
     // A finger already resting elsewhere keeps a hold from starting at all.
     await press([third]);
