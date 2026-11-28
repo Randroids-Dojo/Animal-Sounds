@@ -34,12 +34,13 @@
 // - layers: the idle dim and the break screen cover the room.
 // - reset: Hold needs a fingertip for three seconds and then a tap (or
 //   Enter twice); a palm, two fingers or a short hold do nothing.
+// - nest: bowls put away little, big, middle sink inside each other.
 // - art: nothing drawn (things, baskets, fronts, the map's pictures and
 //   badges, the buttons' pictures) is cut off by its canvas.
 // - old: a browser from before inert (as Test Lab's Pixel 6a WebView 95)
 //   still shows and plays the tab.
 // ONLY=layout,first,miss,tap,keys,fingers,band,cancel,basket,house,save,
-// hint,life,reduced,layers,reset,old,art runs some parts.
+// hint,life,reduced,layers,reset,old,art,nest runs some parts.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -986,6 +987,40 @@ async function checkLife(browser) {
   console.log("life: motion stops when still and when left; a long carry keeps the screen awake");
 }
 
+// ---------- nested bowls ----------
+
+// Bowls dragged in the awkward order: the little one, then the big one
+// around it, then the middle one. Each smaller bowl sinks inside the one
+// around it, only its rim showing, drawn in front of that bowl.
+async function checkNest(browser) {
+  const house = await openHouse(browser, PHONE);
+  const { page } = house;
+  await page.evaluate(() => houseBoard.showRoom("kitchen"));
+  await house.quiet();
+  const looks = async () => {
+    const state = await house.debug();
+    return Object.fromEntries(["bowl-big", "bowl-mid", "bowl-small"].map((id) => [id, house.thing(state, id)]));
+  };
+  await house.putAway("bowl-small", "kitchen.bowls");
+  let bowls = await looks();
+  assert.equal(bowls["bowl-small"].look, "rest", "alone, the little bowl stands on the counter");
+  await house.putAway("bowl-big", "kitchen.bowls");
+  bowls = await looks();
+  assert.equal(bowls["bowl-big"].look, "rest");
+  assert.equal(bowls["bowl-small"].look, "nested", "the little bowl sinks into the big one");
+  assert.ok(bowls["bowl-small"].z > bowls["bowl-big"].z, "and is drawn in front of it");
+  assert.ok(bowls["bowl-small"].y < bowls["bowl-big"].y && bowls["bowl-small"].y > bowls["bowl-big"].grab.top, "its rim inside the big bowl's mouth");
+  await house.putAway("bowl-mid", "kitchen.bowls");
+  bowls = await looks();
+  assert.deepEqual(["bowl-big", "bowl-mid", "bowl-small"].map((id) => bowls[id].look), ["rest", "nested", "nested"]);
+  assert.ok(bowls["bowl-big"].z < bowls["bowl-mid"].z && bowls["bowl-mid"].z < bowls["bowl-small"].z, "each in front of the one around it");
+  assert.ok(bowls["bowl-small"].y > bowls["bowl-mid"].y, "the little one inside the middle one");
+  await page.screenshot({ path: path.join(evidence, "nested-bowls.png") });
+  assert.deepEqual(house.errors, []);
+  await house.context.close();
+  console.log("nest: the bowls nest inside each other in any order");
+}
+
 // ---------- nothing drawn is cut off ----------
 
 // Every thing in every look, and every basket and front, drawn into its own
@@ -1185,6 +1220,7 @@ async function checkReduced(browser) {
     if (runs("reset")) await checkReset(browser);
     if (runs("old")) await checkOld(browser);
     if (runs("art")) await checkArt(browser);
+    if (runs("nest")) await checkNest(browser);
     console.log(`House checks passed. Screenshots: ${evidence}`);
   } finally {
     await browser.close();

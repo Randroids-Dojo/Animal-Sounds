@@ -231,8 +231,13 @@ const HouseBoard = (() => {
         return { x, y, look: "rest", z: zOf(y, 3) };
       }
       const spot = HouseGame.arrangement(state, at.at, stage, roomId)[id];
-      const bottom = frontBottom(at.at);
-      return { ...spot, z: zOf(bottom ?? spot.y, 1) };
+      return { ...spot, z: placedZ(at.at, spot) };
+    }
+
+    // Things in a home are drawn with the home: behind its front if it has
+    // one, and nested bowls each in front of the bowl around them.
+    function placedZ(targetId, spot) {
+      return zOf(frontBottom(targetId) ?? spot.base ?? spot.y, 1) + (spot.order || 0);
     }
 
     // Whether a thing is drawn in this room. The carry basket's things show
@@ -745,8 +750,7 @@ const HouseBoard = (() => {
         spot.append(glow, ghost);
         const local = toLocal(homeSpot.x, homeSpot.y);
         spot.style.transform = `translate3d(${local.x}px, ${local.y}px, 0)`;
-        const bottom = homeSpot.id.startsWith("spot:") ? homeSpot.y : (frontBottom(homeSpot.id) ?? homeSpot.y);
-        spot.style.zIndex = String(zOf(bottom, 1));
+        spot.style.zIndex = String(homeSpot.id.startsWith("spot:") ? zOf(homeSpot.y, 1) : placedZ(homeSpot.id, homeSpot));
         const size = HouseGame.item(id)?.size?.[homeSpot.look] || [150, 104];
         glow.style.width = `${(size[0] + 70) * geometry.scale}px`;
         glow.style.height = `${(size[1] + 60) * geometry.scale}px`;
@@ -1107,13 +1111,16 @@ const HouseBoard = (() => {
       played();
       note("place", { id, target: targetId, events: result.events.map((event) => event.type) });
       const to = toLocal(placed.x, placed.y);
-      const z = zOf(frontBottom(targetId) ?? placed.y, 1);
-      // Nested bowls and the like shift to make room.
+      const z = placedZ(targetId, placed);
+      // Nested bowls and the like shift to make room: a bowl that a bigger
+      // one now goes around sinks into it.
       const after = HouseGame.arrangement(state, targetId, stage, roomId);
       Object.keys(moving).forEach((other) => {
         const thing = things.get(other);
         const spot = after[other];
         if (!thing || !spot) return;
+        thing.el.style.zIndex = String(placedZ(targetId, spot));
+        setLook(thing, spot.look);
         const local2 = toLocal(spot.x, spot.y);
         if (Math.abs(local2.x - thing.x) > 0.5 || Math.abs(local2.y - thing.y) > 0.5) tween(other, local2.x, local2.y, SNAP_MS + 60, easeOut);
       });

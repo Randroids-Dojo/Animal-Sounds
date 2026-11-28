@@ -284,7 +284,15 @@ const HouseArt = (() => {
     paint(ctx, "transparent", edge(stripe));
   }
 
-  function bowl(ctx, w, h, color) {
+  function bowl(ctx, w, h, color, look) {
+    if (look === "nested") {
+      // Sitting inside a bigger bowl: only its rim and inside show.
+      ell(ctx, 0, -8, w / 2, 6.5);
+      paint(ctx, light(color, 0.5));
+      ell(ctx, 0, -7.5, w / 2 - 6, 3.6);
+      paint(ctx, dark(color, 0.08), null);
+      return;
+    }
     ctx.beginPath();
     ctx.moveTo(-w / 2, -h + 8);
     ctx.quadraticCurveTo(-w / 2 + 4, 0, -w * 0.22, 0);
@@ -490,9 +498,9 @@ const HouseArt = (() => {
     mug: (ctx, w, h, look) => mug(ctx, w, h, look),
     "sock-striped": (ctx, w, h) => sock(ctx, w, h, "#EE6F68"),
     "sock-match": (ctx, w, h) => sock(ctx, w, h, "#EE6F68"),
-    "bowl-big": (ctx, w, h) => bowl(ctx, w, h, "#7FC0E8"),
-    "bowl-mid": (ctx, w, h) => bowl(ctx, w, h, "#F59B88"),
-    "bowl-small": (ctx, w, h) => bowl(ctx, w, h, "#FFD067"),
+    "bowl-big": (ctx, w, h, look) => bowl(ctx, w, h, "#7FC0E8", look),
+    "bowl-mid": (ctx, w, h, look) => bowl(ctx, w, h, "#F59B88", look),
+    "bowl-small": (ctx, w, h, look) => bowl(ctx, w, h, "#FFD067", look),
     "jar-berry": (ctx, w, h) => jar(ctx, w, h, "#EE6F68", "#D64A6A", "berry"),
     "jar-cookie": (ctx, w, h) => jar(ctx, w, h, "#5B9BE0", "#B9844F", "cookie"),
     "jar-pasta": (ctx, w, h) => jar(ctx, w, h, "#5DBE7E", "#F2C14E", "pasta"),

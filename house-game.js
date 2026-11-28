@@ -35,9 +35,10 @@ const HouseGame = (() => {
     car: { room: "living", name: "Toy car", size: { rest: [112, 64] } },
     mug: { room: "living", to: "kitchen", name: "Yellow mug", size: { rest: [84, 76], clean: [84, 76] } },
     "sock-striped": { room: "living", to: "laundry", name: "Striped sock", size: { rest: [96, 52] } },
-    "bowl-big": { room: "kitchen", name: "Big bowl", nest: 3, size: { rest: [124, 54] } },
-    "bowl-mid": { room: "kitchen", name: "Middle bowl", nest: 2, size: { rest: [104, 46] } },
-    "bowl-small": { room: "kitchen", name: "Little bowl", nest: 1, size: { rest: [84, 38] } },
+    // "nested": only the rim shows, inside a bigger bowl.
+    "bowl-big": { room: "kitchen", name: "Big bowl", nest: 3, size: { rest: [124, 54], nested: [124, 16] } },
+    "bowl-mid": { room: "kitchen", name: "Middle bowl", nest: 2, size: { rest: [104, 46], nested: [104, 16] } },
+    "bowl-small": { room: "kitchen", name: "Little bowl", nest: 1, size: { rest: [84, 38], nested: [84, 16] } },
     "jar-berry": { room: "kitchen", name: "Berry jar", size: { rest: [64, 86] } },
     "jar-cookie": { room: "kitchen", name: "Cookie jar", size: { rest: [64, 86] } },
     "jar-pasta": { room: "kitchen", name: "Pasta jar", size: { rest: [64, 86] } },
@@ -82,9 +83,9 @@ const HouseGame = (() => {
     "playroom.track": { room: "playroom", name: "Train track", accepts: ["train"] },
     [CARRY]: { room: null, name: "Carry basket", accepts: ["mug", "sock-striped"] },
   };
-  // How high each nested bowl sits on the one under it, and each folded
-  // towel on the last.
-  const NEST_STEP = 16;
+  // How far below the rim of the bowl around it each nested bowl's rim
+  // sits, and how high each folded towel sits on the last.
+  const NEST_DROP = 3;
   const STACK_STEP = { "living.table": 30, "laundry.mat": 34 };
 
   // The crumbs on the kitchen table, as little patches the sponge wipes.
@@ -581,10 +582,19 @@ const HouseGame = (() => {
       return result;
     }
     const place = PLACES[target.room][stage].targets[targetId];
+    if (!ids.length) return result;
     if (target.arrange === "nest") {
+      // The biggest bowl stands on the counter; each smaller one sits inside
+      // the one before, only its rim showing in that bowl's mouth, drawn in
+      // front of it. base and order give the drawing order.
       const [x, y] = place.slots[0];
-      ids.sort((a, b) => ITEMS[b].nest - ITEMS[a].nest)
-        .forEach((id, index) => { result[id] = { x, y: y - index * NEST_STEP, look: look(id) }; });
+      ids.sort((a, b) => ITEMS[b].nest - ITEMS[a].nest);
+      const rim = y - ITEMS[ids[0]].size.rest[1] + 8;
+      ids.forEach((id, index) => {
+        result[id] = index === 0
+          ? { x, y, look: "rest", base: y, order: 0 }
+          : { x, y: rim + index * NEST_DROP + 8, look: "nested", base: y, order: index };
+      });
       return result;
     }
     if (target.arrange === "stack") {

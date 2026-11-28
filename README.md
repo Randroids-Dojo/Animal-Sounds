@@ -229,7 +229,8 @@ The videos come from this YouTube playlist:
   - Rooms and things: the living room (two books for the bookshelf or the
     side table; a chunky block, a beach ball and a toy car for the toy bin
     or the top of the bookshelf; a yellow mug and a striped sock for the
-    carry basket), the kitchen (three bowls that nest by size in any order,
+    carry basket), the kitchen (three bowls that nest by size in any order (each smaller one sinks inside
+    the one around it, only its rim showing),
     three jars for the jar shelf, the mug for the sink, and crumbs on the
     table for the sponge), the laundry room (two towels that fold and stack
     on the folding mat, two shirts for the shirt basket, a sock for the sock

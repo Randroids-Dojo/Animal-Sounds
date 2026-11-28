@@ -206,11 +206,23 @@ test("bowls nest by size whatever order they come in; towels stack; socks pair",
   let state = HouseGame.fresh();
   for (const id of ["bowl-small", "bowl-big", "bowl-mid"]) state = HouseGame.place(state, id, "kitchen.bowls", "kitchen").state;
   const nest = HouseGame.arrangement(state, "kitchen.bowls", "portrait", "kitchen");
-  assert.ok(nest["bowl-big"].y > nest["bowl-mid"].y && nest["bowl-mid"].y > nest["bowl-small"].y, "big at the bottom");
-  // Where the next bowl would go is shown before it is dropped.
+  const big = nest["bowl-big"];
+  const bigRim = big.y - HouseGame.ITEMS["bowl-big"].size.rest[1] + 8;
+  assert.deepEqual([big.look, nest["bowl-mid"].look, nest["bowl-small"].look], ["rest", "nested", "nested"], "the big bowl stands, the others sit inside it");
+  for (const id of ["bowl-mid", "bowl-small"]) {
+    const rim = nest[id].y - 8;
+    assert.ok(rim > bigRim && rim < bigRim + 8, `${id}'s rim is inside the big bowl's mouth`);
+    assert.ok(HouseGame.ITEMS[id].size.rest[0] / 2 < HouseGame.ITEMS["bowl-big"].size.rest[0] / 2 - 6, `${id} fits inside its mouth`);
+  }
+  assert.ok(nest["bowl-small"].y > nest["bowl-mid"].y, "the little bowl sits inside the middle one");
+  assert.deepEqual([big.order, nest["bowl-mid"].order, nest["bowl-small"].order], [0, 1, 2], "each drawn in front of the bowl around it");
+  // Where the next bowl would go is shown before it is dropped: the big one
+  // around the little one already there, which then sinks into it.
   let partial = HouseGame.place(HouseGame.fresh(), "bowl-small", "kitchen.bowls", "kitchen").state;
+  assert.equal(HouseGame.arrangement(partial, "kitchen.bowls", "portrait", "kitchen")["bowl-small"].look, "rest", "alone, the little bowl stands");
   const preview = HouseGame.arrangement(partial, "kitchen.bowls", "portrait", "kitchen", "bowl-big");
-  assert.ok(preview["bowl-big"].y > preview["bowl-small"].y);
+  assert.equal(preview["bowl-big"].look, "rest");
+  assert.equal(preview["bowl-small"].look, "nested");
   state = HouseGame.place(state, "towel-blue", "laundry.mat", "laundry").state;
   state = HouseGame.place(state, "towel-pink", "laundry.mat", "laundry").state;
   const stack = HouseGame.arrangement(state, "laundry.mat", "portrait", "laundry");
@@ -225,6 +237,21 @@ test("bowls nest by size whatever order they come in; towels stack; socks pair",
     result = HouseGame.place(result.state, order[1], "laundry.tray", "laundry");
     assert.ok(result.events.some((event) => event.type === "paired"), order.join(" then "));
   }
+});
+
+test("every home, empty or about to take its first thing, can say where things sit", () => {
+  const state = HouseGame.fresh();
+  Object.entries(TARGETS).forEach(([targetId, target]) => {
+    const roomId = target.room || "kitchen";
+    STAGE_NAMES.forEach((stage) => {
+      if (targetId === SPARE) return;
+      assert.deepEqual(HouseGame.arrangement(state, targetId, stage, roomId), {}, `${targetId} empty`);
+      target.accepts.forEach((id) => {
+        const spot = HouseGame.arrangement(state, targetId, stage, roomId, id)[id];
+        assert.ok(spot && Number.isFinite(spot.x) && Number.isFinite(spot.y), `${id} into an empty ${targetId} (${stage})`);
+      });
+    });
+  });
 });
 
 test("the sponge wipes the crumbs once; the kitchen needs them gone", () => {
