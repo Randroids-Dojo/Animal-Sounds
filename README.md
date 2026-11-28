@@ -402,20 +402,26 @@ The videos come from this YouTube playlist:
   after the fourth session reaches the daily hour, it stays locked until
   tomorrow. Usage and the current lock persist across page reloads, FreeKiosk
   restarts, and device restarts. Hidden tabs do not count toward usage.
-- Hidden admin reset: tap the **Animal Sounds** title **17 times in a row**
-  without tapping anywhere else. The title remains available while dimmed or
-  locked. The 17th tap clears today's usage, session usage, break count, and
-  lock, saves the reset, and wakes the app. Any tap elsewhere restarts the
-  sequence; there is no time limit between title taps.
-  The break screen ("Time for a break!" or "All done for today!") has a
-  second way in: tap its **bottom-right corner 17 times in a row**, anywhere
-  in a 120 px square there, including the grip band. It does the same reset.
-  Taps outside the square, on the title, or in other corners start the count
-  over, and the corner does nothing when no break is showing. FreeKiosk's
-  own fixed-corner return to settings may share that corner, but it needs 15
-  taps within 1.5 seconds; tap at a relaxed pace (there is no time limit
-  here), and a little in from the very edge if the corner itself does not
-  respond.
+- Hidden admin reset: put **one finger on the Animal Sounds title** (top
+  left) and **another on the Today clock** (top right), and **hold both for
+  30 seconds** (`RESET_HOLD_MS` in app.js). It clears today's usage, session
+  usage, break count, and lock, saves the reset, and wakes the app. It works
+  on every tab, on the dimmed screen, and on the break screen ("Time for a
+  break!" or "All done for today!"), which keeps the title and the clock in
+  sight. While both fingers are down a small "Reset in 30" counts down
+  between them (the number alone on a phone). On the dimmed screen and over
+  a video the clock is faint or covered, but its spot still works.
+  - Each finger may rest anywhere on its word or up to 16 px beside it,
+    within the grip band, where touches do nothing else. Two fingers on the
+    same word do not count. On a sideways tablet the Puzzle tab turns the
+    whole page, so there the two words run along one short edge.
+  - Only those two fingers may be on the screen. A third touch anywhere stops
+    the count, and it starts again from 30 once that touch lifts. Lifting a
+    finger, sliding one off its spot, turning the tablet or leaving the app
+    also stops it; put both fingers down again to start over.
+  - Taps do nothing, however many. The reset used to be 17 taps on the title
+    or in the break screen's corner, which a kiosk app counting taps for its
+    own settings screen also saw; a hold ends as two touches far apart.
 - Screen time starts only after an animal-tile tap, a moved puzzle piece, a
   carried letter, play in the fish tank (a tap, a lead, Feed or Change
   water), or play in the house (a carry, a tap that picks or puts a thing,
@@ -509,9 +515,29 @@ As configured on Randy's tablet (July 2026), in FreeKiosk's settings
 - **Start URL**: `https://animal-sounds-beta.vercel.app` (GENERAL).
 - **PIN**: set a unique six-digit PIN (do not leave the default `1234`).
 - SECURITY: **Enable Lock Mode** ON, **Launch on Boot** ON.
-- **Return to Settings**: use **Fixed Corner**, with the return indicator
-  hidden; require **15 taps within 1.5 seconds**, then require the PIN. Do not
-  use **Tap Anywhere**: ordinary tile taps can satisfy it.
+- **Return to Settings** decides what opens FreeKiosk's PIN screen. FreeKiosk
+  counts these taps itself, outside the page, so nothing in this app can stop
+  them; only this setting can.
+  - Do not use **Tap Anywhere** (FreeKiosk's default: 5 taps within 80 px of
+    each other in 1.5 seconds). A child tapping one tile or one fish button
+    over and over opens the PIN screen.
+  - Best, on FreeKiosk 2.1.0-beta.4 or later: **Corner Taps**. Two taps in the
+    top-left corner, then two in the bottom-right corner, within 3 seconds,
+    with nothing drawn on screen. Tapping one place never opens it.
+  - On older versions: **Fixed Corner**, bottom right, with the return
+    indicator hidden, and **10 taps within 3 seconds**. That is an invisible
+    50 px button, 20 px in from the corner's two edges. Pick numbers an adult
+    can manage (15 taps in 1.5 seconds is not one of them).
+  - Either way the PIN is still asked for. The app's own reset hold is two
+    touches at the top of the screen: at most one tap in the top-left
+    corner, never the four in order that Corner Taps needs, and nowhere near
+    a bottom-right button. Do not put the Fixed Corner button in a top
+    corner, where it would cover part of a reset spot.
+  - Over USB, with the tablet's PIN in place of `000000`:
+    `adb shell am start -n com.freekiosk/.MainActivity --es pin "000000" --es return_mode "corner_sequence"`
+    (or `--es return_mode "button" --es return_button_position "bottom-right"
+    --ei return_tap_count 10 --ei return_tap_timeout 3000`). FreeKiosk
+    restarts to apply it. Versions 1.2.19 to 2.0.0-beta.1 ignore these keys.
 - Disable the volume-button return shortcut unless it is specifically needed
   for maintenance.
 - Left OFF (deliberately): Block Power Menu and Show System Info Bar — the
@@ -571,8 +597,12 @@ Test with the kiosk locked:
       scroll normally.
 - [ ] Start an upward swipe on an animal tile — the grid must scroll instead
       of opening that tile.
-- [ ] Verify that repeated taps on tiles do not open FreeKiosk settings; only
-      the hidden fixed-corner gesture plus the PIN should do so.
+- [ ] Tap one tile, one tab and one fish button ten times each, fast —
+      FreeKiosk's PIN screen must not open; only its hidden corner gesture
+      should open it.
+- [ ] On the break screen, hold the title and the Today clock for 30 seconds
+      with one finger each — the countdown runs and the app unlocks, and
+      FreeKiosk's PIN screen does not open.
 
 ## Local development
 
@@ -601,11 +631,13 @@ dragging again after returning from a video.
 
 Run `node tests/browser-screen-time.cjs` against the local server below, or
 pass a deployed URL, to check that usage and locks survive reloads and fresh
-WebView sessions. It also checks the 17-tap admin reset from the title and
-from the break screen's bottom-right corner (other corners, taps just outside
-it, mixed title and corner taps, and corner taps with no break showing do
-nothing), interrupted sequences,
-the locked and dimmed screens, saved resets, and the local calendar-day reset.
+WebView sessions. It also checks the admin reset with real touches: one whole
+30-second hold timed against the clock, then holds cut short by a lifted
+finger, a third finger, a finger sliding off its spot, a lost focus and a
+turned screen; fingers on the wrong spots and 17 taps anywhere, which do
+nothing; the locked and dimmed screens, play with no break showing, a
+sideways tablet and two phone sizes, saved resets, and the local calendar-day
+reset.
 `PLAYWRIGHT_MODULE` selects an existing Playwright installation and
 `BROWSER_EXECUTABLE_PATH` can select an older Chromium binary.
 

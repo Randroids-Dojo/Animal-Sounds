@@ -60,9 +60,11 @@ body::after {
 }
 
 /* The title and today's time sit in the top grip band, so they take no room
-   from the pages. Only the title accepts taps, for the hidden admin reset. */
+   from the pages. Neither takes touches: the hidden reset, a finger held on
+   each for 30 seconds, is watched from the whole screen in app.js. */
 .topbar h1,
-#daily-time {
+#daily-time,
+#reset-hold {
   position: fixed;
   top: calc(var(--safe-edge) / 2);
   z-index: 10;
@@ -72,7 +74,6 @@ body::after {
 
 .topbar h1 {
   z-index: 21;
-  pointer-events: auto;
   left: var(--safe-edge);
   margin: 0;
   font-size: 1.15rem;
@@ -81,7 +82,33 @@ body::after {
   opacity: 0.55;
 }
 
-.topbar h1.time-locked { color: var(--cream); }
+/* Both stay in sight on the break screen, to show where the fingers go. */
+.topbar h1.time-locked,
+.topbar h1.time-locked ~ #daily-time {
+  z-index: 21;
+  color: var(--cream);
+}
+
+/* The reset hold's countdown, between the two fingers; app.js sets its left. */
+#reset-hold {
+  z-index: 22;
+  display: flex;
+  gap: 5px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+#reset-hold[hidden] { display: none; }
+
+/* A phone has room between the title and the clock for the number alone. */
+#reset-hold.brief span:first-child { display: none; }
 
 .visually-hidden {
   position: absolute;

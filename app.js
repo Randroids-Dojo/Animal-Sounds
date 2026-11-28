@@ -21,12 +21,12 @@ const MAX_BREAK_MS = 3 * 60 * 60 * 1000;
 const IDLE_DIM_MS = 45 * 1000;
 // Preserve usage and locks across reloads and app/device restarts.
 const SCREEN_TIME_KEY = "animal-sounds-screen-time-v1";
-const ADMIN_RESET_TAPS = 17;
-// The same reset from the break screen: this many taps in a row in its
-// bottom-right corner, a square this big. Larger than FreeKiosk's own corner
-// target, so a parent can tap a little way in from the very edge.
-const CORNER_RESET_TAPS = 17;
-const RESET_CORNER_PX = 120;
+// The hidden reset of today's screen time: one finger on the title and one on
+// the Today clock, both held this long. No taps, so it cannot set off a kiosk
+// app's own tap-counting gesture, and a child's tapping cannot set it off.
+const RESET_HOLD_MS = 30 * 1000;
+// How far past the title's and the clock's own boxes a finger may rest.
+const RESET_HOLD_PAD_PX = 16;
 const PUZZLE_GRID_SIZE = 3;
 const PUZZLE_PIECE_COUNT = PUZZLE_GRID_SIZE ** 2;
 const PUZZLE_SNAP_MS = 170;
@@ -62,7 +62,10 @@ const timeLimit = document.getElementById("time-limit");
 const timeLimitTitle = document.getElementById("time-limit-title");
 const timeLimitMessage = document.getElementById("time-limit-message");
 const idleDim = document.getElementById("idle-dim");
+const dailyTime = document.getElementById("daily-time");
 const dailyTimeValue = document.getElementById("daily-time-value");
+const resetHoldNote = document.getElementById("reset-hold");
+const resetHoldValue = document.getElementById("reset-hold-value");
 const puzzleBoard = document.getElementById("puzzle-board");
 const puzzleTray = document.getElementById("puzzle-tray");
 const puzzleScreen = document.getElementById("puzzle-screen");
@@ -112,8 +115,8 @@ function loadScreenTime() {
 }
 
 let screenTime = loadScreenTime();
-let adminResetTaps = 0;
-let cornerResetTaps = 0;
+// The reset hold in progress: when it began, its two spots and its next tick.
+let resetHold = null;
 let countingSince = null;
 let lastInteractionAt = Date.now();
 let puzzleDeck = null;
@@ -172,39 +175,100 @@ function resetScreenTime() {
   renderDailyTime();
 }
 
-// Physical screen coordinates, whatever page is showing.
-function inResetCorner(x, y) {
-  return x >= window.innerWidth - RESET_CORNER_PX && y >= window.innerHeight - RESET_CORNER_PX;
+// Where the title or the clock is on the screen right now. On a sideways
+// tablet the Puzzle tab turns the whole page, and these two with it.
+function resetHoldSpot(element) {
+  const box = element.getBoundingClientRect();
+  return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
 }
 
-// Keyboard and assistive clicks have no position, so only a real tap counts.
-function inBreakCorner(event) {
-  return !timeLimit.hidden && event.detail !== 0 && inResetCorner(event.clientX, event.clientY);
-}
-
-// Two hidden ways to clear today's screen time: tap the title 17 times in a
-// row, or tap the break screen's bottom-right corner 17 times in a row. A tap
-// anywhere else starts both counts over, so play cannot stumble into either.
-function handleAdminResetClick(event) {
-  const onTitle = appTitle.contains(event.target);
-  const inCorner = !onTitle && inBreakCorner(event);
-  if (!onTitle) adminResetTaps = 0;
-  if (!inCorner) cornerResetTaps = 0;
-  if (!onTitle && !inCorner) return;
-  consumeWakeEvent(event);
-  if (onTitle) {
-    adminResetTaps += 1;
-    if (adminResetTaps === ADMIN_RESET_TAPS) {
-      adminResetTaps = 0;
-      resetScreenTime();
+// Which of the two a touch rests on: 0 the title, 1 the clock, -1 neither. A
+// finger may sit a little beside the word, but only inside the grip band,
+// where touches do nothing else. Where the two margins meet on a very narrow
+// phone, a touch belongs to the nearer word, never to both.
+function resetHoldSpotAt(touch, spots) {
+  const x = touch.clientX;
+  const y = touch.clientY;
+  if (!inSafeArea(x, y)) return -1;
+  let found = -1;
+  let nearest = Infinity;
+  spots.forEach((spot, index) => {
+    if (x < spot.left - RESET_HOLD_PAD_PX || x > spot.right + RESET_HOLD_PAD_PX
+      || y < spot.top - RESET_HOLD_PAD_PX || y > spot.bottom + RESET_HOLD_PAD_PX) return;
+    const distance = Math.hypot(x - (spot.left + spot.right) / 2, y - (spot.top + spot.bottom) / 2);
+    if (distance < nearest) {
+      found = index;
+      nearest = distance;
     }
+  });
+  return found;
+}
+
+// Exactly two fingers on the screen, one on the title and one on the clock.
+// A third touch anywhere, a palm or a belly included, does not count.
+function resetHoldHeld(touches, spots) {
+  if (touches.length !== 2) return false;
+  const first = resetHoldSpotAt(touches[0], spots);
+  const second = resetHoldSpotAt(touches[1], spots);
+  return first !== -1 && second !== -1 && first !== second;
+}
+
+// The countdown goes in the gap between the two words. It is laid out in the
+// page's own space, so a turned page's turn is undone for it.
+function placeResetHoldNote([title, clock]) {
+  const gap = {
+    left: Math.min(title.right, clock.right),
+    right: Math.max(title.left, clock.left),
+    top: Math.min(title.bottom, clock.bottom),
+    bottom: Math.max(title.top, clock.top),
+  };
+  const turn = new DOMMatrixReadOnly(getComputedStyle(document.body).transform);
+  const middle = turn.inverse().transformPoint(new DOMPoint((gap.left + gap.right) / 2, (gap.top + gap.bottom) / 2));
+  resetHoldNote.style.left = `${middle.x}px`;
+  resetHoldNote.classList.remove("brief");
+  resetHoldNote.hidden = false;
+  // Only the number where the words would not fit, as on a phone.
+  const room = Math.max(gap.right - gap.left, gap.bottom - gap.top);
+  resetHoldNote.classList.toggle("brief", resetHoldNote.offsetWidth > room - 2 * RESET_HOLD_PAD_PX);
+}
+
+function cancelResetHold() {
+  if (!resetHold) return;
+  clearTimeout(resetHold.tick);
+  resetHold = null;
+  resetHoldNote.hidden = true;
+}
+
+// Counts down between the two fingers, so a parent can see it is working.
+function tickResetHold() {
+  const left = RESET_HOLD_MS - (performance.now() - resetHold.startedAt);
+  if (left <= 0) {
+    cancelResetHold();
+    resetScreenTime();
     return;
   }
-  cornerResetTaps += 1;
-  if (cornerResetTaps === CORNER_RESET_TAPS) {
-    cornerResetTaps = 0;
-    resetScreenTime();
+  const seconds = Math.ceil(left / 1000);
+  resetHoldValue.textContent = String(seconds);
+  resetHold.tick = setTimeout(tickResetHold, left - (seconds - 1) * 1000);
+}
+
+// Fingers arriving or leaving decide whether a hold is on. The spots are
+// measured only then, so finger moves during play cost nothing here.
+function watchResetHold(event) {
+  const spots = event.touches.length === 2 ? [resetHoldSpot(appTitle), resetHoldSpot(dailyTime)] : null;
+  if (!spots || !resetHoldHeld(event.touches, spots)) {
+    cancelResetHold();
+    return;
   }
+  if (resetHold) return;
+  resetHold = { startedAt: performance.now(), spots, tick: null };
+  placeResetHoldNote(spots);
+  tickResetHold();
+}
+
+// A finger that slides off its spot ends the hold; both must be put down again.
+function moveResetHold(event) {
+  if (resetHold && !resetHoldHeld(event.touches, resetHold.spots)) cancelResetHold();
 }
 
 function startOfTomorrow() {
@@ -1659,14 +1723,14 @@ closeBtn.addEventListener("pointercancel", cancelHold);
 
 // Swallow taps on the video and any long-press context menus.
 shield.addEventListener("pointerdown", (e) => e.preventDefault());
-// Observe outside contacts before wake/playback guards can consume them.
-document.addEventListener("pointerdown", (event) => {
-  if (!appTitle.contains(event.target)) adminResetTaps = 0;
-  if (timeLimit.hidden || !inResetCorner(event.clientX, event.clientY)) cornerResetTaps = 0;
-}, { capture: true });
-// Title and break-corner taps work in the grip band and above the idle and
-// time-limit layers.
-document.addEventListener("click", handleAdminResetClick, { capture: true });
+// The reset hold is watched from every touch on the screen, so it works in the
+// grip band and over the idle and time-limit layers.
+["touchstart", "touchend", "touchcancel"].forEach((type) => {
+  document.addEventListener(type, watchResetHold, { capture: true, passive: true });
+});
+document.addEventListener("touchmove", moveResetHold, { capture: true, passive: true });
+window.addEventListener("resize", cancelResetHold);
+window.addEventListener("blur", cancelResetHold);
 // This capture guard must run before the normal tile and puzzle handlers.
 // Waking removes the visual dim immediately, but consumes the entire gesture.
 ["pointerdown", "pointermove", "pointerup", "pointercancel"].forEach((type) => {
@@ -1736,6 +1800,7 @@ window.addEventListener("resize", positionPages);
 window.screen?.orientation?.addEventListener("change", positionPages);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    cancelResetHold();
     releaseWakeGesture();
     stopLesson();
     cancelTileTaps();
