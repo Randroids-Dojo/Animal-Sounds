@@ -584,7 +584,8 @@ const HouseBoard = (() => {
         tile.classList.toggle("ready", ready);
         tile.classList.toggle("cozy", state.done);
         tile.setAttribute("aria-label", `${HouseGame.ROOM_NAMES[id]}${ready ? ", tidy" : ""}`);
-        const size = Math.max(40, Math.min(tile.clientWidth, tile.clientHeight) * 0.56);
+        // As large as the tile allows, leaving room for its check and badges.
+        const size = Math.max(40, Math.min(tile.clientWidth * 0.86, tile.clientHeight * 0.6));
         const picture = tile.querySelector(".house-tile-picture");
         picture.replaceChildren(HouseArt.iconCanvas(id, size, density));
         const check = tile.querySelector(".house-tile-check");

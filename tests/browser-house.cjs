@@ -34,7 +34,8 @@
 // - layers: the idle dim and the break screen cover the room.
 // - reset: Hold needs a fingertip for three seconds and then a tap (or
 //   Enter twice); a palm, two fingers or a short hold do nothing.
-// - art: nothing drawn (things, baskets, fronts) is cut off by its canvas.
+// - art: nothing drawn (things, baskets, fronts, the map's pictures and
+//   badges, the buttons' pictures) is cut off by its canvas.
 // - old: a browser from before inert (as Test Lab's Pixel 6a WebView 95)
 //   still shows and plays the tab.
 // ONLY=layout,first,miss,tap,keys,fingers,band,cancel,basket,house,save,
@@ -1017,12 +1018,21 @@ async function checkArt(browser) {
         if (touchesEdge(HouseArt.partCanvas(name, size, scale, 2, 3))) found.push(`${name} at ${scale}`);
       }
     }
+    // The map's room pictures and badges, and the buttons' pictures.
+    for (const size of [24, 40, 64, 120]) {
+      for (const name of ["living", "kitchen", "laundry", "playroom", "home", "replay", "check", "basket"]) {
+        if (touchesEdge(HouseArt.iconCanvas(name, size, 2))) found.push(`${name} picture at ${size} px`);
+      }
+      for (const id of [...HouseGame.ITEM_IDS, "sponge"]) {
+        if (touchesEdge(HouseArt.itemIcon(id, size, 2))) found.push(`${id} badge at ${size} px`);
+      }
+    }
     return found;
   });
   assert.deepEqual(clipped, [], "nothing drawn reaches the edge of its canvas");
   assert.deepEqual(house.errors, []);
   await house.context.close();
-  console.log("art: no thing, basket or front is cut off at any size");
+  console.log("art: no thing, basket, front, map picture or badge is cut off at any size");
 }
 
 // ---------- an older WebView ----------

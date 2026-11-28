@@ -1517,64 +1517,63 @@ const HouseArt = (() => {
   }
 
   // ---------- Map and button pictures ----------
+  // Each is drawn at the room's own size and scaled down to fit its square
+  // with a margin, so its lines and corners keep their proportions.
 
-  function iconSofa(ctx, s) {
+  // A piece standing on its foot, w wide and h tall (plus "above" for a
+  // handle over the top), centered in a square of side s.
+  function fitted(ctx, s, w, h, draw, above = 0) {
+    const k = (s * 0.8) / Math.max(w, h + above);
     ctx.save();
-    ctx.translate(0, s * 0.32);
-    sofa(ctx, s * 0.95, s * 0.72, false);
+    ctx.translate(0, ((h + above) * k) / 2);
+    ctx.scale(k, k);
+    draw();
     ctx.restore();
   }
 
-  function iconPot(ctx, s) {
+  function pot(ctx) {
     const color = "#F2706B";
-    ctx.save();
-    ctx.translate(0, s * 0.12);
-    rr(ctx, -s * 0.4, -s * 0.36, s * 0.8, s * 0.5, s * 0.12);
-    paint(ctx, color);
-    rr(ctx, -s * 0.46, -s * 0.42, s * 0.92, s * 0.12, s * 0.05);
-    paint(ctx, light(color, 0.2));
     [-1, 1].forEach((side) => {
-      rr(ctx, side * s * 0.5 - s * 0.08, -s * 0.3, s * 0.16, s * 0.08, s * 0.04);
+      rr(ctx, side * 50 - 9, -44, 18, 10, 5);
       paint(ctx, dark(color, 0.1));
     });
-    ell(ctx, 0, -s * 0.48, s * 0.07, s * 0.05);
+    rr(ctx, -42, -52, 84, 52, 14);
+    paint(ctx, color);
+    rr(ctx, -48, -60, 96, 14, 6);
+    paint(ctx, light(color, 0.2));
+    ell(ctx, 0, -64, 9, 6);
     paint(ctx, dark(color, 0.2));
-    ctx.restore();
   }
 
-  function iconWasher(ctx, s) {
+  function blockPile(ctx) {
     ctx.save();
-    ctx.translate(0, s * 0.42);
-    washer(ctx, s * 0.7, s * 0.84);
-    ctx.restore();
-  }
-
-  function iconBlocks(ctx, s) {
-    ctx.save();
-    ctx.translate(-s * 0.2, s * 0.36);
-    chunkyBlock(ctx, s * 0.44, s * 0.44, "#5B9BE0", "square");
+    ctx.translate(-46, 0);
+    chunkyBlock(ctx, 86, 86, "#5B9BE0", "square");
     ctx.restore();
     ctx.save();
-    ctx.translate(s * 0.22, s * 0.36);
-    chunkyBlock(ctx, s * 0.44, s * 0.44, "#6FC48E", "circle");
+    ctx.translate(46, 0);
+    chunkyBlock(ctx, 86, 86, "#6FC48E", "circle");
     ctx.restore();
     ctx.save();
-    ctx.translate(0, s * 0.0);
-    chunkyBlock(ctx, s * 0.42, s * 0.42, "#EF7B5A", "star");
+    ctx.translate(0, -76);
+    chunkyBlock(ctx, 86, 86, "#EF7B5A", "star");
     ctx.restore();
   }
 
   function iconHome(ctx, s) {
-    const wall = "#FFF3DE";
-    const roof = "#F2706B";
-    rr(ctx, -s * 0.32, -s * 0.12, s * 0.64, s * 0.46, s * 0.05);
-    paint(ctx, wall, "#B98C6B");
-    poly(ctx, [[-s * 0.44, -s * 0.06], [0, -s * 0.44], [s * 0.44, -s * 0.06]]);
-    paint(ctx, roof);
-    rr(ctx, -s * 0.09, s * 0.06, s * 0.18, s * 0.28, s * 0.04);
+    const k = s / 100;
+    ctx.save();
+    ctx.scale(k * 0.84, k * 0.84);
+    ctx.translate(0, 4);
+    rr(ctx, -32, -12, 64, 46, 5);
+    paint(ctx, "#FFF3DE", "#B98C6B");
+    poly(ctx, [[-44, -6], [0, -44], [44, -6]]);
+    paint(ctx, "#F2706B");
+    rr(ctx, -9, 6, 18, 28, 4);
     paint(ctx, "#8FD0C3");
-    rr(ctx, s * 0.14, -s * 0.02, s * 0.12, s * 0.12, s * 0.02);
+    rr(ctx, 14, -2, 12, 12, 2);
     paint(ctx, "#9ECDF0", "#7E8FC0", 2);
+    ctx.restore();
   }
 
   function iconReplay(ctx, s) {
@@ -1591,28 +1590,23 @@ const HouseArt = (() => {
   }
 
   function iconCheck(ctx, s) {
-    ell(ctx, 0, 0, s * 0.46, s * 0.46);
+    ell(ctx, 0, 0, s * 0.4, s * 0.4);
     paint(ctx, "#6FC48E", "#FFFFFF", s * 0.08);
-    line(ctx, [[-s * 0.2, 0], [-s * 0.04, s * 0.16], [s * 0.22, -s * 0.16]], "#FFFFFF", s * 0.11);
-  }
-
-  function iconBasket(ctx, s) {
-    ctx.save();
-    ctx.translate(0, s * 0.36);
-    carryBasket(ctx, s * 0.9, s * 0.64, "back");
-    carryBasket(ctx, s * 0.9, s * 0.64, "front");
-    ctx.restore();
+    line(ctx, [[-s * 0.18, 0], [-s * 0.04, s * 0.14], [s * 0.2, -s * 0.14]], "#FFFFFF", s * 0.1);
   }
 
   const ICONS = {
-    living: iconSofa,
-    kitchen: iconPot,
-    laundry: iconWasher,
-    playroom: iconBlocks,
+    living: (ctx, s) => fitted(ctx, s, 262, 200, () => sofa(ctx, 262, 200, false)),
+    kitchen: (ctx, s) => fitted(ctx, s, 120, 70, () => pot(ctx)),
+    laundry: (ctx, s) => fitted(ctx, s, 170, 220, () => washer(ctx, 170, 220)),
+    playroom: (ctx, s) => fitted(ctx, s, 180, 166, () => blockPile(ctx)),
     home: iconHome,
     replay: iconReplay,
     check: iconCheck,
-    basket: iconBasket,
+    basket: (ctx, s) => fitted(ctx, s, 180, 124, () => {
+      carryBasket(ctx, 176, 124, "back");
+      carryBasket(ctx, 176, 124, "front");
+    }, 42),
   };
 
   // A square picture, size CSS px, centered.

@@ -664,8 +664,9 @@ things' z-indexes stay inside it); and the grown-ups' Hold (a palm, two
 fingers, a short hold and an unanswered question do nothing); and a browser
 from before `inert` (Chrome 101 and older, as the WebView 95 on Test Lab's
 Pixel 6a), where the tab must still show; and every thing, basket and front
-drawn into its own canvas at three sizes with nothing touching the canvas's
-edge (the carry basket's handle was once cut off). For the old browser: pages are hidden and shown by the
+drawn into its own canvas at three sizes, and the map's room pictures, badges
+and buttons at four, with nothing touching the canvas's edge (the carry
+basket's handle and the map's washer and sofa were once cut off). For the old browser: pages are hidden and shown by the
 `inert` attribute, not the property, since older browsers would keep the
 attribute and the stylesheet hides inert pages. `ONLY=layout,first` runs some parts;
 screenshots are saved to a temporary folder named in the output.
