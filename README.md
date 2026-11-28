@@ -233,8 +233,8 @@ The videos come from this YouTube playlist:
     the one around it, only its rim showing),
     three jars for the jar shelf, the mug for the sink, and crumbs on the
     table for the sponge), the laundry room (two towels that fold and stack
-    on the folding mat, two shirts for the shirt basket, a sock for the sock
-    tray) and the playroom (two blocks and a ball for drawers marked with a
+    on the folding mat, two shirts for the shirt basket, a sock for the little
+    sock basket on the washer) and the playroom (two blocks and a ball for drawers marked with a
     square and a circle, a picture book and a toy bunny for the shelf, a
     train for its track or its cubby). 24 things and the sponge in all.
     Things put away stay put.
@@ -270,8 +270,8 @@ The videos come from this YouTube playlist:
     the hall with what it holds, and each room's tile shows what is coming
     to it. In the kitchen only the mug comes out of the basket; the sock
     stays tucked away until the laundry room. The mug dropped in the sink
-    bubbles clean and hops onto the drying rack. The two socks pair on the
-    tray with a heart, whichever arrives first. The sponge wipes every crumb
+    bubbles clean and hops onto the drying rack. The two socks pair in the
+    sock basket with a heart, whichever arrives first. The sponge wipes every crumb
     patch it is drawn over (not the finger below it) and goes back to its
     dish; a tapped sponge wipes across the table by itself.
   - A room is ready when everything that started there has a home and the

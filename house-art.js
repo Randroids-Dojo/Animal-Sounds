@@ -726,6 +726,7 @@ const HouseArt = (() => {
     "hamper-front": (ctx, w, h) => hamperFront(ctx, w, h),
     "blocks-front": (ctx, w, h) => drawerFront(ctx, w, h, "square"),
     "balls-front": (ctx, w, h) => drawerFront(ctx, w, h, "circle"),
+    "sock-front": (ctx, w, h) => sockBasketFront(ctx, w, h),
     crumbs: (ctx, w, h, seed) => crumbPatch(ctx, seed),
   };
   const PART_SIZE = {
@@ -1189,24 +1190,41 @@ const HouseArt = (() => {
     paint(ctx, "#C6B2EE");
   }
 
-  function sockTray(ctx, w, h) {
-    const wood = "#E9B97E";
-    floorShadow(ctx, 0, -2, w * 0.5, 9, 0.12);
-    rr(ctx, -w / 2, -h, w, h, 16);
-    paint(ctx, wood);
-    rr(ctx, -w / 2 + 10, -h + 10, w - 20, h - 22, 10);
-    paint(ctx, light(wood, 0.35), null);
-    // Two faint socks: this is where a pair goes.
-    ctx.globalAlpha = 0.22;
+  // The little sock basket on the washer: its inside is painted with the
+  // room, its front over the socks in it, with a sock on it to say what
+  // goes in.
+  const SOCK_BASKET = "#F59BB8";
+
+  function sockBasketBack(ctx, w, h) {
+    ell(ctx, 0, -2, w * 0.46, 6);
+    ctx.fillStyle = "rgba(74, 59, 92, 0.16)";
+    ctx.fill();
+    ell(ctx, 0, -h + 12, w / 2, 11);
+    paint(ctx, dark(SOCK_BASKET, 0.38));
+  }
+
+  function sockBasketFront(ctx, w, h) {
+    const rimY = -h + 12;
+    ctx.beginPath();
+    ctx.moveTo(-w / 2, rimY);
+    ctx.lineTo(-w * 0.44, -5);
+    ctx.quadraticCurveTo(-w * 0.43, 0, -w * 0.36, 0);
+    ctx.lineTo(w * 0.36, 0);
+    ctx.quadraticCurveTo(w * 0.43, 0, w * 0.44, -5);
+    ctx.lineTo(w / 2, rimY);
+    ctx.ellipse(0, rimY, w / 2, 11, 0, 0, Math.PI);
+    ctx.closePath();
+    paint(ctx, SOCK_BASKET);
     ctx.save();
-    ctx.translate(-w * 0.18, -16);
-    sock(ctx, 80, 42, "#B9844F");
+    ctx.translate(0, -7);
+    ctx.scale(0.42, 0.42);
+    sock(ctx, 96, 52, "#FFFFFF");
     ctx.restore();
-    ctx.save();
-    ctx.translate(w * 0.18, -16);
-    sock(ctx, 80, 42, "#B9844F");
-    ctx.restore();
-    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.ellipse(0, rimY, w / 2, 11, 0, 0, Math.PI);
+    ctx.strokeStyle = light(SOCK_BASKET, 0.35);
+    ctx.lineWidth = 6;
+    ctx.stroke();
   }
 
   function bunting(ctx, w, h) {
@@ -1338,7 +1356,7 @@ const HouseArt = (() => {
     washer: (ctx, w, h) => washer(ctx, w, h),
     bench: (ctx, w, h) => bench(ctx, w, h),
     hamper: (ctx, w, h) => hamperBack(ctx, w, h),
-    tray: (ctx, w, h) => sockTray(ctx, w, h),
+    "sock-basket": (ctx, w, h) => sockBasketBack(ctx, w, h),
     bunting: (ctx, w, h) => bunting(ctx, w, h),
     track: (ctx, w, h) => trackArt(ctx, w, h),
     drawers: (ctx, w, h) => drawers(ctx, w, h),

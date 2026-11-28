@@ -417,7 +417,7 @@ const HouseBoard = (() => {
       Object.entries(placesHere.targets || {}).forEach(([targetId, place]) => {
         if (!place.front) return;
         const [x, y, w, h] = place.front;
-        const name = { "living.bin": "bin-front", "laundry.hamper": "hamper-front", "playroom.blocks": "blocks-front", "playroom.balls": "balls-front" }[targetId];
+        const name = { "living.bin": "bin-front", "laundry.hamper": "hamper-front", "laundry.tray": "sock-front", "playroom.blocks": "blocks-front", "playroom.balls": "balls-front" }[targetId];
         parts.set(targetId, makePart(name, x + w / 2, y + h, zOf(y + h, 2), { size: [w, h] }));
         if (targetId === "living.bin") {
           const lid = makePart("bin-lid", x + w / 2, y + 24, zOf(y + h, 0) - 1, { size: [w * 0.86, 62], className: "house-lid" });

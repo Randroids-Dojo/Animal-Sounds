@@ -1049,7 +1049,7 @@ async function checkArt(browser) {
       for (const name of ["carry-back", "carry-front", "spare-back", "spare-front", "bin-lid"]) {
         if (touchesEdge(HouseArt.partCanvas(name, null, scale, 2))) found.push(`${name} at ${scale}`);
       }
-      for (const [name, size] of [["bin-front", [180, 150]], ["hamper-front", [168, 200]], ["blocks-front", [162, 170]], ["balls-front", [136, 170]], ["crumbs", null]]) {
+      for (const [name, size] of [["bin-front", [180, 150]], ["hamper-front", [168, 200]], ["sock-front", [150, 50]], ["blocks-front", [162, 170]], ["balls-front", [136, 170]], ["crumbs", null]]) {
         if (touchesEdge(HouseArt.partCanvas(name, size, scale, 2, 3))) found.push(`${name} at ${scale}`);
       }
     }
