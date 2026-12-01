@@ -422,6 +422,55 @@ test("saves keep the timer, saves from before it load untimed, and a muddled tim
   assert.equal(HouseGame.load(JSON.stringify({ ...goodDone, result: { ms: 20 * 60 * 1000, stars: 3 } })), null, "stars that do not match the time");
 });
 
+test("a room's mess can be brought back while the house is tidied", () => {
+  let state = HouseGame.fresh(0, { seed: 9 });
+  assert.equal(HouseGame.resetRoom(state, "living"), null, "nothing to bring back in an untouched room");
+  state = HouseGame.place(state, "mug", CARRY, "living").state;
+  state = HouseGame.place(state, "sock-striped", CARRY, "living").state;
+  state = HouseGame.place(state, "block", "living.bin", "living").state;
+  state = HouseGame.place(state, "mug", "kitchen.sink", "kitchen").state;
+  state = HouseGame.place(state, "bowl-big", "kitchen.bowls", "kitchen").state;
+  state = HouseGame.wipe(state).state;
+  state = HouseGame.place(state, "towel-pink", "laundry.mat", "laundry").state;
+  // The kitchen: its own things back, the crumbs back, the mug back into
+  // the carry basket; the other rooms untouched.
+  let back = HouseGame.resetRoom(state, "kitchen");
+  assert.equal(back.place["bowl-big"], undefined);
+  assert.equal(back.crumbs, false);
+  assert.deepEqual(back.place.mug, { at: CARRY, slot: 0 }, "the mug waits in the carry basket again");
+  assert.deepEqual(back.place.block, state.place.block);
+  assert.deepEqual(back.place["towel-pink"], state.place["towel-pink"]);
+  assert.ok(HouseGame.homesFor(back, "mug", "kitchen").includes("kitchen.sink"), "and can be put in the sink again");
+  // The living room: its own things back to their spots, the strays too,
+  // from the basket and from the kitchen.
+  back = HouseGame.resetRoom(state, "living");
+  assert.equal(back.place.block, undefined);
+  assert.equal(back.place.mug, undefined);
+  assert.equal(back.place["sock-striped"], undefined);
+  assert.deepEqual(back.place["bowl-big"], state.place["bowl-big"]);
+  assert.equal(back.crumbs, true);
+  assert.equal(HouseGame.carried(back).length, 0);
+  // The laundry room, with the sock from the living room on the tray.
+  let laundry = HouseGame.place(state, "sock-striped", "laundry.tray", "laundry").state;
+  back = HouseGame.resetRoom(laundry, "laundry");
+  assert.equal(back.place["towel-pink"], undefined);
+  assert.equal(back.place["sock-striped"].at, CARRY, "the striped sock back in the basket");
+  // The timer goes on; a load of the result is trusted.
+  state = { ...state, elapsed: 42000 };
+  back = HouseGame.resetRoom(state, "living");
+  assert.deepEqual([back.started, back.elapsed], [true, 42000]);
+  assert.deepEqual(HouseGame.load(HouseGame.serialize(back)), back);
+  // Not once the house is finished: its replay brings a new mess.
+  const done = playThrough(HouseGame.fresh(0, { seed: 10 }), seeded(11)).at(-1);
+  assert.equal(HouseGame.resetRoom(done, "living"), null);
+  // The spare basket stays where it was put; toys in it go back out.
+  let spare = HouseGame.fresh(0, { seed: 12, tidies: 1, spare: "rug" });
+  spare = HouseGame.place(spare, "car", SPARE, "living").state;
+  back = HouseGame.resetRoom(spare, "living");
+  assert.equal(back.spare, "rug");
+  assert.equal(back.place.car, undefined);
+});
+
 test("the stage that suits a screen is the one that draws the room larger", () => {
   assert.equal(HouseGame.stageFor(316, 640), "portrait");
   assert.equal(HouseGame.stageFor(704, 1170), "portrait");

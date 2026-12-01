@@ -300,6 +300,18 @@ The videos come from this YouTube playlist:
     rooms) with one fingertip for three seconds, then tap it again within
     four seconds when it reads "Tap to start over". A palm, two fingers or
     letting go early does nothing; with keys, Enter twice.
+  - Again: in a room with something put away, while the house is being
+    tidied, a round button with a circling arrow sits beside the map
+    button (under it when the room leaves a margin, on wide screens).
+    Holding it for a second, as its ring fills, brings that room's mess
+    back: everything that started there glides back to its spot (the mug
+    and sock too, for the living room, from the basket or wherever they
+    were put away), the kitchen's crumbs come back, and strays put away
+    in the room glide back into the carry basket at the door, to be put
+    away again. The spare basket stays where it is. A quick tap, a short
+    hold, a palm or a second finger does nothing; with keys, Enter asks and
+    Enter again does it. The timer keeps going. Once the whole house is
+    tidy the button is gone: the replay button brings a new mess.
   - Stars: the house is timed from the first thing put away (or the first
     wipe of the crumbs) to the last, counting only play time: the timer
     waits while the tab is left, the screen dims, a break is on or the app
@@ -736,7 +748,12 @@ basket's handle and the map's washer and sofa were once cut off). For the old br
 attribute and the stylesheet hides inert pages. the timer and stars (no timing before the first thing, paused while the tab
 is left, kept through a reload, 3, 2 and 1 stars at 5, 8 and 12 minutes over
 the room and then in the hall with the time, a chime per star, and a new mess
-untimed); each new mess scattering things anew and a reload keeping it;
+untimed); each new mess scattering things anew and a reload keeping it; a room's
+again button (a second's hold brings the living room's and the kitchen's
+messes back, strays into the basket and the crumbs too, while a tap, a short
+hold and a palm do nothing, keys need Enter twice, and no button in a
+finished house), and it and every room's things clear of each other on every
+screen;
 `ONLY=layout,first` runs some parts;
 screenshots are saved to a temporary folder named in the output.
 Run `node tests/browser-house-paint.cjs` to count the House tab's drawing
@@ -754,7 +771,9 @@ furniture, the bin's lid, the baskets and the map button, the block beside
 the bin and two toys by the rug, for both hand-placed messes and 400
 scattered ones on both stages; each thing starting in many places over 40
 messes, the same mess coming back from its saved number, and bad numbers
-rejected; full homes, the strays and the carry basket, the
+rejected; full homes, the strays and the carry basket, a room's mess brought back
+(own things to their spots, strays into the basket, crumbs, not in a
+finished house, the spare basket staying put), the
 mug's wash, nesting, stacking and pairing, the sponge, forty random orders of
 play all finishing the house, the second mess and the spare basket, saves
 coming back exactly and twenty-five kinds of muddled save rejected).

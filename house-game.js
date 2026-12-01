@@ -505,6 +505,37 @@ const HouseGame = (() => {
     return fresh(state.layout + 1, { tidies: state.tidies, spare: state.spare, seed });
   }
 
+  // Brings one room's mess back, while the house is being tidied: the
+  // things that started there go back to their starting spots (the strays
+  // too, from the carry basket or the room they were taken to), the
+  // kitchen's crumbs come back, and strays put away here go back into the
+  // carry basket, to be put away again. Returns null when there is nothing
+  // to bring back, or the house is finished (its replay brings a new mess).
+  function resetRoom(state, roomId) {
+    if (state.done || !ROOM_IDS.includes(roomId)) return null;
+    const next = copy(state);
+    let changed = false;
+    ITEM_IDS.forEach((id) => {
+      const at = next.place[id];
+      if (!at) return;
+      if (ITEMS[id].room === roomId) {
+        delete next.place[id];
+        changed = true;
+      }
+    });
+    ITEM_IDS.forEach((id) => {
+      const at = next.place[id];
+      if (!at || at.at === CARRY || !ITEMS[id].to || TARGETS[at.at].room !== roomId) return;
+      next.place[id] = { at: CARRY, slot: freeSlot(next, CARRY) };
+      changed = true;
+    });
+    if (roomId === "kitchen" && next.crumbs) {
+      next.crumbs = false;
+      changed = true;
+    }
+    return changed ? next : null;
+  }
+
   function moveSpare(state, spot) {
     if (state.tidies < 1 || (spot !== "wall" && spot !== "rug") || state.spare === spot) return null;
     return { ...copy(state), spare: spot };
@@ -830,6 +861,7 @@ const HouseGame = (() => {
     mapHint,
     replay,
     moveSpare,
+    resetRoom,
     load,
     serialize,
     stageFor,

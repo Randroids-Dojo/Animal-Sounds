@@ -38,6 +38,10 @@ const HouseBoard = (() => {
   const MARGIN = 6;
   const WASH_MS = 900;
   const RESET_HOLD_MS = 3000;
+  // Held this long, the room's again button brings the room's mess back.
+  const AGAIN_HOLD_MS = 1000;
+  const AGAIN_SIZE = 48;
+  const AGAIN_GLIDE_MS = 420;
   const SPRITE_DENSITY = 2;
   const ROOM_DENSITY = 1.5;
 
@@ -85,6 +89,7 @@ const HouseBoard = (() => {
     const replayButton = screen.querySelector(".house-replay");
     const resetButton = screen.querySelector(".house-reset");
     const starsBox = screen.querySelector(".house-stars");
+    const again = screen.querySelector(".house-again");
     const hallStars = screen.querySelector(".house-hall-stars");
 
     const loaded = (() => {
@@ -102,6 +107,7 @@ const HouseBoard = (() => {
       const density = Math.min(window.devicePixelRatio || 1, SPRITE_DENSITY);
       home.prepend(HouseArt.iconCanvas("home", 44, density));
       home.querySelector(".house-home-check").append(HouseArt.iconCanvas("check", 24, density));
+      again.prepend(HouseArt.iconCanvas("replay", 34, density));
     }
     let active = false;
     let stage = "portrait";
@@ -555,6 +561,24 @@ const HouseBoard = (() => {
       const { inner } = geometry;
       Object.assign(home.style, { left: `${inner.left}px`, top: `${inner.top}px`, width: `${HOME_SIZE}px`, height: `${HOME_SIZE}px` });
       home.classList.toggle("ready", HouseGame.roomReady(state, roomId));
+      // Under the map button when the room leaves a margin beside it (wide
+      // screens), so it covers none of the room; beside it otherwise.
+      const below = geometry.left - inner.left >= AGAIN_SIZE + 6 && inner.bottom - inner.top >= HOME_SIZE + AGAIN_SIZE + 20;
+      Object.assign(again.style, {
+        left: `${below ? inner.left + (HOME_SIZE - AGAIN_SIZE) / 2 : inner.left + HOME_SIZE + 10}px`,
+        top: `${below ? inner.top + HOME_SIZE + 12 : inner.top + (HOME_SIZE - AGAIN_SIZE) / 2}px`,
+        width: `${AGAIN_SIZE}px`,
+        height: `${AGAIN_SIZE}px`,
+      });
+      updateAgain();
+    }
+
+    // The again button shows in a room with something to bring back, while
+    // the house is being tidied.
+    function updateAgain() {
+      const shown = Boolean(active && roomId && geometry && HouseGame.resetRoom(state, roomId));
+      if (!shown) stopAgain();
+      again.hidden = !shown;
     }
 
     // Lays the room out for the screen as it is now.
@@ -922,7 +946,7 @@ const HouseBoard = (() => {
     // A finger or mouse coming down on the room.
     function pointerDown(event) {
       if (!active || !roomId || !geometry) return false;
-      if (event.target.closest?.(".house-home")) return false;
+      if (event.target.closest?.(".house-home, .house-again")) return false;
       origin = screen.getBoundingClientRect();
       const point = local(event.clientX, event.clientY);
       const entry = thingAt(point.x, point.y);
@@ -1213,6 +1237,7 @@ const HouseBoard = (() => {
       syncTimer();
       if (targetId === CARRY) carryShown = true;
       persist();
+      updateAgain();
       misses.delete(id);
       played();
       note("place", { id, target: targetId, events: result.events.map((event) => event.type) });
@@ -1410,6 +1435,7 @@ const HouseBoard = (() => {
       if (!result) return;
       state = result.state;
       syncTimer();
+      updateAgain();
       persist();
       const table = stageRect(places().crumbs.hit);
       sparkle((table.left + table.right) / 2, (table.top + table.bottom) / 2);
@@ -1696,6 +1722,106 @@ const HouseBoard = (() => {
       if (event.detail === 0) focusRoom();
     });
 
+    // ---------- Again: one room's mess back ----------
+
+    // A fingertip held on the again button for a second brings this room's
+    // mess back; a quick tap, a palm or a second finger does nothing. Keys:
+    // Enter asks, Enter again within four seconds does it.
+    let againTimer = null;
+    let againPointer = null;
+    let againAskTimer = null;
+    function startAgain(event) {
+      if (!active || !roomId || again.hidden) return;
+      event.preventDefault();
+      if (againPointer !== null) {
+        stopAgain();
+        return;
+      }
+      if (TouchIntent.looksLikeBroadContact(TouchIntent.beginCandidate(event), touchLimits)) return;
+      againPointer = event.pointerId;
+      try { again.setPointerCapture(event.pointerId); } catch (_) { /* Released with the hold. */ }
+      again.classList.add("holding");
+      stopHintMotion();
+      clearTimeout(againTimer);
+      againTimer = setTimeout(() => {
+        againTimer = null;
+        againPointer = null;
+        again.classList.remove("holding");
+        resetThisRoom();
+      }, AGAIN_HOLD_MS);
+    }
+    function stopAgain() {
+      clearTimeout(againTimer);
+      clearTimeout(againAskTimer);
+      againTimer = null;
+      againAskTimer = null;
+      againPointer = null;
+      again.classList.remove("holding", "confirming");
+      again.setAttribute("aria-label", "Hold to put this room's mess back");
+    }
+    function releaseAgain(event) {
+      if (event.pointerId !== againPointer) return;
+      stopAgain();
+      scheduleHint();
+    }
+    again.addEventListener("pointerdown", startAgain);
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) => again.addEventListener(type, releaseAgain));
+    again.addEventListener("pointermove", (event) => {
+      if (event.pointerId === againPointer && TouchIntent.looksLikeBroadContact(TouchIntent.beginCandidate(event), touchLimits)) stopAgain();
+    });
+    again.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (event.detail !== 0 || !active || again.hidden) return;
+      if (again.classList.contains("confirming")) {
+        stopAgain();
+        resetThisRoom();
+        return;
+      }
+      again.classList.add("confirming");
+      again.setAttribute("aria-label", "Press again to put this room's mess back");
+      clearTimeout(againAskTimer);
+      againAskTimer = setTimeout(stopAgain, 4000);
+    });
+
+    // Everything that started in the room glides back to its spot, strays
+    // put away here glide back into the carry basket, and the crumbs return.
+    function resetThisRoom() {
+      const next = HouseGame.resetRoom(state, roomId);
+      if (!next) return;
+      const focused = document.activeElement === again;
+      cancelAll();
+      const before = new Map([...things.values()].map((entry) => [entry.id, { x: entry.x, y: entry.y }]));
+      foldTimer();
+      state = next;
+      carryShown = carryShown || HouseGame.carryUseful(state, roomId);
+      wiped = new Set();
+      misses.clear();
+      persist();
+      played();
+      sound.again();
+      note("again", { room: roomId });
+      buildRoom();
+      if (!reducedMotion()) {
+        things.forEach((entry, id) => {
+          const was = before.get(id);
+          if (!was || Math.hypot(was.x - entry.x, was.y - entry.y) < 1) return;
+          const rest = restingPlace(id);
+          const to = { x: entry.x, y: entry.y };
+          entry.x = was.x;
+          entry.y = was.y;
+          writePosition(entry);
+          entry.el.style.zIndex = String(90000 + rest.z);
+          tween(id, to.x, to.y, AGAIN_GLIDE_MS, easeInOut, () => {
+            entry.el.style.zIndex = String(rest.z);
+            things.forEach(refreshAccess);
+          });
+        });
+        crumbs.forEach((crumb) => crumb.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: AGAIN_GLIDE_MS, easing: "ease-out" }));
+      }
+      if (focused) focusRoom();
+      scheduleHint();
+    }
+
     // A grown-up holds Start over for three seconds to bring the mess back.
     let resetTimer = null;
     let resetPointer = null;
@@ -1801,6 +1927,7 @@ const HouseBoard = (() => {
       settleAll();
       clearTimers();
       stopReset();
+      stopAgain();
       stopHintMotion();
       warm.getAnimations().forEach((animation) => animation.cancel());
       starsBox.hidden = true;

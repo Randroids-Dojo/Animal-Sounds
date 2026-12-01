@@ -42,6 +42,9 @@
 //   Enter twice); a palm, two fingers or a short hold do nothing.
 // - nest: bowls put away little, big, middle sink inside each other.
 // - vary: each new mess scatters things anew, and a reload keeps the mess.
+// - again: a second's hold on a room's again button brings its mess back
+//   (strays into the carry basket, the crumbs too); a tap, a short hold or
+//   a palm does nothing; keys need Enter twice; not in a finished house.
 // - stars: the timer starts with the first thing put away, stops while
 //   the tab is left, survives a reload, and the finished house gets 3, 2
 //   or 1 stars by time, over the room and then in the hall.
@@ -50,7 +53,8 @@
 // - old: a browser from before inert (as Test Lab's Pixel 6a WebView 95)
 //   still shows and plays the tab.
 // ONLY=layout,first,miss,tap,keys,fingers,band,cancel,basket,house,save,
-// hint,life,reduced,layers,reset,old,art,nest,stars,vary runs some parts.
+// hint,life,reduced,layers,reset,old,art,nest,stars,vary,again runs some
+// parts.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -267,20 +271,30 @@ async function checkLayout(browser) {
     for (const roomId of ROOMS) {
       await page.evaluate((id) => houseBoard.showRoom(id), roomId);
       await house.quiet();
-      // With the carry basket showing too.
-      if (roomId !== "living" && roomId !== "playroom") {
-        await page.evaluate((id) => {
-          const state = HouseGame.fresh();
-          const next = HouseGame.place(HouseGame.place(state, "mug", HouseGame.CARRY, "living").state, "sock-striped", HouseGame.CARRY, "living").state;
-          houseBoard.setState({ ...next, view: id });
-        }, roomId);
-        await house.quiet();
-      }
+      // With the carry basket showing too, and one thing put away so the
+      // again button shows.
+      await page.evaluate((id) => {
+        let next = HouseGame.fresh(0, { seed: 21 });
+        if (id !== "living" && id !== "playroom") {
+          next = HouseGame.place(HouseGame.place(next, "mug", HouseGame.CARRY, "living").state, "sock-striped", HouseGame.CARRY, "living").state;
+        }
+        const first = HouseGame.ITEM_IDS.find((thing) => HouseGame.ITEMS[thing].room === id && !HouseGame.ITEMS[thing].to);
+        next = HouseGame.place(next, first, HouseGame.homesFor(next, first, id)[0], id).state;
+        houseBoard.setState({ ...next, view: id });
+      }, roomId);
+      await house.quiet();
       const state = await house.debug();
       const { origin } = state;
       const toScreen = (rect) => ({ left: rect.left + origin.left, right: rect.right + origin.left, top: rect.top + origin.top, bottom: rect.bottom + origin.top });
       const homeRect = { left: state.home.left, top: state.home.top, right: state.home.left + state.home.width, bottom: state.home.top + state.home.height };
       bandFree(homeRect, viewport.width, viewport.height, `${label} ${roomId}: the map button`);
+      const againRect = await page.evaluate(() => {
+        const button = document.querySelector(".house-again");
+        const rect = button.getBoundingClientRect();
+        return button.hidden ? null : { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+      });
+      assert.ok(againRect, `${label} ${roomId}: the again button shows once something is put away`);
+      bandFree(againRect, viewport.width, viewport.height, `${label} ${roomId}: the again button`);
       const movable = state.things.filter((entry) => entry.movable);
       assert.ok(movable.length > 0, `${label} ${roomId}: things to put away`);
       for (const entry of movable) {
@@ -291,11 +305,13 @@ async function checkLayout(browser) {
         const mid = { x: (grab.left + grab.right) / 2, y: (grab.top + grab.bottom) / 2 };
         assert.ok(mid.x > BAND && mid.x < viewport.width - BAND && mid.y < viewport.height - BAND, `${label} ${roomId}: ${entry.id}'s middle is touchable`);
         assert.ok(!overlaps(grab, homeRect), `${label} ${roomId}: ${entry.id} is clear of the map button`);
+        assert.ok(!overlaps(grab, againRect), `${label} ${roomId}: ${entry.id} is clear of the again button`);
         for (const home of await house.homes(entry.id)) {
           const hit = toScreen(home.hit);
           const midX = (hit.left + hit.right) / 2;
           const midY = (hit.top + hit.bottom) / 2;
           assert.ok(midX > BAND && midX < viewport.width - BAND && midY > BAND && midY < viewport.height - BAND, `${label} ${roomId}: ${home.id} is touchable`);
+          assert.ok(!(midX > againRect.left && midX < againRect.right && midY > againRect.top && midY < againRect.bottom), `${label} ${roomId}: ${home.id} is not under the again button`);
         }
       }
       const scroll = await page.evaluate(() => ({ height: document.documentElement.scrollHeight, width: document.documentElement.scrollWidth, innerHeight, innerWidth }));
@@ -1164,6 +1180,91 @@ async function checkLife(browser) {
   console.log("life: motion stops when still and when left; a long carry keeps the screen awake");
 }
 
+// ---------- again: one room's mess back ----------
+
+async function checkAgain(browser) {
+  const house = await openHouse(browser, PHONE);
+  const { page } = house;
+  await page.evaluate(() => houseBoard.setState({ ...HouseGame.fresh(0, { seed: 31 }), view: "living" }));
+  let state = await house.quiet();
+  const shown = () => page.evaluate(() => !document.querySelector(".house-again").hidden);
+  assert.equal(await shown(), false, "no again button in an untouched room");
+  const starts = Object.fromEntries(state.things.map((entry) => [entry.id, [entry.x, entry.y]]));
+  await house.putAway("block", "living.bin");
+  await house.putAway("mug", "carry");
+  await house.putAway("book-red", "living.shelf");
+  assert.equal(await shown(), true, "it shows once something is put away");
+  const button = await house.center(".house-again");
+  // A quick tap, a short hold and a palm do nothing.
+  await house.tap(button);
+  await house.press(1, button);
+  await wait(500);
+  await house.lift(1);
+  await house.press(1, button, { radiusX: 45, radiusY: 45 });
+  await wait(1300);
+  await house.lift(1);
+  await wait(100);
+  state = await house.debug();
+  assert.equal(state.state.place.block?.at, "living.bin", "a tap, a short hold or a palm brings nothing back");
+  // A second's hold brings the room's mess back.
+  await house.press(1, button);
+  await wait(1250);
+  await house.lift(1);
+  state = await house.until("everything glides back", (value) => !value.tweens && value.log.some((entry) => entry.type === "again"), 3000);
+  for (const id of ["block", "mug", "book-red"]) {
+    assert.equal(state.state.place[id], undefined, `${id} is out again`);
+    const entry = house.thing(state, id);
+    assert.ok(Math.abs(entry.x - starts[id][0]) < 0.5 && Math.abs(entry.y - starts[id][1]) < 0.5, `${id} is back in its spot`);
+  }
+  assert.equal(await shown(), false, "and the button goes, with nothing left to bring back");
+  assert.ok((await page.evaluate(() => window.sounds.map((sound) => sound.name))).includes("again"));
+  // The kitchen: the crumbs come back and the mug waits in the basket.
+  await page.evaluate(() => {
+    let next = HouseGame.fresh(0, { seed: 32 });
+    next = HouseGame.place(next, "mug", HouseGame.CARRY, "living").state;
+    next = HouseGame.place(next, "mug", "kitchen.sink", "kitchen").state;
+    next = HouseGame.place(next, "bowl-big", "kitchen.bowls", "kitchen").state;
+    next = HouseGame.wipe(next).state;
+    houseBoard.setState({ ...next, view: "kitchen" });
+  });
+  state = await house.quiet();
+  assert.equal(state.crumbs.length, 0);
+  await house.press(1, await house.center(".house-again"));
+  await wait(1250);
+  await house.lift(1);
+  state = await house.until("the kitchen's mess is back", (value) => !value.tweens && value.crumbs.length === 9, 3000);
+  assert.equal(state.state.place["bowl-big"], undefined);
+  assert.equal(state.state.place.mug?.at, "carry");
+  assert.ok(house.thing(state, "mug").movable, "the mug can go in the sink again");
+  assert.equal(state.carryShown, true);
+  await page.screenshot({ path: path.join(evidence, "again-kitchen.png") });
+  // Keys: Enter asks, Enter again does it.
+  await house.putAway("bowl-mid", "kitchen.bowls");
+  await page.evaluate(() => document.querySelector(".house-again").focus());
+  await page.keyboard.press("Enter");
+  assert.ok((await house.debug()).state.place["bowl-mid"], "one Enter only asks");
+  await page.keyboard.press("Enter");
+  state = await house.quiet();
+  assert.equal(state.state.place["bowl-mid"], undefined, "Enter twice brings the mess back");
+  // Not in a finished house.
+  await page.evaluate(() => {
+    let next = HouseGame.fresh(0, { seed: 33 });
+    for (const roomId of ["living", "kitchen", "laundry", "playroom", "kitchen", "laundry"]) {
+      for (const id of HouseGame.ITEM_IDS) {
+        const [home] = HouseGame.homesFor(next, id, roomId);
+        if (home) next = HouseGame.place(next, id, home, roomId).state;
+      }
+    }
+    next = HouseGame.wipe(next).state;
+    houseBoard.setState({ ...next, view: "living" });
+  });
+  await house.quiet();
+  assert.equal(await shown(), false, "no again button once the house is finished");
+  assert.deepEqual(house.errors, []);
+  await house.context.close();
+  console.log("again: a second's hold brings a room's mess back; a tap, a short hold or a palm does nothing; Enter twice; not in a finished house");
+}
+
 // ---------- a new mess every time ----------
 
 async function checkVary(browser) {
@@ -1537,6 +1638,7 @@ async function checkReduced(browser) {
     if (runs("nest")) await checkNest(browser);
     if (runs("stars")) await checkStars(browser);
     if (runs("vary")) await checkVary(browser);
+    if (runs("again")) await checkAgain(browser);
     console.log(`House checks passed. Screenshots: ${evidence}`);
   } finally {
     await browser.close();

@@ -1670,6 +1670,47 @@ body[data-page="house"] #safe-area > div { background: none; }
   45% { transform: scale(1.04); }
 }
 
+/* Again: hold to bring this room's mess back. The ring fills while held. */
+.house-again {
+  position: absolute;
+  z-index: 99997;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 2px solid rgba(59, 53, 96, 0.16);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 3px 0 var(--ink-shadow);
+  touch-action: none;
+}
+
+.house-again[hidden] { display: none; }
+.house-again:focus-visible { outline: 4px solid var(--ink); }
+.house-again.confirming { border-color: var(--ink); background: var(--cream); }
+
+.house-again-ring {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.house-again-ring circle {
+  fill: none;
+  stroke: #4E8EDB;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 132;
+  stroke-dashoffset: 132;
+}
+
+.house-again.holding .house-again-ring circle {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1s linear;
+}
+
 .house-home-check {
   position: absolute;
   top: -10px;

@@ -2183,6 +2183,11 @@ const houseSounds = {
     [783.99, 1046.5, 1318.5].forEach((frequency, index) => tone("sine", frequency, frequency, 0.32, 0.08, 0.5 + index * 0.13));
   },
   basket: () => tone("triangle", 260, 200, 0.12, 0.05),
+  // Everything in the room sweeping back to where it was.
+  again: () => {
+    tone("sine", 880, 330, 0.38, 0.05);
+    tone("triangle", 660, 250, 0.32, 0.025, 0.04);
+  },
   // Each star as it pops up, a step higher.
   star: (index) => {
     const pitch = [783.99, 987.77, 1174.66][index] || 1174.66;
