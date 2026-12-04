@@ -46,7 +46,7 @@ const path = require("node:path");
     await page.goto(process.argv[2] || "http://127.0.0.1:8642");
     await page.locator(".tile").first().waitFor();
     await page.locator("#idle-dim").tap();
-    await page.getByRole("button", { name: "🧩 Puzzle", exact: true }).tap();
+    await page.locator('[data-group-target="games"]').tap(); // Games opens the Puzzle first.
     const baseline = await geometry();
     assert.equal(baseline.rotation, 0);
     await page.screenshot({ path: path.join(evidence, "portrait.png") });
@@ -106,7 +106,7 @@ const path = require("node:path");
     await page.locator("#puzzle-success").waitFor({ state: "visible" });
     await page.screenshot({ path: path.join(evidence, "completed.png") });
 
-    await page.getByRole("button", { name: "🐾 Sounds", exact: true }).tap();
+    await page.locator('[data-group-target="learn"]').tap(); // Learn opens Sounds first.
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).transform), "none", "Sounds returns to normal orientation");
     assert.equal(await page.evaluate(() => pages.getBoundingClientRect().left), 0);
     const touchResults = await page.evaluate(fs.readFileSync(path.join(__dirname, "browser-touch-intent.js"), "utf8"));

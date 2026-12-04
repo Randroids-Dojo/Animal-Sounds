@@ -73,6 +73,7 @@ const percentile = (values, p) => {
     await page.goto(process.argv[2] || "http://127.0.0.1:8642");
     await page.locator(".tile").first().waitFor();
     await page.locator("#idle-dim").tap();
+    await page.locator('[data-group-target="games"]').tap();
     await page.locator('[data-page-target="fish"]').tap();
     await page.waitForFunction(() => fishTank.debug().frames > 10);
     if (fault) await page.addStyleTag({ content: FAULTS[fault] });
@@ -200,9 +201,12 @@ const percentile = (values, p) => {
       assert.ok(baby[key] <= LIMITS[key], `a new baby fish too: ${key} ${baby[key]}`);
     }
     // A rings game: halves drawn once per ring, the score redrawn per point.
+    // So the busiest layer is drawn once at the start and once per ring, and
+    // a faster swim (a shorter tank) scores more rings in the same seconds.
     assert.ok(rings.rings >= 2 && rings.translates, `a rings game played: ${rings.rings} rings`);
+    const ringLimits = { ...LIMITS, layerRedraws: Math.max(LIMITS.layerRedraws, rings.rings + 1) };
     for (const key of ["layerRedraws", "rasterTilesPerSecond", "frameMs"]) {
-      assert.ok(rings[key] <= LIMITS[key], `a rings game too: ${key} ${rings[key]}`);
+      assert.ok(rings[key] <= ringLimits[key], `a rings game too: ${key} ${rings[key]} for ${rings.rings} rings`);
     }
     console.log(JSON.stringify({ passed: true, throttle: THROTTLE, limits: LIMITS, clean, baby, rings, faults }, null, 2));
   } finally {

@@ -42,7 +42,8 @@ const VIEWPORTS = [
       await page.goto(process.argv[2] || "http://127.0.0.1:8642");
       await page.locator(".tile").first().waitFor();
       await page.locator("#idle-dim").tap();
-      await page.getByRole("button", { name: "🧩 Puzzle", exact: true }).tap();
+      await page.locator('[data-group-target="games"]').tap();
+      await page.waitForFunction(() => document.body.dataset.page === "puzzle");
       await page.evaluate(() => document.fonts.ready);
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const label = `${viewport.label} ${viewport.width}x${viewport.height}`;
@@ -51,24 +52,27 @@ const VIEWPORTS = [
       // Everything is measured in the portrait play surface's coordinates.
       const layout = await page.evaluate(() => {
         const rect = (element) => puzzleRect(element);
-        const tabs = [...document.querySelectorAll("#page-tabs button")].map(rect);
-        // The row never wraps, so a tab that does not fit is clipped instead.
+        // The group buttons, then the Games shelf.
+        const rows = [".group-tabs button", ".page-tab-row:not([hidden]) button"]
+          .map((selector) => [...document.querySelectorAll(selector)].map(rect));
+        // A row never wraps, so a tab that does not fit is clipped instead.
         const clippedTabs = [...document.querySelectorAll("#page-tabs button")]
+          .filter((tab) => tab.getClientRects().length)
           .filter((tab) => tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1)
           .map((tab) => tab.textContent.trim());
         const pieces = [...document.querySelectorAll("#puzzle-tray .puzzle-piece")].map(rect);
         return {
           play: { width: playViewport.width, height: playViewport.height },
           edge: safeEdge(),
-          tabs,
+          rows,
           clippedTabs,
           board: rect(document.getElementById("puzzle-board")),
           pieces,
           seated: seatedPieceSize(),
         };
       });
-      const { play, edge, board, pieces, tabs } = layout;
-      const sameRow = tabs.every((tab) => Math.abs(tab.top - tabs[0].top) < 1);
+      const { play, edge, board, pieces, rows } = layout;
+      const sameRow = rows.every((tabs) => tabs.length && tabs.every((tab) => Math.abs(tab.top - tabs[0].top) < 1));
       const metrics = {
         label,
         boardPx: Math.round(board.width),
@@ -78,9 +82,17 @@ const VIEWPORTS = [
         lowestPiecePx: Math.round(Math.max(...pieces.map((piece) => piece.top + piece.height))),
         bottomBandPx: play.height - edge,
       };
-      assert.ok(sameRow, `${label}: the nine tabs share one row`);
+      assert.ok(sameRow, `${label}: the groups share a row, and the Games tabs another`);
       assert.deepEqual(layout.clippedTabs, [], `${label}: and every tab fits its picture and label`);
-      assert.ok(Math.abs(board.width - (play.width - 2 * MARGIN)) < 1, `${label}: the board spans the screen less ${MARGIN} px: ${board.width}`);
+      // On a short phone the two rows of tabs leave too little height, and
+      // the board gives up width, but only as much as keeps tray pieces at
+      // the 48 px they need to be grabbed.
+      const full = play.width - 2 * MARGIN;
+      if (board.width < full - 1) {
+        assert.ok(pieces[0].width < 50, `${label}: the board gives up width (${board.width} of ${full}) only to keep tray pieces at 48 px: ${pieces[0].width}`);
+      } else {
+        assert.ok(Math.abs(board.width - full) < 1, `${label}: the board spans the screen less ${MARGIN} px: ${board.width}`);
+      }
       assert.ok(Math.abs(metrics.marginsPx[0] - metrics.marginsPx[1]) <= 1, `${label}: the board is centered`);
       for (const piece of pieces) {
         assert.ok(piece.left >= edge - 0.5 && piece.left + piece.width <= play.width - edge + 0.5, `${label}: tray pieces clear the side bands`);

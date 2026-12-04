@@ -105,6 +105,7 @@ function traceEvents(buffer) {
     await page.goto(process.argv[2] || "http://127.0.0.1:8642");
     await page.locator(".tile").first().waitFor();
     await page.locator("#idle-dim").tap();
+    await page.locator('[data-group-target="games"]').tap();
     await page.locator('[data-page-target="house"]').tap();
     await page.waitForFunction(() => houseBoard.debug().geometry && !houseBoard.debug().running);
     if (typeof FAULTS[fault] === "string") await page.addStyleTag({ content: FAULTS[fault] });

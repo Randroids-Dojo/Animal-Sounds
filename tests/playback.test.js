@@ -54,6 +54,8 @@ function setup({ duration = 6, apiReady = true } = {}) {
   const context = vm.createContext({
     document: {
       head: node(),
+      // app.js sizes the page from the body once before loading.
+      body: { dataset: { page: "animals" }, style: { setProperty() {} } },
       getElementById(id) {
         if (!elements.has(id)) elements.set(id, node());
         return elements.get(id);
@@ -62,7 +64,7 @@ function setup({ duration = 6, apiReady = true } = {}) {
       createElement: node,
       addEventListener() {},
     },
-    window: { addEventListener() {} },
+    window: { addEventListener() {}, innerWidth: 800, innerHeight: 1340 },
     localStorage: { getItem: () => null },
     // Leave the unrelated animal-grid initialization pending. The actual
     // playback code and its API callbacks run unchanged in this context.

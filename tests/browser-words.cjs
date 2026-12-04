@@ -220,18 +220,21 @@ async function checkLayout(browser) {
       const label = `${viewport.label} ${word}`;
       const shown = await page.evaluate(() => {
         const rect = (element) => element.getBoundingClientRect().toJSON();
-        const tabs = [...document.querySelectorAll("#page-tabs button")];
+        // The group buttons, then the Learn shelf.
+        const rows = [".group-tabs button", ".page-tab-row:not([hidden]) button"].map((selector) => [...document.querySelectorAll(selector)]);
+        const tabs = rows.flat();
         const edge = safeEdge();
         return {
           edge,
-          oneRow: tabs.every((tab) => Math.abs(tab.getBoundingClientRect().top - tabs[0].getBoundingClientRect().top) < 1),
+          oneRow: rows.every((row) => row.length && row.every((tab) => Math.abs(tab.getBoundingClientRect().top - row[0].getBoundingClientRect().top) < 1)),
           clippedTabs: tabs.filter((tab) => tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1).map((tab) => tab.textContent.trim()),
           // A label beside its picture must not wrap under it.
           wrappedLabels: tabs.filter((tab) => {
             const label = tab.querySelector(".tab-label");
-            if (getComputedStyle(label).position === "absolute" || getComputedStyle(tab).flexDirection === "column") return false;
+            const face = label.parentElement;
+            if (getComputedStyle(label).position === "absolute" || getComputedStyle(face).flexDirection === "column") return false;
             const picture = document.createRange();
-            picture.selectNodeContents(tab.firstChild);
+            picture.selectNodeContents(face.firstChild);
             return label.getClientRects().length > 1 || label.getBoundingClientRect().top >= picture.getBoundingClientRect().bottom - 2;
           }).map((tab) => tab.textContent.trim()),
           scrolls: document.scrollingElement.scrollHeight > innerHeight + 1 || document.scrollingElement.scrollWidth > innerWidth + 1,
@@ -243,7 +246,7 @@ async function checkLayout(browser) {
         };
       });
       const { arena } = state.geometry;
-      assert.ok(shown.oneRow, `${label}: the eight tabs share one row`);
+      assert.ok(shown.oneRow, `${label}: the groups share a row, and the Learn tabs another`);
       assert.deepEqual(shown.clippedTabs, [], `${label}: every tab fits its picture`);
       assert.deepEqual(shown.wrappedLabels, [], `${label}: no label wraps under its picture`);
       assert.equal(shown.scrolls, false, `${label}: the page does not scroll`);
@@ -706,7 +709,7 @@ async function checkLifecycle(browser) {
   await words.force("WOLF");
   await words.settled();
   let state = await words.debug();
-  const tabCenter = (target) => page.locator(`[data-page-target="${target}"]`).evaluate((element) => {
+  const tabCenter = (target) => page.locator(`[data-page-target="${target}"], [data-group-target="${target}"]`).evaluate((element) => {
     const rect = element.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   });
@@ -795,13 +798,13 @@ async function checkLifecycle(browser) {
       && value.letters.every((other) => other.mode !== "seating"));
   }
   assert.equal((await words.debug()).done, true);
-  await words.press(1, await tabCenter("fish"));
+  await words.press(1, await tabCenter("games"));
   await wait(40);
   await words.lift(1);
   await wait(1500);
   const spoke = await page.evaluate(() => window.voice.filter((entry) => entry.src === "audio/cow.mp3" && entry.event === "play").length);
   assert.equal(spoke, 0, "leaving during the chime cancels the name");
-  await words.press(1, await tabCenter("words"));
+  await words.press(1, await tabCenter("learn"));
   await wait(40);
   await words.lift(1);
   state = await words.settled();

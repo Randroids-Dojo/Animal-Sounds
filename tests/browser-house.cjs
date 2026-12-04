@@ -211,6 +211,17 @@ async function openHouse(browser, viewport = TABLET, { saved, storage = true, re
     const rect = element.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   });
+  // As a child would: the page's group button when its shelf is hidden,
+  // which opens the page last shown in that group, then the page's own tab
+  // if that was another page.
+  const openTab = async (name) => {
+    const group = await page.locator(`[data-page-target="${name}"]`).evaluate((tab) => {
+      const row = tab.closest(".page-tab-row");
+      return row.hidden ? row.dataset.group : null;
+    });
+    if (group) await tap(await center(`[data-group-target="${group}"]`));
+    if (await page.evaluate(() => document.body.dataset.page) !== name) await tap(await tabCenter(name));
+  };
   const goHome = async () => {
     await tap(await center(".house-home"));
     await until("the map shows", (value) => value.view === "map");
@@ -235,12 +246,12 @@ async function openHouse(browser, viewport = TABLET, { saved, storage = true, re
   // Wake the app, then open the tab with a real tap.
   await tap({ x: viewport.width / 2, y: viewport.height / 2 });
   await wait(150);
-  await tap(await tabCenter("house"));
+  await openTab("house");
   await until("the house shows", (value) => value.view && (value.view === "map" || value.geometry));
   await quiet();
   return {
     context, page, cdp, errors, press, shift, lift, cancel, glide, line, tap, debug, until, quiet, screenOf, thing,
-    grabPoint, homes, homePoint, hitCenter, carry, putAway, saves, logOf, tabCenter, center, goHome, goRoom, emptyFloor,
+    grabPoint, homes, homePoint, hitCenter, carry, putAway, saves, logOf, tabCenter, openTab, center, goHome, goRoom, emptyFloor,
   };
 }
 
@@ -261,13 +272,15 @@ async function checkLayout(browser) {
     const house = await openHouse(browser, viewport);
     const { page } = house;
     const label = `${viewport.label} ${viewport.width}x${viewport.height}`;
-    const tabs = await page.evaluate(() => [...document.querySelectorAll("#page-tabs button")].map((tab) => {
-      const rect = tab.getBoundingClientRect();
-      return { top: rect.top, clipped: tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1, text: tab.textContent.trim() };
-    }));
-    assert.equal(tabs.length, 9, `${label}: nine tabs`);
-    assert.ok(tabs.every((tab) => Math.abs(tab.top - tabs[0].top) < 1), `${label}: the nine tabs share one row`);
-    assert.deepEqual(tabs.filter((tab) => tab.clipped).map((tab) => tab.text), [], `${label}: every tab fits`);
+    // The group buttons, then the Games shelf.
+    const rows = await page.evaluate(() => [".group-tabs button", ".page-tab-row:not([hidden]) button"]
+      .map((selector) => [...document.querySelectorAll(selector)].map((tab) => {
+        const rect = tab.getBoundingClientRect();
+        return { top: rect.top, clipped: tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1, text: tab.textContent.trim() };
+      })));
+    assert.deepEqual(rows.map((row) => row.length), [2, 3], `${label}: two groups, and three games on the shelf`);
+    for (const row of rows) assert.ok(row.every((tab) => Math.abs(tab.top - row[0].top) < 1), `${label}: ${row.map((tab) => tab.text).join(", ")} share a row`);
+    assert.deepEqual(rows.flat().filter((tab) => tab.clipped).map((tab) => tab.text), [], `${label}: every tab fits`);
     for (const roomId of ROOMS) {
       await page.evaluate((id) => houseBoard.showRoom(id), roomId);
       await house.quiet();
@@ -451,9 +464,10 @@ async function checkMiss(browser) {
   state = await house.quiet();
   assert.equal(state.state.place.block, undefined, "a full home takes nothing more");
   assert.equal((await house.logOf("miss")).at(-1).on, "living.shelf-top");
-  // Let go on the floor, far from any home: back again.
+  // Let go on the floor, far from any home: back again. Empty floor, not a
+  // spot beside the block: each mess starts the block near the toy bin.
   const blockStart = house.thing(state, "block");
-  await house.carry("block", house.screenOf(state, blockStart.x - 60, blockStart.y + 40));
+  await house.carry("block", await house.emptyFloor());
   state = await house.quiet();
   assert.equal(state.state.place.block, undefined);
   assert.ok(Math.abs(house.thing(state, "block").x - blockStart.x) < 0.5);
@@ -859,7 +873,7 @@ async function checkCancel(browser) {
   await house.lift(1);
   assert.equal(await page.evaluate(() => document.body.dataset.page), "words");
   assert.equal((await house.debug()).running, false, "leaving stops all motion");
-  await house.tap(await house.tabCenter("house"));
+  await house.openTab("house");
   await expectBack("leaving the tab", start, savesBefore);
   assert.deepEqual(house.errors, []);
   await house.context.close();
@@ -1050,7 +1064,7 @@ async function checkHouse(browser) {
   await page.reload();
   await page.locator(".tile").first().waitFor();
   await house.tap({ x: PHONE.width / 2, y: PHONE.height / 2 });
-  await house.tap(await house.tabCenter("house"));
+  await house.openTab("house");
   state = await house.until("the house comes back", (value) => value.view === "living" && value.geometry);
   assert.equal(state.state.spare, "rug");
   assert.equal(state.state.place.car?.at, "living.spare");
@@ -1079,7 +1093,7 @@ async function checkSave(browser) {
   await page.reload();
   await page.locator(".tile").first().waitFor();
   await house.tap({ x: TABLET.width / 2, y: TABLET.height / 2 });
-  await house.tap(await house.tabCenter("house"));
+  await house.openTab("house");
   let state = await house.until("the laundry comes back", (value) => value.view === "laundry" && value.geometry);
   await house.quiet();
   state = await house.debug();
@@ -1282,7 +1296,7 @@ async function checkVary(browser) {
   await page.reload();
   await page.locator(".tile").first().waitFor();
   await first.tap({ x: PHONE.width / 2, y: PHONE.height / 2 });
-  await first.tap(await first.tabCenter("house"));
+  await first.openTab("house");
   const again = await first.until("the house comes back", (value) => value.view === "living" && value.geometry);
   assert.equal(again.state.seed, a.state.seed);
   assert.deepEqual(spotsOf(again), spotsOf(a), "the same mess after a reload");
@@ -1341,7 +1355,7 @@ async function checkStars(browser) {
   await page.reload();
   await page.locator(".tile").first().waitFor();
   await house.tap({ x: PHONE.width / 2, y: PHONE.height / 2 });
-  await house.tap(await house.tabCenter("house"));
+  await house.openTab("house");
   await house.until("the house comes back", (value) => value.view === "living" && value.geometry);
   await page.evaluate(() => {
     window.sounds = [];

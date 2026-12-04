@@ -211,27 +211,85 @@ body[data-page="puzzle"] #safe-area > div { background: none; }
   font-weight: 600;
 }
 
+/* Two big group buttons, Learn and Games, over a shelf in the chosen
+   group's colour that holds its pages. On short screens (a phone turned
+   sideways) app.js sets data-tab-rows="one" and both share one row. */
 #page-tabs {
   grid-column: 1 / -1;
   display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+body[data-tab-rows="one"] #page-tabs {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.group-tabs,
+.page-tab-row {
+  display: flex;
   justify-content: center;
   gap: 6px;
-  container-type: inline-size;
 }
+
+body[data-tab-rows="one"] .group-tabs { flex: 0 0 auto; }
+
+.page-tab-row {
+  min-width: 0;
+  padding: 3px;
+  border-radius: 999px;
+}
+
+body[data-tab-rows="one"] .page-tab-row { flex: 1; }
+
+.page-tab-row[hidden] { display: none; }
 
 #page-tabs button {
   min-width: 0;
   flex: 1;
-  max-width: 180px;
-  min-height: 54px;
   border: 2px solid rgba(59, 53, 96, 0.14);
   border-radius: 999px;
-  /* Narrow, so labels fit beside their pictures on screens from about
-     880 px wide. */
-  padding: 10px 3px;
   background: rgba(255, 255, 255, 0.5);
   color: var(--ink);
-  font: 600 1.05rem/1 inherit;
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.group-tabs button {
+  max-width: 260px;
+  min-height: 48px;
+  padding: 6px 14px;
+  font-size: 1.2rem;
+}
+
+/* Narrow phones need a smaller word to fit both groups. */
+body:not([data-tab-rows="one"]) .group-tabs { container: group-tabs / inline-size; }
+
+@container group-tabs (max-width: 279px) {
+  .group-tabs button {
+    padding: 6px;
+    font-size: 1.05rem;
+  }
+}
+
+body[data-tab-rows="one"] #page-tabs .group-tabs button {
+  flex: 0 0 auto;
+  min-height: 48px;
+  padding: 6px 12px;
+  font-size: 1.1rem;
+}
+
+/* Tall enough for a label under its picture, so the header keeps its
+   height whichever group is showing. On a sideways phone the one row is
+   then no taller than the old single row of tabs (106 px with the band). */
+.page-tab-row button {
+  min-height: 48px;
+  padding: 3px;
+  font-size: 1.05rem;
 }
 
 #page-tabs button[aria-pressed="true"] {
@@ -239,46 +297,52 @@ body[data-page="puzzle"] #safe-area > div { background: none; }
   background: var(--cream);
 }
 
-/* Too narrow for nine labels in one row, as on a phone: show the pictures
-   only. The labels stay for screen readers. */
-@container (max-width: 690px) {
-  #page-tabs { gap: 4px; }
+/* The chosen group and its shelf share a colour. */
+#page-tabs [data-group-target="learn"][aria-pressed="true"],
+.page-tab-row[data-group="learn"] { background: var(--seafoam); }
+#page-tabs [data-group-target="games"][aria-pressed="true"],
+.page-tab-row[data-group="games"] { background: var(--butter); }
 
-  /* As large as nine pictures can be in the row, up to 1.6rem: a tab is
-     a ninth of the row less its share of the gaps, then its border.
-     Android's emoji are about 1.25 times as wide as their font size. */
-  #page-tabs button {
-    padding: 6px 0;
-    font-size: min(1.6rem, calc((11.11cqw - 3.6px - 6px) / 1.3));
+/* Each page tab is as wide as its share of the shelf. One too narrow for
+   its label beside the picture puts the label under it, and one too narrow
+   for that, as on a phone's Learn shelf, shows the picture only (the label
+   stays for screen readers). All tabs on a shelf are the same width, so they
+   change together. The widths fit "Dinosaurs", the longest label, as
+   measured on a Mac, whose fallback font is wider than Android's, with
+   room for Android's wider emoji. */
+.page-tab-row button {
+  container: page-tab / inline-size;
+}
+
+.tab-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  max-width: 100%;
+}
+
+@container page-tab (max-width: 115px) {
+  .tab-face {
+    flex-direction: column;
+    gap: 3px;
+    font-size: 1.3rem;
   }
 
-  #page-tabs .tab-label {
+  .tab-face .tab-label { font-size: 0.82rem; }
+}
+
+@container page-tab (max-width: 69px) {
+  /* As large as the picture can be, up to 1.6rem. Android's emoji are
+     about 1.25 times as wide as their font size. */
+  .tab-face { font-size: min(1.6rem, calc(100cqw / 1.3)); }
+
+  .tab-face .tab-label {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-
-/* Nine labels beside their pictures need a tab bar about 790 px wide; on
-   the tablet's 800 px portrait screen it is 704 px, so there each label
-   goes under its picture. */
-@container (min-width: 691px) and (max-width: 790px) {
-  #page-tabs button {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    padding: 4px 2px;
-    font-size: 1.3rem;
-    line-height: 1;
-  }
-
-  #page-tabs .tab-label {
-    font-size: 0.82rem;
     white-space: nowrap;
   }
 }

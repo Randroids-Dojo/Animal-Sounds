@@ -96,7 +96,7 @@ function traceEvents(buffer) {
     await page.goto(process.argv[2] || "http://127.0.0.1:8642");
     await page.locator(".tile").first().waitFor();
     await page.locator("#idle-dim").tap();
-    await page.getByRole("button", { name: "🧩 Puzzle", exact: true }).tap();
+    await page.locator('[data-group-target="games"]').tap(); // Games opens the Puzzle first.
     const picture = await page.evaluate(([wanted, title]) => {
       newPuzzle(puzzleDeck.collections[wanted].find((item) => !title || item.name === title));
       return currentPuzzle.name;

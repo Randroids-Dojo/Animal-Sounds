@@ -47,7 +47,8 @@ const assert = require("node:assert/strict");
     await page.waitForFunction(() => window.playedAnimals.length === 1);
     assert.deepEqual(await page.evaluate(() => window.playedAnimals), ["Rabbit"], "next fresh tap works immediately");
 
-    const puzzleTab = page.getByRole("button", { name: "🧩 Puzzle", exact: true });
+    // Games opens its first page, the puzzle.
+    const puzzleTab = page.locator('[data-group-target="games"]');
     const tabPoint = await center(puzzleTab);
     await page.evaluate(() => showIdleDim());
     await page.touchscreen.tap(tabPoint.x, tabPoint.y);
@@ -55,7 +56,7 @@ const assert = require("node:assert/strict");
     assert.equal(await page.evaluate(() => document.body.dataset.page), "animals", "wake tap does not change tabs");
     // Some WebViews retarget a compatibility click after the dim layer hides.
     await page.evaluate(() => {
-      document.querySelector('[data-page-target="puzzle"]').dispatchEvent(new PointerEvent("click", {
+      document.querySelector('[data-group-target="games"]').dispatchEvent(new PointerEvent("click", {
         bubbles: true, cancelable: true, detail: 1, pointerType: "touch", pointerId: window.lastTouchId,
       }));
     });
@@ -82,8 +83,9 @@ const assert = require("node:assert/strict");
     await page.evaluate(() => showIdleDim());
     await touch("touchStart", [{ ...await center(puzzleTab), id: 4 }]);
     await touch("touchCancel", []);
-    const soundsTab = page.getByRole("button", { name: "🐾 Sounds", exact: true });
-    await soundsTab.tap();
+    // Learn reopens Sounds, the last page shown in it.
+    const learnTab = page.locator('[data-group-target="learn"]');
+    await learnTab.tap();
     assert.equal(await page.evaluate(() => document.body.dataset.page), "animals");
 
     // Mouse and keyboard activation retain the same wake-then-use behavior.
@@ -93,7 +95,7 @@ const assert = require("node:assert/strict");
     assert.equal(await page.evaluate(() => document.body.dataset.page), "animals");
     await page.mouse.click(tabPoint.x, tabPoint.y);
     assert.equal(await page.evaluate(() => document.body.dataset.page), "puzzle");
-    await soundsTab.focus();
+    await learnTab.focus();
     await page.evaluate(() => showIdleDim());
     await page.keyboard.press("Enter");
     await checkAwake();

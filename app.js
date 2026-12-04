@@ -74,6 +74,12 @@ const puzzleSuccess = document.getElementById("puzzle-success");
 const puzzleCuts = document.getElementById("puzzle-cuts");
 const puzzleHueRotate = document.getElementById("puzzle-hue-rotate");
 const pageTabs = document.querySelectorAll("[data-page-target]");
+const groupTabs = document.querySelectorAll("[data-group-target]");
+const pageTabRows = document.querySelectorAll(".page-tab-row");
+// Each page belongs to the group whose shelf holds its tab.
+const PAGE_GROUPS = Object.fromEntries([...pageTabs].map((tab) => [tab.dataset.pageTarget, tab.closest(".page-tab-row").dataset.group]));
+// A group's button opens the page last shown in it, at first its first page.
+const groupPages = Object.fromEntries([...pageTabRows].map((row) => [row.dataset.group, row.querySelector("[data-page-target]").dataset.pageTarget]));
 const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen" };
 const fishTankElement = document.getElementById("fish-tank");
 const wordsScreen = document.getElementById("words-screen");
@@ -1276,6 +1282,19 @@ function showPage(page) {
   cancelTileTaps();
   if (page !== "puzzle") cancelPuzzleDrag();
   document.body.dataset.page = page;
+  // The tabs first, so the header is final before a new puzzle measures it.
+  const group = PAGE_GROUPS[page];
+  groupPages[group] = page;
+  document.body.dataset.group = group;
+  groupTabs.forEach((tab) => {
+    tab.setAttribute("aria-pressed", String(tab.dataset.groupTarget === group));
+  });
+  pageTabRows.forEach((row) => {
+    row.hidden = row.dataset.group !== group;
+  });
+  pageTabs.forEach((tab) => {
+    tab.setAttribute("aria-pressed", String(tab.dataset.pageTarget === page));
+  });
   document.querySelectorAll(".app-screen").forEach((screen) => {
     screen.hidden = screen.id !== PAGE_SCREENS[page];
     // The attribute, not the property: browsers from before inert keep the
@@ -1293,7 +1312,9 @@ function showPage(page) {
       else window.screen?.orientation?.unlock?.();
     } catch (_) { /* The portrait surface remains available. */ }
   }
-  if (page === "puzzle" && puzzleDeck && (!currentPuzzle || puzzleCompleting)) newPuzzle();
+  // Back from another page after a finished puzzle, a new one. Tapping
+  // Games or Puzzle on the puzzle itself leaves its celebration and name be.
+  if (page === "puzzle" && puzzleDeck && (!currentPuzzle || (changed && puzzleCompleting))) newPuzzle();
   if (page !== "puzzle") {
     clearTimeout(puzzleSuccessTimer);
     puzzleScreen.classList.remove("puzzle-complete");
@@ -1303,9 +1324,6 @@ function showPage(page) {
   }
   positionPages();
   syncLiveTabs();
-  pageTabs.forEach((tab) => {
-    tab.setAttribute("aria-pressed", String(tab.dataset.pageTarget === page));
-  });
 }
 
 function positionPages() {
@@ -1322,6 +1340,9 @@ function positionPages() {
   }
   playViewport = { width, height, rotation };
   document.body.dataset.portraitRotation = String(rotation);
+  // A short, wide screen (a phone turned sideways) keeps the groups and
+  // the pages in one row, leaving the height to the page.
+  document.body.dataset.tabRows = width > height && height < 600 ? "one" : "two";
   document.body.style.setProperty("--play-width", `${width}px`);
   document.body.style.setProperty("--play-height", `${height}px`);
   if (puzzle && currentPuzzle) layoutPuzzle(document.querySelector(".topbar").offsetHeight);
@@ -1805,6 +1826,9 @@ wordsScreen.addEventListener("pointerdown", beginWordDrag);
 houseScreen.addEventListener("pointerdown", beginHouseDrag);
 pageTabs.forEach((tab) => {
   tab.addEventListener("click", () => showPage(tab.dataset.pageTarget));
+});
+groupTabs.forEach((tab) => {
+  tab.addEventListener("click", () => showPage(groupPages[tab.dataset.groupTarget]));
 });
 document.addEventListener("lostpointercapture", (event) => {
   wordBoard?.lostCapture(event);
@@ -2290,4 +2314,6 @@ function sayLetter(char) {
   return 0.6;
 }
 
+// Before the pictures load, so a sideways phone starts with its one row.
+positionPages();
 init();

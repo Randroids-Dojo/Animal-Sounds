@@ -50,7 +50,7 @@ const assert = require("node:assert/strict");
         await page.goto(process.argv[2] || "http://127.0.0.1:8642");
         await page.locator(".tile").first().waitFor();
         await page.locator("#idle-dim").tap();
-        await page.getByRole("button", { name: "🧩 Puzzle", exact: true }).tap();
+        await page.locator('[data-group-target="games"]').tap(); // Games opens the Puzzle first.
         if (mode === "ready") await page.evaluate(() => puzzleArtReady);
         else await artworkRequested;
         if (mode === "unavailable") await page.evaluate(() => puzzleArtReady);

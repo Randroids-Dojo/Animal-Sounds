@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 
 const W = 800;
 const H = 1340;
-const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "lessons", "puzzle", "fish", "words", "house"];
+const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", "puzzle", "fish", "house"];
 
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -41,6 +41,16 @@ const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "lessons", "puzzle",
   const center = async (locator) => {
     const rect = await locator.boundingBox();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  };
+  // As a child would: the page's group button when its shelf is hidden,
+  // then its own tab.
+  const openTab = async (target) => {
+    const tab = page.locator(`[data-page-target="${target}"]`);
+    if (!await tab.isVisible()) {
+      const group = await tab.evaluate((element) => element.closest(".page-tab-row").dataset.group);
+      await tap(await center(page.locator(`[data-group-target="${group}"]`)));
+    }
+    await tap(await center(tab));
   };
   const state = () => page.evaluate(() => ({
     page: document.body.dataset.page,
@@ -78,7 +88,7 @@ const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "lessons", "puzzle",
 
     for (const target of PAGES) {
       await page.evaluate(() => window.scrollTo(0, 0));
-      await tap(await center(page.locator(`[data-page-target="${target}"]`)));
+      await openTab(target);
       assert.equal((await state()).page, target, `${target}: its tab works`);
 
       const layout = await page.evaluate((edge) => {
@@ -115,7 +125,7 @@ const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "lessons", "puzzle",
     // Scrolling pages: the same tile ignores the band but answers just above it.
     for (const target of ["animals", "dinosaurs", "foods", "alphabet"]) {
       await page.evaluate(() => window.scrollTo(0, 0));
-      await tap(await center(page.locator(`[data-page-target="${target}"]`)));
+      await openTab(target);
       // The first tile below the fold, scrolled up until 30px clear the band.
       const nth = await page.evaluate(() => [...document.querySelectorAll(".app-screen:not([inert]) .tile")]
         .findIndex((element) => element.getBoundingClientRect().top > innerHeight));
@@ -137,7 +147,7 @@ const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "lessons", "puzzle",
 
     // A hand holding the edge does not block tapping or scrolling elsewhere.
     await page.evaluate(() => window.scrollTo(0, 0));
-    await tap(await center(page.locator('[data-page-target="animals"]')));
+    await openTab("animals");
     const firstTile = page.locator("#grid .tile").first();
     const firstName = await firstTile.locator(".tile-name").textContent();
     await touch("touchStart", [grip]);
@@ -156,7 +166,7 @@ const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "lessons", "puzzle",
 
     // Puzzle: a grip cannot claim pieces, and loose pieces stay clear of the band.
     await page.evaluate(() => window.scrollTo(0, 0));
-    await tap(await center(page.locator('[data-page-target="puzzle"]')));
+    await openTab("puzzle");
     const piece = page.locator("#puzzle-tray .puzzle-piece").first();
     const index = await piece.getAttribute("data-index");
     await touch("touchStart", [grip]);

@@ -145,6 +145,7 @@ async function openFish(browser, { viewport = TABLET, saved = null } = {}) {
       }
     });
     await tapPoint(await center("#idle-dim"));
+    await tap('[data-group-target="games"]');
     await tap('[data-page-target="fish"]');
     await page.evaluate(() => document.fonts.ready);
     await until("the tank starts", (value) => value.active && value.frames > 5);
@@ -182,7 +183,9 @@ async function checkLayout(browser, viewport) {
       });
       const edge = safeEdge();
       const rect = (element) => element.getBoundingClientRect();
-      const tabs = [...document.querySelectorAll("#page-tabs button")];
+      // The group buttons, then the Games shelf.
+      const rows = [".group-tabs button", ".page-tab-row:not([hidden]) button"].map((selector) => [...document.querySelectorAll(selector)]);
+      const tabs = rows.flat();
       const tank = document.getElementById("fish-tank");
       const buttons = [...document.querySelectorAll(".fish-button, .fish-rings")].filter((button) => !button.hidden);
       const fishBox = rect(document.querySelector(".tank-fish"));
@@ -212,7 +215,7 @@ async function checkLayout(browser, viewport) {
         badgeInTank,
         spilled,
         edge,
-        oneRow: tabs.every((tab) => Math.abs(rect(tab).top - rect(tabs[0]).top) < 1),
+        oneRow: rows.every((row) => row.length && row.every((tab) => Math.abs(rect(tab).top - rect(row[0]).top) < 1)),
         clippedTabs: tabs.filter((tab) => tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1).map((tab) => tab.textContent.trim()),
         tank: tankBox.toJSON(),
         buttons: buttons.map((button) => rect(button).toJSON()),
@@ -259,7 +262,7 @@ async function checkLayout(browser, viewport) {
     assert.equal((await fish.debug()).thought, "food", `${label}: the fish asks for food again once let go`);
     assert.deepEqual(escapes, [], `${label}: the thought bubble stays in the water`);
     const { edge, tank, buttons } = layout;
-    assert.ok(layout.oneRow, `${label}: the nine tabs fit in one row`);
+    assert.ok(layout.oneRow, `${label}: the groups fit in a row, and the Games tabs in a row`);
     assert.deepEqual(layout.clippedTabs, [], `${label}: no tab is clipped`);
     assert.equal(layout.scrolls, false, `${label}: the page does not scroll`);
     for (const box of [tank, ...buttons]) {
@@ -818,13 +821,13 @@ async function checkRings(browser) {
     await fish.tapPoint(await fish.onScreen(ring));
     await fish.until("through", (v) => v.game?.score === 1, 5000);
     const sounded = (await fish.sounds()).length;
-    await fish.tap('[data-page-target="animals"]');
+    await fish.tap('[data-group-target="learn"]');
     value = await fish.debug();
     assert.equal(value.game, null, "the game ends on leaving");
     assert.equal(value.results, false, "without a score card");
     assert.deepEqual((await fish.sounds()).slice(sounded), [], "or a sound");
     assert.equal(value.best, 4, "a lower score leaves the best alone");
-    await fish.tap('[data-page-target="fish"]');
+    await fish.tap('[data-group-target="games"]');
     await wait(500);
     assert.equal(await page.locator(".tank-ring").count(), 0);
     assert.equal(await shown("#fish-feed"), true, "the buttons are back");
@@ -867,13 +870,13 @@ async function checkLifecycle(browser) {
   try {
     // Leaving with food still falling: the hungry fish eats it while away.
     await fish.tap("#fish-feed");
-    await fish.tap('[data-page-target="animals"]');
+    await fish.tap('[data-group-target="learn"]');
     await stopped("another tab");
     let value = await fish.debug();
     assert.equal(value.flakes.length, 0, "no flakes are left hanging");
     assert.ok(value.state.hunger < 0.35, "the hungry fish ate them");
     assert.ok(JSON.parse(await page.evaluate((key) => localStorage.getItem(key), KEY)).updatedAt > Date.now() - 5000, "saved on leaving");
-    await fish.tap('[data-page-target="fish"]');
+    await fish.tap('[data-group-target="games"]');
     await running("back on the tab");
 
     // Leaving halfway through a water change finishes it, without a chime
@@ -885,13 +888,13 @@ async function checkLifecycle(browser) {
     await wait(600);
     assert.equal((await fish.debug()).draining, true);
     const heard = (await fish.sounds()).length;
-    await fish.tap('[data-page-target="animals"]');
+    await fish.tap('[data-group-target="learn"]');
     value = await fish.debug();
     assert.equal(value.draining, false, "the water change finishes on leaving");
     assert.ok(value.state.dirt < 0.001 && value.state.leftovers === 0 && value.leftovers === 0, "with clean water");
     await wait(300);
     assert.deepEqual((await fish.sounds()).slice(heard), [], "and no sound after leaving");
-    await fish.tap('[data-page-target="fish"]');
+    await fish.tap('[data-group-target="games"]');
     await running("back again");
 
     // The puzzle keeps the audio running: the drain must still stop.

@@ -28,7 +28,7 @@
   <script defer src="house-board.js"></script>
   <script defer src="app.js"></script>
 </head>
-<body data-page="animals">
+<body data-page="animals" data-group="learn">
   <header class="topbar">
     <h1 id="app-title">Animal Sounds</h1>
     <div id="daily-time" aria-label="Today's screen time">
@@ -39,16 +39,26 @@
       <span>Reset in</span>
       <span id="reset-hold-value">30</span>
     </div>
+    <!-- Two groups, Learn and Games; the chosen group's pages show in the
+         row under them. On short screens both share one row. -->
     <nav id="page-tabs" aria-label="Play pages">
-      <button type="button" data-page-target="animals" aria-pressed="true">🐾 <span class="tab-label">Sounds</span></button>
-      <button type="button" data-page-target="dinosaurs" aria-pressed="false">🦕 <span class="tab-label">Dinosaurs</span></button>
-      <button type="button" data-page-target="foods" aria-pressed="false">🍅 <span class="tab-label">Foods</span></button>
-      <button type="button" data-page-target="alphabet" aria-pressed="false">🔤 <span class="tab-label">Alphabet</span></button>
-      <button type="button" data-page-target="lessons" aria-pressed="false">🌱 <span class="tab-label">Lessons</span></button>
-      <button type="button" data-page-target="puzzle" aria-pressed="false">🧩 <span class="tab-label">Puzzle</span></button>
-      <button type="button" data-page-target="fish" aria-pressed="false">🐠 <span class="tab-label">Fish</span></button>
-      <button type="button" data-page-target="words" aria-pressed="false">🅰️ <span class="tab-label">Words</span></button>
-      <button type="button" data-page-target="house" aria-pressed="false">🏠 <span class="tab-label">House</span></button>
+      <div class="group-tabs">
+        <button type="button" data-group-target="learn" aria-pressed="true">📚 <span class="tab-label">Learn</span></button>
+        <button type="button" data-group-target="games" aria-pressed="false">🎮 <span class="tab-label">Games</span></button>
+      </div>
+      <div class="page-tab-row" data-group="learn" role="group" aria-label="Learn">
+        <button type="button" data-page-target="animals" aria-pressed="true"><span class="tab-face">🐾 <span class="tab-label">Sounds</span></span></button>
+        <button type="button" data-page-target="dinosaurs" aria-pressed="false"><span class="tab-face">🦕 <span class="tab-label">Dinosaurs</span></span></button>
+        <button type="button" data-page-target="foods" aria-pressed="false"><span class="tab-face">🍅 <span class="tab-label">Foods</span></span></button>
+        <button type="button" data-page-target="alphabet" aria-pressed="false"><span class="tab-face">🔤 <span class="tab-label">Alphabet</span></span></button>
+        <button type="button" data-page-target="words" aria-pressed="false"><span class="tab-face">🅰️ <span class="tab-label">Words</span></span></button>
+        <button type="button" data-page-target="lessons" aria-pressed="false"><span class="tab-face">🌱 <span class="tab-label">Lessons</span></span></button>
+      </div>
+      <div class="page-tab-row" data-group="games" role="group" aria-label="Games" hidden>
+        <button type="button" data-page-target="puzzle" aria-pressed="false"><span class="tab-face">🧩 <span class="tab-label">Puzzle</span></span></button>
+        <button type="button" data-page-target="fish" aria-pressed="false"><span class="tab-face">🐠 <span class="tab-label">Fish</span></span></button>
+        <button type="button" data-page-target="house" aria-pressed="false"><span class="tab-face">🏠 <span class="tab-label">House</span></span></button>
+      </div>
     </nav>
   </header>
 

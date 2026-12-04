@@ -17,6 +17,20 @@ The videos come from this YouTube playlist:
 - Tapping a tile first plays a recording of the animal's name (files in
   `audio/`, generated with `randysay --text "Horse" -o horse.mp3`; filenames
   are the lowercased name with spaces as dashes).
+- The pages come in two groups, picked with two big buttons under the title:
+  **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons) and
+  **Games** (Puzzle, Fish, House). Under them, a shelf in the chosen group's
+  colour (green for Learn, yellow for Games) holds that group's page tabs.
+  A group's button opens the page last shown in it, at first its first page,
+  so Games opens the Puzzle the first time and the Fish again after a visit
+  to the Fish. A tab with room shows its label beside its picture; with less
+  room (the tablet's portrait Learn shelf) the label goes under it, and on a
+  phone's Learn shelf only the picture shows. The labels stay for screen
+  readers. The header keeps its height whichever group shows, so the pages
+  under it do not move. On a short, wide screen, such as a phone turned
+  sideways, the groups and the shelf share one row (`data-tab-rows` on
+  `<body>`, set in `positionPages()`). The title and **Today** timer sit in
+  the top grip band, where they take no room from the pages.
 - The **Dinosaurs** tab has 26 illustrated dinosaurs with unabbreviated names.
   Tapping one speaks its name in Randy's voice without opening a video.
   Images and voice recordings are local assets; repeated taps restart the name
@@ -37,14 +51,9 @@ The videos come from this YouTube playlist:
   starting animals on reload. Content is in `alphabet.json`; shuffle logic is
   in `alphabet.js`. Artwork combines OpenMoji 16.0.0 (CC BY-SA 4.0) with original
   SVG illustrations in `images/alphabet/`; phrase recordings are in `audio/alphabet/`.
-- Tap the large **Puzzle** tab in the header to open **Animal Puzzle**; tap the
-  large **Sounds** tab to return. Swipe navigation is deliberately disabled so
-  dragging a puzzle piece cannot accidentally change pages. When nine labeled
-  tabs do not fit in one row, as on a phone, the tabs show their pictures only
-  (the labels remain for screen readers), sized to fit nine across. On the
-  tablet's 800 px portrait width each label sits under its picture; from about
-  880 px wide the labels sit beside them. The title and **Today** timer sit in
-  the top grip band, where they take no room from the pages.
+- The **Puzzle** tab, under **Games**, opens **Animal Puzzle**; tap **Learn**
+  to go back. Swipe navigation is deliberately disabled so
+  dragging a puzzle piece cannot accidentally change pages.
   Each round cuts a picture into a 3×3 jigsaw: one of 29 animals, 26
   dinosaurs, 20 foods, or 8 robots. The kinds take turns in a shuffled order,
   so no kind comes up twice in a row, and each kind shows every picture before
@@ -613,6 +622,8 @@ Test with the kiosk locked:
       scroll normally.
 - [ ] Start an upward swipe on an animal tile — the grid must scroll instead
       of opening that tile.
+- [ ] Tap **Games**, then **Fish**, then **Learn**, then **Games** again —
+      the fish comes back, and the green and yellow shelves swap.
 - [ ] Tap one tile, one tab and one fish button ten times each, fast —
       FreeKiosk's PIN screen must not open; only its hidden corner gesture
       should open it.
@@ -676,14 +687,17 @@ plays once after the chime, in full, with no browser-speech fallback. Set
 `dinosaur`, `food`, or one picture such as `PUZZLE="robot:Robot Dog"`) to play
 that kind.
 Run `node tests/browser-puzzle-layout.cjs` with the same setup to check the
-puzzle on three phone sizes, a sideways phone, and the tablet: one row of tabs,
-a board spanning the screen less 8 px, tray pieces clear of the grip band, and
+puzzle on three phone sizes, a sideways phone, and the tablet: the groups and
+the Games shelf each in one row with no tab clipped,
+a board spanning the screen less 8 px (on a short phone, narrower only as far as
+keeps tray pieces at 48 px), tray pieces clear of the grip band, and
 pieces that grow when picked up and shrink back where they are put down. It
 also plays twelve rounds to check that kinds take turns, each on its own
 backdrop, and that every picture and recording loads.
 Run `node tests/browser-words.cjs` with the same setup to play the Words tab
 with real touches: the board and letters on five phone and tablet layouts
-(one row of tabs, no label wrapped under its picture, the picture and word on
+(the groups and the Learn shelf each in one row, no label wrapped under its
+picture, the picture and word on
 the board, letters on the table and clear of the grip band, the right number
 of extras and none from the word, the word's letters scrambled), two whole
 words spelled on the tablet and the phone (each letter lifted and kept under
@@ -719,7 +733,8 @@ header's Today timer is held still during the count; it redraws its strip
 once a second on every tab.
 Run `node tests/browser-house.cjs` to play the House tab with real touches,
 keys and a mouse: every room and the map on six screens (down to 320 px and
-both sideways, down to 568×320) with nine tabs in one row, everything to pick up clear of the
+both sideways, down to 568×320) with the groups and the Games shelf each in
+one row, everything to pick up clear of the
 grip band and the map button with 48 px grab areas, and nothing scrolling;
 the first move (the block wiggles, the bin opens, the block floats 20 px
 above the finger with its shadow at the finger, one home lit and kept lit
@@ -817,6 +832,18 @@ SVG or filters, moving them does not redraw their canvases, and the newest
 touch position reaches the displayed piece. It also checks all four picture
 kinds and bounded image dimensions. `BROWSER_EXECUTABLE_PATH` selects an older
 Chromium for these checks too.
+Run `node tests/browser-tabs.cjs` with the same setup to check the Learn and
+Games groups with real taps: each group's button opens its first page, then
+the page last shown in it; every page's tab opens it; only the chosen group
+and page are pressed and only its shelf shows. On six screens, from a 320 px
+phone to a sideways tablet, the groups share a row, the shelf another (one
+row together on a sideways phone, two on its turned puzzle page), labels sit
+beside, under or hidden as expected, nothing is clipped or spills out of its
+tab, each group's word sits in the middle of its button, and the header is
+the same height for both groups (and no taller than 106 px on a sideways
+phone, where the House map's tiles are at their 48 px minimum). Tapping
+Games or Puzzle on a finished puzzle leaves its celebration and name be, and
+a sideways phone has its one row before the pictures load.
 Run `node tests/browser-safe-area.cjs` with the same setup to check the grip
 band on every page: edge taps, swipes, drags, and wake taps do nothing, while
 tiles just inside it, a second hand's taps and scrolls, and puzzle drags still
