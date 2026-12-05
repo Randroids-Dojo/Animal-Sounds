@@ -4,7 +4,9 @@
 // three groups, Learn, Games and Pets, and the shelf of pages under them: real CDP
 // taps move between pages and groups, a group's button reopens the page
 // last shown in it, and on every screen size each row fits without
-// clipping and the header keeps its height whichever group shows. A tab also
+// clipping and the header keeps its height whichever group shows. The chosen
+// group's tab runs into its shelf in the shelf's colour, so its pages read as
+// inside it, and the chosen page's tab looks unlike the others. A tab also
 // works while another finger is already down elsewhere (a thumb on the grip
 // band, a finger on a tile, carrying a piece or a letter, scrolling), which
 // browsers make no click for; a palm or a long press on a tab does nothing.
@@ -21,7 +23,7 @@ const groupOf = (page) => Object.keys(SHELVES).find((group) => SHELVES[group].in
 // "pictures" (the label hidden). The tablet is the kiosk.
 const VIEWPORTS = [
   { label: "phone", width: 412, height: 800, rows: "two", groups: "beside", learn: "pictures", games: "beside", pets: "pictures" },
-  { label: "small phone", width: 360, height: 740, rows: "two", groups: "under", learn: "pictures", games: "beside", pets: "pictures", minTab: 36 },
+  { label: "small phone", width: 360, height: 740, rows: "two", groups: "under", learn: "pictures", games: "under", pets: "pictures", minTab: 36 },
   { label: "tiny phone", width: 320, height: 568, rows: "two", groups: "under", learn: "pictures", games: "under", pets: "pictures", minTab: 30 },
   { label: "tablet", width: 800, height: 1340, rows: "two", groups: "beside", learn: "under", games: "beside", pets: "beside" },
   { label: "tablet sideways", width: 1340, height: 800, rows: "two", groups: "beside", learn: "beside", games: "beside", pets: "beside" },
@@ -70,6 +72,42 @@ function shownTabs(page) {
     const shelves = [...document.querySelectorAll(".page-tab-row")].filter(showing);
     const shelf = shelves[0] ? [...shelves[0].querySelectorAll("button")] : [];
     const sameRow = (row) => row.every((tab) => Math.abs(rect(tab).top - rect(row[0]).top) < 1);
+    // The chosen group's tab is taller than the others, so the groups share
+    // a middle line rather than a top.
+    const middle = (element) => (rect(element).top + rect(element).bottom) / 2;
+    const sameLine = (row) => row.every((tab) => Math.abs(middle(tab) - middle(row[0])) < 1.5);
+    const style = (element) => getComputedStyle(element);
+    const pressed = (tab) => tab.getAttribute("aria-pressed") === "true";
+    // How the chosen group's tab holds its shelf, and how the chosen page
+    // stands out.
+    const nesting = (() => {
+      const chosen = groups.find(pressed);
+      const row = shelves[0];
+      const page = shelf.find(pressed);
+      if (!chosen || !row || !page) return null;
+      const tab = rect(chosen);
+      const edge = rect(row);
+      const others = groups.filter((other) => other !== chosen);
+      const oneRow = document.body.dataset.tabRows === "one";
+      return {
+        // Two rows: the tab stands on the shelf and covers its edge, so no
+        // line is drawn between them. One row: the shelf carries on from the
+        // tab's right side, just as tall.
+        joined: oneRow
+          ? Math.abs(tab.right - edge.left) < 1 && Math.abs(tab.top - edge.top) < 1 && Math.abs(tab.bottom - edge.bottom) < 1
+          : tab.left >= edge.left && tab.right <= edge.right && tab.top < edge.top && tab.bottom > edge.top
+            && document.elementFromPoint((tab.left + tab.right) / 2, edge.top + 1)?.closest("button") === chosen,
+        sharesColour: style(chosen).backgroundColor === style(row).backgroundColor
+          && others.every((other) => style(other).backgroundColor !== style(row).backgroundColor),
+        // One row: the shelf opens between its group and the next group.
+        inOrder: !oneRow || others.every((other) => (groups.indexOf(other) < groups.indexOf(chosen)
+          ? rect(other).right <= tab.left
+          : rect(other).left >= edge.right)),
+        pageStandsOut: shelf.filter((other) => other !== page).every((other) => style(other).backgroundColor !== style(page).backgroundColor
+          && style(other).borderTopColor !== style(page).borderTopColor)
+          && style(page).backgroundColor !== style(row).backgroundColor,
+      };
+    })();
     const layoutOf = (tab) => {
       const label = tab.querySelector(".tab-label");
       if (getComputedStyle(label).position === "absolute") return "pictures";
@@ -112,7 +150,8 @@ function shownTabs(page) {
       pressedGroups: groups.filter((tab) => tab.getAttribute("aria-pressed") === "true").map((tab) => tab.dataset.groupTarget),
       pressedPages: [...document.querySelectorAll("[data-page-target]")].filter((tab) => tab.getAttribute("aria-pressed") === "true").map((tab) => tab.dataset.pageTarget),
       layouts: [...new Set(shelf.map(layoutOf))],
-      groupsInRow: groups.length === 3 && sameRow(groups),
+      groupsInRow: groups.length === 3 && sameLine(groups),
+      nesting,
       groupLayouts: [...new Set(groups.map(layoutOf))],
       shelfInRow: shelf.length > 0 && sameRow(shelf),
       groupsAboveShelf: shelf.length > 0 && rect(groups[0]).bottom <= rect(shelf[0]).top,
@@ -403,6 +442,10 @@ async function checkLayout(browser) {
         assert.ok(shown.shelfInRow, `${where}: the shelf's tabs share a row`);
         if (viewport.rows === "two") assert.ok(shown.groupsAboveShelf, `${where}: the shelf sits under the groups`);
         else assert.ok(shown.oneLine, `${where}: the groups and the shelf share one line`);
+        assert.ok(shown.nesting?.joined, `${where}: ${group}'s tab runs into its shelf`);
+        assert.ok(shown.nesting.sharesColour, `${where}: only ${group}'s tab has its shelf's colour`);
+        assert.ok(shown.nesting.inOrder, `${where}: the shelf opens beside its group`);
+        assert.ok(shown.nesting.pageStandsOut, `${where}: the chosen page's tab stands out`);
         assert.deepEqual(shown.offCentre, [], `${where}: each group's word sits in the middle of its button`);
         assert.deepEqual(shown.layouts, [viewport[group]], `${where}: labels ${viewport[group]}`);
         assert.deepEqual(shown.clipped, [], `${where}: no tab is clipped`);

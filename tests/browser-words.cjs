@@ -234,7 +234,8 @@ async function checkLayout(browser) {
         const edge = safeEdge();
         return {
           edge,
-          oneRow: rows.every((row) => row.length && row.every((tab) => Math.abs(tab.getBoundingClientRect().top - row[0].getBoundingClientRect().top) < 1)),
+          // The chosen group's tab is taller, so a row shares a middle line.
+          oneRow: rows.every((row) => row.length && row.every((tab) => Math.abs(rect(tab).top + rect(tab).height / 2 - rect(row[0]).top - rect(row[0]).height / 2) < 1.5)),
           clippedTabs: tabs.filter((tab) => tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1).map((tab) => tab.textContent.trim()),
           // A label beside its picture must not wrap under it.
           wrappedLabels: tabs.filter((tab) => {

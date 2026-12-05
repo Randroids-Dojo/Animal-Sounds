@@ -72,7 +72,10 @@ const VIEWPORTS = [
         };
       });
       const { play, edge, board, pieces, rows } = layout;
-      const sameRow = rows.every((tabs) => tabs.length && tabs.every((tab) => Math.abs(tab.top - tabs[0].top) < 1));
+      // The chosen group's tab is taller (it runs into its shelf), so a row
+      // shares a middle line.
+      const middle = (tab) => tab.top + tab.height / 2;
+      const sameRow = rows.every((tabs) => tabs.length && tabs.every((tab) => Math.abs(middle(tab) - middle(tabs[0])) < 1.5));
       const metrics = {
         label,
         boardPx: Math.round(board.width),

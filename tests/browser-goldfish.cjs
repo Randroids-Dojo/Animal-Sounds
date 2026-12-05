@@ -215,7 +215,8 @@ async function checkLayout(browser, viewport) {
         badgeInTank,
         spilled,
         edge,
-        oneRow: rows.every((row) => row.length && row.every((tab) => Math.abs(rect(tab).top - rect(row[0]).top) < 1)),
+        // The chosen group's tab is taller, so a row shares a middle line.
+        oneRow: rows.every((row) => row.length && row.every((tab) => Math.abs(rect(tab).top + rect(tab).height / 2 - rect(row[0]).top - rect(row[0]).height / 2) < 1.5)),
         clippedTabs: tabs.filter((tab) => tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1).map((tab) => tab.textContent.trim()),
         tank: tankBox.toJSON(),
         buttons: buttons.map((button) => rect(button).toJSON()),

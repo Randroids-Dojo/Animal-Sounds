@@ -20,8 +20,12 @@ The videos come from this YouTube playlist:
 - The pages come in three groups, picked with three big buttons under the
   title: **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons),
   **Games** (Puzzle, House) and **Pets** (Fish, Turtle, Puppy, Kittens).
-  Under them, a shelf in the chosen group's colour (green for Learn, yellow
-  for Games, pink for Pets) holds that group's page tabs. A group's button
+  The group buttons stand like folder tabs on a shelf that holds the chosen
+  group's page tabs. The chosen group's tab is taller, outlined and in the
+  shelf's colour (green for Learn, yellow for Games, pink for Pets), and runs
+  into the outlined shelf with no line between, so its pages read as inside
+  it; the other groups' tabs stay pale behind the shelf's edge. The chosen
+  page's tab is white, outlined and lifted on the coloured shelf. A group's button
   opens the page last shown in it, at first its first page, so Pets opens the
   Fish the first time and the Puppy again after a visit to the Puppy. A tab
   with room shows its label beside its picture; with less room (the tablet's
@@ -31,7 +35,9 @@ The videos come from this YouTube playlist:
   their picture. The labels stay for screen readers. The header keeps its height whichever group shows, so the pages
   under it do not move. On a short, wide screen, such as a phone turned
   sideways, the groups and the shelf share one row (`data-tab-rows` on
-  `<body>`, set in `positionPages()`). The title and **Today** timer sit in
+  `<body>`, set in `positionPages()`): the shelf opens out of the chosen
+  group's right side, between it and the next group, in one outline with it.
+  The title and **Today** timer sit in
   the top grip band, where they take no room from the pages.
   A tab or group button answers its own finger's tap even while another
   finger is down: a thumb on the grip band, a hand resting on a tile, a piece
@@ -996,7 +1002,10 @@ Games and Pets groups with real taps: each group's button opens its first page, 
 the page last shown in it; every page's tab opens it; only the chosen group
 and page are pressed and only its shelf shows. On six screens, from a 320 px
 phone to a sideways tablet, the groups share a row, the shelf another (one
-row together on a sideways phone, two on its turned puzzle page), labels sit
+row together on a sideways phone, two on its turned puzzle page), the chosen
+group's tab runs into its shelf (over the shelf's edge, or on a sideways
+phone into its left end, with the shelf between its group and the next) and
+alone shares its colour, the chosen page's tab looks unlike the rest, labels sit
 beside, under or hidden as expected, nothing is clipped or spills out of its
 tab, each group's word sits in the middle of its button, and the header is
 the same height for all three groups (and no taller than 106 px on a sideways

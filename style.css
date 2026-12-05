@@ -211,20 +211,27 @@ body[data-page="puzzle"] #safe-area > div { background: none; }
   font-weight: 600;
 }
 
-/* Three big group buttons, Learn, Games and Pets, over a shelf in the
-   chosen group's colour that holds its pages. On short screens (a phone turned
-   sideways) app.js sets data-tab-rows="one" and both share one row. */
+/* Three big group buttons, Learn, Games and Pets, stand like folder tabs on
+   a shelf that holds the chosen group's pages. The chosen group's tab is
+   taller, outlined and in the shelf's colour, and runs into the shelf with
+   no line between, so its pages read as inside it; the other groups' tabs
+   stay pale behind the shelf's edge. The chosen page is white and outlined
+   on the coloured shelf. On short screens (a phone turned sideways) app.js
+   sets data-tab-rows="one": the groups and the pages share one row, and the
+   shelf opens out of the chosen group's right side, between it and the next
+   group. */
 #page-tabs {
+  --tab-line: 3px;
+  --shelf-round: 16px;
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 
 body[data-tab-rows="one"] #page-tabs {
   flex-direction: row;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .group-tabs,
@@ -234,24 +241,47 @@ body[data-tab-rows="one"] #page-tabs {
   gap: 6px;
 }
 
-body[data-tab-rows="one"] .group-tabs { flex: 0 0 auto; }
+/* The tabs stand on the shelf's edge, clear of its round corners. */
+.group-tabs {
+  align-items: flex-end;
+  padding: 0 10px;
+}
+
+/* One row: the groups and the shelf are all items of that row, in the order
+   Learn, its shelf, Games, its shelf, Pets, its shelf. */
+body[data-tab-rows="one"] .group-tabs { display: contents; }
+body[data-tab-rows="one"] [data-group-target="learn"] { order: 1; }
+body[data-tab-rows="one"] .page-tab-row[data-group="learn"] { order: 2; }
+body[data-tab-rows="one"] [data-group-target="games"] { order: 3; }
+body[data-tab-rows="one"] .page-tab-row[data-group="games"] { order: 4; }
+body[data-tab-rows="one"] [data-group-target="pets"] { order: 5; }
+body[data-tab-rows="one"] .page-tab-row[data-group="pets"] { order: 6; }
 
 .page-tab-row {
   min-width: 0;
-  padding: 3px;
-  border-radius: 999px;
+  gap: 5px;
+  padding: 2px 3px;
+  border: var(--tab-line) solid var(--ink);
+  border-radius: var(--shelf-round);
 }
 
-body[data-tab-rows="one"] .page-tab-row { flex: 1; }
+/* One row: the shelf carries on from its group's tab (no left edge), and is
+   no taller than the old single row of tabs. */
+body[data-tab-rows="one"] .page-tab-row {
+  flex: 1;
+  padding: 1px 3px;
+  border-left: 0;
+  border-radius: 0 var(--shelf-round) var(--shelf-round) 0;
+}
 
 .page-tab-row[hidden] { display: none; }
 
 #page-tabs button {
   min-width: 0;
   flex: 1;
-  border: 2px solid rgba(59, 53, 96, 0.14);
+  border: 2px solid rgba(59, 53, 96, 0.18);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.55);
   color: var(--ink);
   font-family: inherit;
   font-weight: 600;
@@ -261,9 +291,36 @@ body[data-tab-rows="one"] .page-tab-row { flex: 1; }
 
 .group-tabs button {
   max-width: 260px;
-  min-height: 48px;
+  min-height: 45px;
   padding: 6px 14px;
   font-size: 1.2rem;
+}
+
+body:not([data-tab-rows="one"]) #page-tabs .group-tabs button {
+  border-bottom: 0;
+  border-radius: var(--shelf-round) var(--shelf-round) 0 0;
+}
+
+/* The chosen group's tab covers the shelf's edge under it. */
+body:not([data-tab-rows="one"]) #page-tabs .group-tabs button[aria-pressed="true"] {
+  position: relative;
+  z-index: 1;
+  min-height: 51px;
+  margin-bottom: calc(-1 * var(--tab-line));
+  border: var(--tab-line) solid var(--ink);
+  border-bottom: 0;
+}
+
+body[data-tab-rows="one"] #page-tabs .group-tabs button[aria-pressed="true"] {
+  position: relative;
+  z-index: 1;
+  align-self: stretch;
+  margin-right: -6px;
+  border: var(--tab-line) solid var(--ink);
+  border-right: 0;
+  border-radius: var(--shelf-round) 0 0 var(--shelf-round);
+  /* The missing edge's width, so the picture stays in the middle. */
+  padding-right: calc(var(--group-side) + var(--tab-line));
 }
 
 /* Narrow phones need a smaller word to fit all three groups, and the
@@ -288,9 +345,10 @@ body:not([data-tab-rows="one"]) .group-tabs { container: group-tabs / inline-siz
 }
 
 body[data-tab-rows="one"] #page-tabs .group-tabs button {
+  --group-side: 12px;
   flex: 0 0 auto;
   min-height: 48px;
-  padding: 6px 12px;
+  padding: 6px var(--group-side);
   font-size: 1.1rem;
 }
 
@@ -301,8 +359,8 @@ body[data-tab-rows="one"] #page-tabs { container: page-tabs / inline-size; }
 
 @container page-tabs (max-width: 599px) {
   body[data-tab-rows="one"] #page-tabs .group-tabs button {
+    --group-side: 8px;
     min-width: 48px;
-    padding: 6px 8px;
     font-size: 1.3rem;
   }
 
@@ -317,26 +375,40 @@ body[data-tab-rows="one"] #page-tabs { container: page-tabs / inline-size; }
 }
 
 /* Tall enough for a label under its picture, so the header keeps its
-   height whichever group is showing. On a sideways phone the one row is
-   then no taller than the old single row of tabs (106 px with the band). */
-.page-tab-row button {
+   height whichever group is showing: as tall as before the shelf had an
+   edge, so the pages keep their room. On a sideways phone the shelf's edge
+   comes out of the tabs' height, so the one row is no taller than the old
+   single row of tabs (106 px with the band). */
+#page-tabs .page-tab-row button {
   min-height: 48px;
-  padding: 3px;
+  padding: 2px;
+  border-width: var(--tab-line);
   font-size: 1.05rem;
 }
 
-#page-tabs button[aria-pressed="true"] {
-  border-color: var(--ink);
-  background: var(--cream);
+body[data-tab-rows="one"] #page-tabs .page-tab-row button {
+  min-height: 46px;
+  padding: 1px 2px;
 }
 
-/* The chosen group and its shelf share a colour. */
+/* The chosen page: white, outlined and lifted on the coloured shelf. */
+#page-tabs .page-tab-row button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: #FFF;
+  box-shadow: 0 3px 0 rgba(59, 53, 96, 0.35);
+  font-weight: 700;
+}
+
+#page-tabs .group-tabs button[aria-pressed="true"] { font-weight: 700; }
+
+/* The chosen group's tab and its shelf share a colour, a little deeper than
+   the palette's pastels so the white chosen page stands out on it. */
 #page-tabs [data-group-target="learn"][aria-pressed="true"],
-.page-tab-row[data-group="learn"] { background: var(--seafoam); }
+.page-tab-row[data-group="learn"] { background: #AEE3BD; }
 #page-tabs [data-group-target="games"][aria-pressed="true"],
-.page-tab-row[data-group="games"] { background: var(--butter); }
+.page-tab-row[data-group="games"] { background: #FFD982; }
 #page-tabs [data-group-target="pets"][aria-pressed="true"],
-.page-tab-row[data-group="pets"] { background: var(--blossom); }
+.page-tab-row[data-group="pets"] { background: #FFBCC5; }
 
 /* Each page tab is as wide as its share of the shelf. One too narrow for
    its label beside the picture puts the label under it, and one too narrow

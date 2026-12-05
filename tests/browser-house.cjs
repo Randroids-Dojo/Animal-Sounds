@@ -276,10 +276,11 @@ async function checkLayout(browser) {
     const rows = await page.evaluate(() => [".group-tabs button", ".page-tab-row:not([hidden]) button"]
       .map((selector) => [...document.querySelectorAll(selector)].map((tab) => {
         const rect = tab.getBoundingClientRect();
-        return { top: rect.top, clipped: tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1, text: tab.textContent.trim() };
+        return { middle: rect.top + rect.height / 2, clipped: tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1, text: tab.textContent.trim() };
       })));
     assert.deepEqual(rows.map((row) => row.length), [3, 2], `${label}: three groups, and two games on the shelf`);
-    for (const row of rows) assert.ok(row.every((tab) => Math.abs(tab.top - row[0].top) < 1), `${label}: ${row.map((tab) => tab.text).join(", ")} share a row`);
+    // The chosen group's tab is taller, so a row shares a middle line.
+    for (const row of rows) assert.ok(row.every((tab) => Math.abs(tab.middle - row[0].middle) < 1.5), `${label}: ${row.map((tab) => tab.text).join(", ")} share a row`);
     assert.deepEqual(rows.flat().filter((tab) => tab.clipped).map((tab) => tab.text), [], `${label}: every tab fits`);
     for (const roomId of ROOMS) {
       await page.evaluate((id) => houseBoard.showRoom(id), roomId);
