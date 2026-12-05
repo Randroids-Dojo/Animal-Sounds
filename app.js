@@ -330,6 +330,7 @@ function showIdleDim(now = Date.now()) {
   audioContext?.suspend();
   idleDim.hidden = false;
   syncLiveTabs();
+  warmUpBoards();
 }
 
 function recordInteraction(now = Date.now()) {
@@ -566,6 +567,25 @@ function hueFilter(animal) {
   return animal.hue ? `hue-rotate(${animal.hue}deg)` : "";
 }
 
+// The grids and the Words board show baked bitmaps of their pictures
+// (scripts/build-tile-pictures.cjs): Chrome draws an SVG from scratch every
+// time its tab is shown again, but only copies a bitmap it has decoded, so
+// tabs switch at once. The small one suits the tablet (pixel ratio 1.33),
+// the large one phones. (A srcset would give the tablet the large one: Chrome
+// rounds 1.33 up to 2x.) A missing bitmap falls back to the picture itself.
+function tilePicture(image) {
+  const base = image.replace(/^images\//, "images/tiles/").replace(/\.[a-z0-9]+$/i, "");
+  return `${base}${(window.devicePixelRatio || 1) > 1.5 ? "@2x" : ""}.webp`;
+}
+
+function showTilePicture(img, image) {
+  img.onerror = () => {
+    img.onerror = null;
+    img.src = image;
+  };
+  img.src = tilePicture(image);
+}
+
 const touchLimits = {
   maxDuration: TAP_MAX_MS,
   maxDistance: TAP_SLOP_PX,
@@ -643,7 +663,7 @@ function renderGrid(entries = animals, container = grid) {
     const img = document.createElement("img");
     img.loading = "lazy";
     img.decoding = "async";
-    img.src = animal.image;
+    showTilePicture(img, animal.image);
     img.alt = "";
     img.style.filter = hueFilter(animal);
 
@@ -686,7 +706,7 @@ function renderAlphabet(groups) {
     tile.append(image, label);
     const update = () => {
       const item = card.items[card.index];
-      image.src = item.image;
+      showTilePicture(image, item.image);
       label.textContent = `${card.letter}${card.letter.toLowerCase()} ${item.name}`;
       tile.setAttribute("aria-label", `${card.letter} is for ${item.name}`);
     };
@@ -2128,6 +2148,7 @@ function createWordBoard() {
       speakAfter(PUZZLE_NAME_DELAY_MS, name);
     },
     preload: (name) => { voiceClip(voicePath(name)).preload = "auto"; },
+    picture: showTilePicture,
     played: () => recordInteraction(),
     reducedMotion,
   });
@@ -2192,6 +2213,43 @@ function createHouseBoard() {
     load: () => localStorage.getItem(HOUSE_KEY),
     save: (text) => localStorage.setItem(HOUSE_KEY, text),
   });
+}
+
+// Words and House draw a little of what they will show, off screen, so
+// their first opening is not slow: the graphics chip builds its drawing
+// programs the first time it meets each kind of drawing, which took the
+// tablet up to three seconds. Only while the dim shows (as the app starts,
+// or the next time it dims), so no one at play waits on it; one at a time,
+// each in its own idle moment.
+const boardWarmUps = [
+  () => {
+    const screen = playScreenRect();
+    return wordBoard?.warmUp(screen.width, screen.height);
+  },
+  () => houseBoard?.warmUp(playScreenRect()),
+];
+let warmingUp = false;
+
+function warmUpBoards() {
+  if (warmingUp || !boardWarmUps.length || idleDim.hidden) return;
+  warmingUp = true;
+  const later = (task) => (window.requestIdleCallback ? requestIdleCallback(task, { timeout: 3000 }) : setTimeout(task, 1500));
+  later(() => {
+    if (idleDim.hidden) {
+      warmingUp = false;
+      return;
+    }
+    Promise.resolve(boardWarmUps.shift()()).catch(() => {}).then(() => {
+      warmingUp = false;
+      warmUpBoards();
+    });
+  });
+}
+
+// Where a game tab's screen sits: under the header, to the window's edges.
+function playScreenRect() {
+  const top = document.getElementById("page-viewport").getBoundingClientRect().top;
+  return new DOMRect(0, top, innerWidth, Math.max(0, innerHeight - top));
 }
 
 // The house animates only while it is on screen and awake.
@@ -2268,15 +2326,20 @@ function createPetBoards() {
       bindTileInput(button, { kind: "pet", page, action: button.dataset.petAction });
     });
   });
-  PET_CLIPS.forEach(loadPetClip);
+  // The recordings load once the app has started, not while it starts
+  // (or at once, if a pet's page is opened first).
+  if (window.requestIdleCallback) requestIdleCallback(loadPetClips, { timeout: 4000 });
+  else setTimeout(loadPetClips, 2000);
 }
 
 // Each pet moves only while its page is on screen and awake.
 function syncPetBoards() {
   const awake = idleDim.hidden && timeLimit.hidden && overlay.hidden && !document.hidden;
   Object.entries(petBoards).forEach(([page, board]) => {
-    if (awake && document.body.dataset.page === page) board.activate();
-    else board.deactivate();
+    if (awake && document.body.dataset.page === page) {
+      loadPetClips();
+      board.activate();
+    } else board.deactivate();
   });
 }
 
@@ -2295,6 +2358,13 @@ const PET_CLIPS = [
   "kitten-mew-1", "kitten-mew-2", "kitten-mew-3", "cat-purr",
 ];
 const petClipBuffers = new Map();
+let petClipsAsked = false;
+
+function loadPetClips() {
+  if (petClipsAsked) return;
+  petClipsAsked = true;
+  PET_CLIPS.forEach(loadPetClip);
+}
 
 function loadPetClip(name) {
   const AudioContext = window.AudioContext || window.webkitAudioContext;

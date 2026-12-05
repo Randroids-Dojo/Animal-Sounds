@@ -27,10 +27,12 @@
 // - art: nothing drawn is cut off by its canvas, in any pose (the puppy's
 //   poses are all drawn in a sweep on each screen).
 // - paint: the still parts are drawn once, and the animals only when they
-//   change.
+//   change. A busy puppy (fetching its ball by itself) and turtle (going to
+//   a leaf and eating it) still move every frame, but are drawn about twenty times a
+//   second at most; with that limit taken out, the same scenes must break
+//   the check.
 // ONLY=layout,puppy,turtle,kittens,fingers,life,recordings,paint runs some
-// parts; the
-// art checks run inside the others.
+// parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 
@@ -814,8 +816,14 @@ async function checkRecordings(browser) {
     yipRequests += 1;
     return yipRequests === 1 ? route.abort() : route.continue();
   }));
-  // The puppy's hello yip on arrival is made up, and fetches the recording
-  // again; once is enough.
+  // The other recordings load; the yip's is gone, unless the puppy's hello
+  // yip already wanted it again.
+  await t.page.waitForFunction(() => PET_CLIPS.every((name) => name === "puppy-yip" || petClipBuffers.get(name)), null, { timeout: 8000 });
+  await t.page.waitForFunction(() => !petClipBuffers.has("puppy-yip") || petClipBuffers.get("puppy-yip"), null, { timeout: 8000 });
+  assert.ok(yipRequests >= 1, "the yip was asked for");
+  // The next yip is made up, and fetches the recording again; once is
+  // enough.
+  if (yipRequests === 1) await t.page.evaluate(() => petSounds.puppy.yip());
   await t.page.waitForFunction(() => PET_CLIPS.every((name) => petClipBuffers.get(name)), null, { timeout: 8000 });
   assert.equal(yipRequests, 2, "a failed recording is fetched again when wanted");
   // Each clip decodes, and is the length of a short sound.
@@ -901,6 +909,60 @@ async function checkPaint(browser) {
   console.log("paint:", JSON.stringify(rates));
   assert.deepEqual(t.errors, []);
   await t.context.close();
+
+  // Busy pets, drawn at most about twenty times a second; and the check can
+  // see a pet drawn every time it changes.
+  const busy = await busyRedraws(browser, false);
+  const uncapped = await busyRedraws(browser, true);
+  Object.entries(busy).forEach(([pet, { perSecond, framesPerSecond }]) => {
+    assert.ok(framesPerSecond > 50, `${pet} moves every frame (${framesPerSecond} a second)`);
+    assert.ok(perSecond <= BUSY_DRAWS_PER_S, `busy ${pet} is drawn at most about twenty times a second (${perSecond})`);
+    assert.ok(uncapped[pet].perSecond > BUSY_DRAWS_PER_S + 5, `without the limit, the busy ${pet} would be drawn more (${uncapped[pet].perSecond})`);
+  });
+  console.log("busy paint:", JSON.stringify({ busy, uncapped }));
+}
+
+// Drawings a second of a busy pet: twenty, plus a few blinks and turns
+// (each drawn at once, and starting the wait again).
+const BUSY_DRAWS_PER_S = 25;
+
+async function busyRedraws(browser, uncapped) {
+  // The fault: every change drawn at once, as before the limit.
+  const setup = uncapped ? (context) => context.route("**/pet-kit.js", async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    assert.ok(body.includes("const MOTION_GAP = 0.04;"), "the limit to take out is there");
+    await route.fulfill({ response, body: body.replace("const MOTION_GAP = 0.04;", "const MOTION_GAP = 0;") });
+  }) : null;
+  const t = await openPets(browser, TABLET, "puppy", setup);
+  const scenes = [
+    ["puppy", "puppy", () => petBoards.puppy.check("bored"), (state) => state.state === "chase"],
+    ["turtle", "turtle", () => petBoards.turtle.action("feed"), (state) => ["toLeaf", "eat"].includes(state.state)],
+  ];
+  const out = {};
+  for (const [pet, sprite, start, going] of scenes) {
+    await t.open(pet);
+    await wait(pet === "turtle" ? 2500 : 600);
+    await t.page.evaluate(start);
+    await t.until(`${pet} gets going`, going, 2000);
+    out[pet] = await t.page.evaluate(([page, name]) => new Promise((resolve) => {
+      const board = petBoards[page];
+      const first = board.debug();
+      const began = performance.now();
+      setTimeout(() => {
+        const second = board.debug();
+        const seconds = (performance.now() - began) / 1000;
+        resolve({
+          perSecond: Math.round(((second.redraws[name] - first.redraws[name]) / seconds) * 10) / 10,
+          framesPerSecond: Math.round((second.frames - first.frames) / seconds),
+          state: second.state,
+        });
+      }, 2000);
+    }), [pet, sprite]);
+  }
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  return out;
 }
 
 (async () => {

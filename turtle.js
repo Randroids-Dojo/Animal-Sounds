@@ -7,7 +7,7 @@
 // - Tap the grass or rest a finger on it: it walks there, slowly.
 // - Feed: a lettuce leaf drops down and the turtle munches it, bite by bite.
 const Turtle = (() => {
-  const { INK, TAU, clamp, lerp, smooth, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { INK, TAU, MOTION_GAP, clamp, lerp, smooth, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
   const SHELL = "#7DB55A";
   const SCUTE = "#A7D37A";
   const RIM = "#5E9A45";
@@ -662,14 +662,17 @@ const Turtle = (() => {
       const S = geo.unit * s;
       const t = turtle;
       const moving = t.stride > 0.02;
+      // A turn or a blink is drawn at once; walking, munching and the head
+      // going in and out about twenty times a second.
+      const quick = `${t.face},${t.eyes}`;
       const key = [
-        t.face, q(s, 40), q(t.out, 24), q(t.neck, 20), moving ? q(t.phase % TAU, 4) : 0, q(t.stride, 8), t.eyes,
+        quick, q(s, 40), q(t.out, 24), q(t.neck, 20), moving ? q(t.phase % TAU, 4) : 0, q(t.stride, 8),
         q(t.tilt, 30), q(t.nod, 200), q(t.lunge, 16), q(t.munch, 10), q(t.peek, 8),
       ].join();
       turtleSprite.draw(key, (ctx) => {
         ctx.scale(S * t.face, S);
         drawTurtle(ctx, t, clamp(S * 0.012, 1.6, 3) / S);
-      });
+      }, MOTION_GAP, quick);
       const wobble = Math.sin(kit.clock * 40) * t.wobble * S * 0.025;
       const z = Math.round(t.y);
       turtleSprite.place(t.x + wobble, t.y, z + 2);

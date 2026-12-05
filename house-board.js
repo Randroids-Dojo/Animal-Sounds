@@ -217,8 +217,7 @@ const HouseBoard = (() => {
 
     // ---------- Geometry ----------
 
-    function measure() {
-      const rect = screen.getBoundingClientRect();
+    function measure(rect = screen.getBoundingClientRect()) {
       origin = rect;
       const edge = band();
       // The room keeps clear of the grip band on every side.
@@ -1953,6 +1952,41 @@ const HouseBoard = (() => {
       });
     }
 
+    // Before House is first opened (rect: where its screen will be, as
+    // getBoundingClientRect gives it): paints the room it will open on, off
+    // screen, and keeps that room's things. The graphics chip builds its
+    // drawing programs the first time it meets each kind of drawing, which
+    // made the tablet's first House take about a second.
+    function warmUp(rect) {
+      if (active || geometry || state.view === "map" || !rect?.width) return Promise.resolve();
+      const kept = { origin, stage, roomId, carryShown };
+      const drawn = [];
+      try {
+        geometry = measure(rect);
+        if (geometry) {
+          roomId = state.view;
+          carryShown = HouseGame.carryUseful(state, roomId);
+          const { width, height, scale, left, top, floor } = geometry;
+          const density = Math.min(window.devicePixelRatio || 1, roomDensity);
+          const backdropCopy = document.createElement("canvas");
+          HouseArt.paintRoom(backdropCopy, roomId, { width, height, density, scale, left, top, floor }, places(), state.done);
+          drawn.push(backdropCopy);
+          const ids = HouseGame.ITEM_IDS.filter(shownHere);
+          if (roomId === "kitchen") ids.push(SPONGE.id);
+          ids.forEach((id) => drawn.push(spriteFor(id, restingPlace(id).look)));
+        }
+      } catch (_) {
+        // Only a head start: the first opening paints whatever is missing.
+      } finally {
+        geometry = null;
+        ({ origin, stage, roomId, carryShown } = kept);
+      }
+      // A canvas no one shows may keep its drawing unsent; a bitmap of it
+      // sends it, without waiting for the result.
+      if (!window.createImageBitmap) return Promise.resolve();
+      return Promise.all(drawn.map((canvas) => createImageBitmap(canvas).then((bitmap) => bitmap.close(), () => {})));
+    }
+
     function activate() {
       if (active) return;
       active = true;
@@ -2003,6 +2037,7 @@ const HouseBoard = (() => {
       pointerMove,
       pointerEnd,
       lostCapture,
+      warmUp,
       get active() { return active; },
       // For checks.
       hintNow: () => showHint(),

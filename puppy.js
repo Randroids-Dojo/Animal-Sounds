@@ -9,7 +9,7 @@
 // - Tap the grass or rest a finger on it: the puppy runs there.
 // - Feed: kibble pours into the bowl and the puppy eats it.
 const Puppy = (() => {
-  const { INK, TAU, clamp, lerp, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { INK, TAU, MOTION_GAP, clamp, lerp, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
   const FUR = "#EDBB78";
   const FUR_FAR = "#D9A15F";
   const SPOT = "#C98A4B";
@@ -935,14 +935,17 @@ const Puppy = (() => {
         headDown: pup.headDown, ear: pup.ear,
       };
       const moving = pup.stride > 0.02 || pup.rolled;
+      // A turn, a blink, rolling over or the tongue is drawn at once; the
+      // wag, panting, ears and legs about twenty times a second.
+      const quick = [p.face, p.rolled ? 1 : 0, p.tongue ? 1 : 0, p.eyes].join();
       const key = [
-        p.face, q(s, 40), q(p.sit, 12), p.rolled ? 1 : 0, moving ? q(p.legPhase % TAU, 4) : 0, q(p.stride, 8),
-        q(p.wag, 14), q(p.mouth, 10), p.tongue ? 1 : 0, p.eyes, q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14),
+        quick, q(s, 40), q(p.sit, 12), moving ? q(p.legPhase % TAU, 4) : 0, q(p.stride, 8),
+        q(p.wag, 14), q(p.mouth, 10), q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14),
       ].join();
       puppySprite.draw(key, (ctx) => {
         ctx.scale(s, s);
         drawPuppy(ctx, p, L);
-      });
+      }, MOTION_GAP, quick);
       const z = Math.round(pup.y);
       puppySprite.place(pup.x, pup.y - pup.hop, z + 2);
       shadowSprite.draw(`${q(s, 40)}${pup.rolled ? "r" : ""}`, (ctx) => {

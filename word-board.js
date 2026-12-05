@@ -204,12 +204,9 @@ const WordBoard = (() => {
     return path;
   }
 
-  // Maple with long, wavy grain, the same plank for every word.
-  function paintWood(context, width, height) {
+  // Maple with long, wavy grain: one board, cut to each word's plank.
+  function paintGrain(context, width, height) {
     const random = seeded(11);
-    const plank = plankPath(width, height);
-    context.save();
-    context.clip(plank);
     const base = context.createLinearGradient(0, 0, width, height);
     base.addColorStop(0, "#DFAA69");
     base.addColorStop(0.45, "#E9C089");
@@ -242,6 +239,19 @@ const WordBoard = (() => {
       context.lineWidth = 0.5 + random() * 1.6;
       context.stroke();
     }
+  }
+
+  // The plank: the grain (a canvas from paintGrain at least this tall)
+  // clipped to its rounded shape, with a worn edge.
+  function paintPlank(context, grain, width, height, density) {
+    const plank = plankPath(width, height);
+    context.save();
+    context.clip(plank);
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    const w = Math.min(grain.width, Math.ceil(width * density));
+    const h = Math.min(grain.height, Math.ceil(height * density));
+    context.drawImage(grain, 0, 0, w, h, 0, 0, w, h);
+    context.setTransform(density, 0, 0, density, 0, 0);
     // A worn, lighter top edge and a darker bottom one.
     const edge = context.createLinearGradient(0, 0, 0, height);
     edge.addColorStop(0, "rgba(255, 244, 222, 0.75)");
@@ -323,6 +333,8 @@ const WordBoard = (() => {
   // screen time), reducedMotion().
   function create(options) {
     const { screen, words, band, dragSlop, touchLimits, sound, celebrate, preload, played, reducedMotion } = options;
+    // Shows a picture in an img (the app swaps in a baked bitmap).
+    const showPicture = options.picture || ((img, image) => { img.src = image; });
     const random = options.random || Math.random;
     const boardCanvas = screen.querySelector(".words-board");
     const picture = screen.querySelector(".words-picture");
@@ -362,6 +374,7 @@ const WordBoard = (() => {
     }
 
     function setLook(letter, look) {
+      paintLook(letter, look);
       letter.look = look;
       letter.element.dataset.look = look;
       letter.art.style.rotate = look === "rest" ? `${letter.tilt}deg` : "0deg";
@@ -375,11 +388,70 @@ const WordBoard = (() => {
       letter.element.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
 
+    // A letter's looks are painted when first wanted: the one it shows at
+    // once, the others just after (lifted first, as a hand comes soonest), a
+    // few milliseconds' worth after each frame, so a new word appears without
+    // waiting for all three and they are all done while its letters pop in.
+    // (Idle callbacks came too seldom: they painted during the first carry.)
     function paintLetter(letter) {
+      letter.looks = {};
+      letter.art.replaceChildren();
+      paintLook(letter, letter.look);
+      queueLooks();
+    }
+
+    function paintLook(letter, look) {
+      if (letter.looks[look]) return;
       const density = Math.min(window.devicePixelRatio || 1, 2);
-      const metric = metrics[letter.char];
-      letter.art.replaceChildren(...["rest", "lifted", "seated"].map((look) =>
-        plasticCanvas(letter.char, metric, geometry.font, letter.color, look, density)));
+      const canvas = plasticCanvas(letter.char, metrics[letter.char], geometry.font, letter.color, look, density);
+      letter.looks[look] = canvas;
+      letter.art.append(canvas);
+    }
+
+    const LOOKS_MS_PER_FRAME = 6;
+    let looksQueued = false;
+
+    function queueLooks() {
+      if (looksQueued) return;
+      looksQueued = true;
+      // Just after a frame, the next one is furthest off.
+      requestAnimationFrame(() => setTimeout(paintWaitingLooks, 0));
+    }
+
+    // At least one look each time, more while within this frame's share.
+    function paintWaitingLooks() {
+      looksQueued = false;
+      if (!round || !geometry) return;
+      const start = performance.now();
+      for (const look of ["lifted", "seated", "rest"]) {
+        for (const letter of round.letters) {
+          if (letter.looks[look]) continue;
+          paintLook(letter, look);
+          if (performance.now() - start >= LOOKS_MS_PER_FRAME) {
+            queueLooks();
+            return;
+          }
+        }
+      }
+    }
+
+    // The wood's grain is painted once, at least as wide and as tall as any
+    // board yet, and each word's plank is cut from its top left corner:
+    // painting it is most of the board's cost on the tablet.
+    let grain = null;
+
+    function grainFor(width, height, density) {
+      if (!grain || grain.density !== density || grain.wide < width || grain.tall < height) {
+        const kept = grain?.density === density ? grain : null;
+        const wide = Math.max(width, kept?.wide || 0);
+        const tall = Math.max(height, kept?.tall || 0);
+        grain = blankCanvas(Math.ceil(wide * density), Math.ceil(tall * density));
+        Object.assign(grain, { wide, tall, density });
+        const context = grain.getContext("2d");
+        context.setTransform(density, 0, 0, density, 0, 0);
+        paintGrain(context, wide, tall);
+      }
+      return grain;
     }
 
     function paintBoard() {
@@ -396,7 +468,7 @@ const WordBoard = (() => {
       });
       const context = boardCanvas.getContext("2d");
       context.setTransform(density, 0, 0, density, 0, 0);
-      paintWood(context, board.width, board.height);
+      paintPlank(context, grainFor(board.width, board.height, density), board.width, board.height, density);
       geometry.slots.forEach((slot) => paintRecess(context, slot, metrics[slot.char], geometry.font, density, board.x, board.y));
       const { x, y, size } = geometry.picture;
       Object.assign(picture.style, { left: `${x}px`, top: `${y}px`, width: `${size}px`, height: `${size}px` });
@@ -464,6 +536,8 @@ const WordBoard = (() => {
         color,
         element,
         art,
+        // Its painted looks, by name.
+        looks: {},
         look: "rest",
         tilt: 0,
         slot: null,
@@ -480,7 +554,7 @@ const WordBoard = (() => {
       stopHint();
       cancelDrags();
       upcoming = WordGame.nextWord(deck);
-      new Image().src = upcoming.image;
+      showPicture(new Image(), upcoming.image);
       preload(entry.name);
       // The word's letters, then a few that are not in it.
       const chars = [...entry.word];
@@ -489,7 +563,7 @@ const WordBoard = (() => {
       const colors = shuffle(COLORS, random);
       round = { entry, chars, loose, slots: [], letters: loose.map((char, index) => createLetter(char, index, colors[index % colors.length])), done: false };
       heading.textContent = `Spell ${entry.name}`;
-      picture.src = entry.image;
+      showPicture(picture, entry.image);
       picture.style.filter = entry.hue ? `hue-rotate(${entry.hue}deg)` : "";
       table.replaceChildren(...round.letters.map((letter) => letter.element));
       geometry = null;
@@ -920,6 +994,35 @@ const WordBoard = (() => {
       ], { duration: 900, iterations: 2, easing: "ease-in-out" });
     }
 
+    // Before Words is first opened (width and height: the play area's size):
+    // paints the wood's grain for this screen and, off screen, one letter in
+    // each look and one slot, then throws those away. The graphics chip builds
+    // its drawing programs the first time it meets each kind of drawing, which
+    // made the tablet's first Words three seconds slow; after this it is not.
+    function warmUp(width, height) {
+      return ready().then(() => {
+        if (geometry || !width || !height) return undefined;
+        const density = Math.min(window.devicePixelRatio || 1, 2);
+        // About a portrait word's font size, and its tallest board.
+        const size = clamp(Math.min(width, height) * 0.2, 40, 130);
+        grainFor(width, size * 2.6, density);
+        const char = "A";
+        const metric = metricsFor([char])[char];
+        const drawn = ["rest", "lifted", "seated"].map((look) => plasticCanvas(char, metric, size, COLORS[0], look, density));
+        const side = size * 2;
+        const plank = blankCanvas(Math.ceil(side * density), Math.ceil(side * density));
+        const context = plank.getContext("2d");
+        context.setTransform(density, 0, 0, density, 0, 0);
+        paintPlank(context, grain, side, side, density);
+        paintRecess(context, { char, x: side / 2, y: side / 2, ...WordGame.letterBody(metric, size) }, metric, size, density, 0, 0);
+        drawn.push(plank);
+        // A canvas no one shows may keep its drawing unsent; a bitmap of it
+        // sends it, without waiting for the result.
+        if (!window.createImageBitmap) return undefined;
+        return Promise.all(drawn.map((canvas) => createImageBitmap(canvas).then((bitmap) => bitmap.close())));
+      }).catch(() => {});
+    }
+
     function activate() {
       if (active) return;
       active = true;
@@ -927,7 +1030,13 @@ const WordBoard = (() => {
         if (!active) return;
         if (!round || round.done) newRound();
         else {
-          arrange(false);
+          // Back to a round already drawn for this size: its board and
+          // letters are as they were left, so nothing is painted again.
+          const rect = screen.getBoundingClientRect();
+          if (geometry && rect.width === laidOut.width && rect.height === laidOut.height) {
+            origin = rect;
+            wake();
+          } else arrange(false);
           scheduleHint();
         }
       });
@@ -972,6 +1081,7 @@ const WordBoard = (() => {
       pointerEnd,
       lostCapture,
       newRound,
+      warmUp,
       get active() { return active; },
       get ready() { return ready(); },
       debug: () => ({

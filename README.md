@@ -192,7 +192,11 @@ The videos come from this YouTube playlist:
     hearts, and the drawing rules. Each backdrop is painted once per size;
     each animal and thing has its own small canvas, redrawn only when its pose
     changes and moved by transform, and the loop runs only while its tab shows
-    and the screen is awake. The yip, bark, panting, whine, kitten mews,
+    and the screen is awake. A pet's steady motions (a wag, panting, walking
+    legs, a munch) are drawn about twenty times a second while the pet still
+    moves across the stage every frame; a blink, a turn or a new pose is
+    drawn at once. Resting cats are drawn about eight times a second. The
+    recordings load just after the app has started, not while it starts. The yip, bark, panting, whine, kitten mews,
     purr and lettuce munch are real recordings in `audio/pets/`, credited in
     [PETS_CREDITS.md](PETS_CREDITS.md) (Freesound and Wikimedia Commons, CC0,
     public domain or CC BY-SA 4.0), and played through Web Audio (`petSounds`
@@ -257,10 +261,13 @@ The videos come from this YouTube playlist:
     Chrome, the letters shrink (below the usual smallest size if they must)
     to keep a table at least one letter tall. Turning as the last letter
     slides home still celebrates the word.
-  - The tab is cheap to draw. The wood and its recesses are painted once per
-    word into one canvas. Each letter is painted once into three small
-    canvases (lying with its plastic side and a close shadow, lifted with a
-    softer one, and seated), and is only ever moved, never scaled. Motion
+  - The tab is cheap to draw. The wood's grain is painted once, and each
+    word's plank is cut from it, with its recesses, into one canvas. Each
+    letter is painted into three small canvases (lying with its plastic side
+    and a close shadow, lifted with a softer one, and seated): the one it
+    shows at once, the other two a little after each of the next few
+    frames, while the letters pop in. A letter is
+    only ever moved, never scaled. Motion
     runs only while something moves, and nothing runs unless the tab is
     showing and awake. Leaving, dimming, a break or hiding puts a carried
     letter down where it is; leaving during the celebration cancels the name
@@ -396,7 +403,9 @@ The videos come from this YouTube playlist:
   - Cheap to draw, like the other tabs: each room is painted once per visit
     into one canvas (at most 1.5x, dropping to 1x if carrying drops frames),
     each thing is drawn once into a small canvas and only ever moved, and
-    motion runs only while something moves.
+    motion runs only while something moves. The room the tab opens on is
+    painted once ahead, off screen, while the app starts (see Speed on the
+    tablet).
   - Differences from the design: plain JavaScript like the rest of the app,
     not TypeScript; each thing on its own small moved canvas over the
     painted room rather than one redrawn canvas, the way the tablet was
@@ -675,6 +684,48 @@ Test with the kiosk locked:
       with one finger each — the countdown runs and the app unlocks, and
       FreeKiosk's PIN screen does not open.
 
+## Speed on the tablet
+
+Switching tabs should feel instant on the kiosk's Galaxy Tab A7 Lite. What
+keeps it so:
+
+- Grid and Words pictures are small WebP bitmaps baked from the SVGs, in
+  `images/tiles/` (`app.js` `tilePicture`): longest side 288 px, or 640 px
+  (`@2x`) on screens denser than 1.5x. Chrome draws an SVG picture afresh
+  every time its tab is shown again, which was most of a grid's switch on
+  the tablet; a bitmap it has decoded is only copied. The SVGs stay the
+  source and are still used everywhere else. After adding or changing a
+  picture, run
+  `PLAYWRIGHT_MODULE=/path/to/node_modules/playwright node scripts/build-tile-pictures.cjs`
+  (it renders with Chrome itself); `tests/tile-pictures.test.js` fails on a
+  missing or left-over bitmap. A missing bitmap falls back to the SVG.
+- The graphics chip builds its drawing programs the first time it meets each
+  kind of drawing, which made the first opening of Words take three seconds
+  and House about one. While the dim shows (as the app starts, or the next
+  time it dims, never during play), Words and House each draw a little of
+  what they will show, off screen, in idle moments (`warmUpBoards` in
+  `app.js`, `warmUp` in `word-board.js` and `house-board.js`); House also
+  keeps that room's things.
+- Pets draw their steady motions about twenty times a second (see Turtle,
+  Puppy and Kittens above), and their recordings load just after startup.
+
+To measure on a device, two scripts run inside the page (inject them with
+the device harness, or a desktop Chrome through Playwright):
+
+- `tests/device-perf.js` surveys frame rates on every tab
+  (`window.devicePerf`).
+- `tests/device-switch.js` times tab switches as a child feels them, from a
+  real tap's lift to the frame showing the new page (Event Timing, the
+  measure behind INP; synthetic clicks are not timed). The harness taps
+  real touches where `deviceSwitch.spot(i)` says, waits `deviceSwitch.waitMs`,
+  and reads `deviceSwitch.results()`: two rounds over all tabs, first
+  visits and then the same taps again. The file's header has the steps.
+
+On a desktop, Chrome with `--use-angle=swiftshader --enable-unsafe-swiftshader`
+at 602x1007 CSS px, device scale 1.33125 and CPU throttling 6x stands in
+for the tablet roughly (its graphics are about twice as fast as the
+tablet's for Words).
+
 ## Local development
 
 Run the touch-input and playback regression checks with `node --test tests/*.test.js`.
@@ -951,8 +1002,10 @@ kittens' empty floor is not play, that leaving the tab or dimming stops the
 loop and the purr, that petting keeps the screen awake, that every recording
 loads (a failed one is fetched again when wanted), plays and stops, that
 nothing drawn is cut off by its canvas in any pose, that the still parts are
-drawn once and that resting cats are drawn about eight times a second at
-most. `ONLY=layout,puppy,turtle,kittens,fingers,life,recordings,paint` runs
+drawn once, that resting cats are drawn about eight times a second at
+most, and that a busy puppy (fetching its ball) and turtle (eating a leaf)
+move every frame but are drawn about twenty times a second at most (shown
+first that the same scenes break the limit with it taken out). `ONLY=layout,puppy,turtle,kittens,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

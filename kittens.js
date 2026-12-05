@@ -562,8 +562,6 @@ const Kittens = (() => {
     let geo = null;
     let kit = null;
     let motherSprite;
-    // The quick parts of her last drawing.
-    let motherQuick = "";
     let rimSprite;
     const kittenSprites = [];
 
@@ -739,11 +737,10 @@ const Kittens = (() => {
       // second. A blink, a trill, an ear flick or a turn of the head is
       // drawn at once.
       const quick = [m.eyes, q(m.mouth, 6), q(m.headTurn, 30), q(m.headDrop, 12), q(m.earFlick, 12)].join();
-      const drew = motherSprite.draw(`${q(m.breath, 8)},${q(m.tail, 10)},${quick}`, (ctx) => {
+      motherSprite.draw(`${q(m.breath, 8)},${q(m.tail, 10)},${quick}`, (ctx) => {
         ctx.scale(M, M);
         drawMother(ctx, m, clamp(M * 0.008, 1.6, 3) / M);
-      }, quick === motherQuick ? RESTING_GAP : 0);
-      if (drew) motherQuick = quick;
+      }, RESTING_GAP, quick);
       const z0 = 10;
       motherSprite.place(bed.x + 0.06 * M + m.jitter, bed.y - 0.1 * M, z0);
       rimSprite.draw(`${q(M)}`, (ctx) => drawRim(ctx, bed, clamp(M * 0.008, 1.5, 2.6)));
@@ -771,11 +768,10 @@ const Kittens = (() => {
           paint = (ctx) => drawSitting(ctx, kitten, c, line);
         }
         // A new pose is drawn at once.
-        if (one.key?.split(":")[0] !== key2.split(":")[0]) gap = 0;
         one.draw(key2, (ctx) => {
           ctx.scale(K, K);
           paint(ctx);
-        }, gap);
+        }, gap, key2.split(":")[0]);
         // Nursing kittens in front of their mother; sitting ones over the
         // rim's back edge but under its front.
         one.place(kitten.x, kitten.y, z0 + 2 + index);

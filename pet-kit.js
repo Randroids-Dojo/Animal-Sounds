@@ -28,6 +28,10 @@ const PetKit = (() => {
   // A throw is measured over the finger's last moments.
   const THROW_WINDOW_MS = 110;
   const SPRITE_DENSITY = 2;
+  // Seconds between drawings of a pet's own steady motions (a wag, panting,
+  // walking legs): about twenty a second at 60 Hz. The pet still moves
+  // across the stage every frame; only its drawing waits.
+  const MOTION_GAP = 0.04;
   const BACKDROP_DENSITY = 1.5;
 
   const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -90,6 +94,7 @@ const PetKit = (() => {
       oy: 0,
       density: 1,
       key: null,
+      quick: "",
       drawnAt: -Infinity,
       redraws: 0,
       x: 0,
@@ -106,14 +111,16 @@ const PetKit = (() => {
         canvas.style.height = `${height}px`;
       },
       // Redraws only when the key has changed, and, given a gap, no sooner
-      // than that many seconds after the last drawing (a slow, steady motion
-      // drawn a few times a second; the next frame catches up). Returns
-      // whether it drew.
-      draw(key, paint, gap = 0) {
+      // than that many seconds after the last drawing (a steady motion drawn
+      // a few times a second; the next frame catches up). A change in
+      // `quick`, the part of the key that must not wait (a blink, a turn, a
+      // new pose), is drawn at once. Returns whether it drew.
+      draw(key, paint, gap = 0, quick = "") {
         if (key === self.key) return false;
         const now = performance.now();
-        if (self.key !== null && now - self.drawnAt < gap * 1000) return false;
+        if (self.key !== null && quick === self.quick && now - self.drawnAt < gap * 1000) return false;
         self.key = key;
+        self.quick = quick;
         self.drawnAt = now;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -481,8 +488,8 @@ const PetKit = (() => {
   }
 
   return {
-    INK, TAU, HOLD_MS, clamp, lerp, smooth, easeOut, easeInOut, approach, toward, q,
-    seeded, ellipse, ink, insideEllipse, board,
+    INK, TAU, HOLD_MS, MOTION_GAP, clamp, lerp, smooth, easeOut, easeInOut, approach, toward, q,
+    seeded, ellipse, ink, insideEllipse, sprite, board,
   };
 })();
 if (typeof module !== "undefined") module.exports = PetKit;
