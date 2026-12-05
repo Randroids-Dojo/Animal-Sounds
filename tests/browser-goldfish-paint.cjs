@@ -73,7 +73,7 @@ const percentile = (values, p) => {
     await page.goto(process.argv[2] || "http://127.0.0.1:8642");
     await page.locator(".tile").first().waitFor();
     await page.locator("#idle-dim").tap();
-    await page.locator('[data-group-target="games"]').tap();
+    await page.locator('[data-group-target="pets"]').tap();
     await page.locator('[data-page-target="fish"]').tap();
     await page.waitForFunction(() => fishTank.debug().frames > 10);
     if (fault) await page.addStyleTag({ content: FAULTS[fault] });

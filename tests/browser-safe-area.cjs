@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 
 const W = 800;
 const H = 1340;
-const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", "puzzle", "fish", "house"];
+const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", "puzzle", "house", "fish", "turtle", "puppy", "kittens"];
 
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -57,6 +57,9 @@ const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", 
     played: window.played.slice(),
     scrollY: Math.round(scrollY),
     drags: puzzleDrags.size + puzzleDragCandidates.size + fishFollowers.size,
+    petFingers: Object.values(petBoards).flatMap((board) => board.debug().fingers),
+    // Touches the pets answered; their own wandering is left out.
+    petTouches: Object.values(petBoards).flatMap((board) => board.debug().log.filter((note) => /^(lead|grab|stroke|tap|drop|action)/.test(note))),
     dropped: document.querySelectorAll(".puzzle-piece.dropped").length,
     dimmed: !idleDim.hidden,
   }));

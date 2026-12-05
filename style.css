@@ -211,8 +211,8 @@ body[data-page="puzzle"] #safe-area > div { background: none; }
   font-weight: 600;
 }
 
-/* Two big group buttons, Learn and Games, over a shelf in the chosen
-   group's colour that holds its pages. On short screens (a phone turned
+/* Three big group buttons, Learn, Games and Pets, over a shelf in the
+   chosen group's colour that holds its pages. On short screens (a phone turned
    sideways) app.js sets data-tab-rows="one" and both share one row. */
 #page-tabs {
   grid-column: 1 / -1;
@@ -266,14 +266,25 @@ body[data-tab-rows="one"] .page-tab-row { flex: 1; }
   font-size: 1.2rem;
 }
 
-/* Narrow phones need a smaller word to fit both groups. */
+/* Narrow phones need a smaller word to fit all three groups, and the
+   narrowest put it under the picture. */
 body:not([data-tab-rows="one"]) .group-tabs { container: group-tabs / inline-size; }
 
-@container group-tabs (max-width: 279px) {
+@container group-tabs (max-width: 379px) {
   .group-tabs button {
-    padding: 6px;
+    padding: 4px;
     font-size: 1.05rem;
   }
+}
+
+@container group-tabs (max-width: 279px) {
+  .group-tabs .tab-face {
+    flex-direction: column;
+    gap: 2px;
+    font-size: 1.2rem;
+  }
+
+  .group-tabs .tab-face .tab-label { font-size: 0.8rem; }
 }
 
 body[data-tab-rows="one"] #page-tabs .group-tabs button {
@@ -281,6 +292,28 @@ body[data-tab-rows="one"] #page-tabs .group-tabs button {
   min-height: 48px;
   padding: 6px 12px;
   font-size: 1.1rem;
+}
+
+/* The smallest phones turned sideways keep the groups to their pictures,
+   leaving the row's width to the pages (the words stay for screen
+   readers). */
+body[data-tab-rows="one"] #page-tabs { container: page-tabs / inline-size; }
+
+@container page-tabs (max-width: 599px) {
+  body[data-tab-rows="one"] #page-tabs .group-tabs button {
+    min-width: 48px;
+    padding: 6px 8px;
+    font-size: 1.3rem;
+  }
+
+  .group-tabs .tab-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* Tall enough for a label under its picture, so the header keeps its
@@ -302,6 +335,8 @@ body[data-tab-rows="one"] #page-tabs .group-tabs button {
 .page-tab-row[data-group="learn"] { background: var(--seafoam); }
 #page-tabs [data-group-target="games"][aria-pressed="true"],
 .page-tab-row[data-group="games"] { background: var(--butter); }
+#page-tabs [data-group-target="pets"][aria-pressed="true"],
+.page-tab-row[data-group="pets"] { background: var(--blossom); }
 
 /* Each page tab is as wide as its share of the shelf. One too narrow for
    its label beside the picture puts the label under it, and one too narrow
@@ -969,15 +1004,24 @@ body[data-tab-rows="one"] #page-tabs .group-tabs button {
 
 /* Like the puzzle, the tank is a fixed play surface: no page scroll or pan,
    so a finger dragging across the water leads the fish instead. */
-body[data-page="fish"] {
+body[data-page="fish"],
+body[data-page="puppy"],
+body[data-page="turtle"],
+body[data-page="kittens"] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: var(--play-height);
   overflow: hidden;
 }
 
-body[data-page="fish"] #page-viewport { min-height: 0; }
-body[data-page="fish"] #pages { height: 100%; }
+body[data-page="fish"] #page-viewport,
+body[data-page="puppy"] #page-viewport,
+body[data-page="turtle"] #page-viewport,
+body[data-page="kittens"] #page-viewport { min-height: 0; }
+body[data-page="fish"] #pages,
+body[data-page="puppy"] #pages,
+body[data-page="turtle"] #pages,
+body[data-page="kittens"] #pages { height: 100%; }
 
 #fish-screen {
   display: flex;
@@ -1164,7 +1208,8 @@ body[data-page="fish"] #pages { height: 100%; }
   100% { opacity: 0; transform: translate(-50%, -90%) rotate(120deg); }
 }
 
-.fish-controls {
+.fish-controls,
+.pet-controls {
   display: flex;
   flex: none;
   justify-content: center;
@@ -1173,7 +1218,8 @@ body[data-page="fish"] #pages { height: 100%; }
   padding: 0 4px 4px;
 }
 
-.fish-button {
+.fish-button,
+.pet-button {
   position: relative;
   display: flex;
   flex: 0 1 auto;
@@ -1208,16 +1254,19 @@ body[data-page="fish"] #pages { height: 100%; }
 #fish-feed { flex-shrink: 0; }
 .fish-button.arriving { animation: fish-button-arrive 0.45s ease-out; }
 
-.fish-button img {
+.fish-button img,
+.pet-button img {
   flex: none;
   width: 56px;
   height: 56px;
   pointer-events: none;
 }
 
-.fish-button:active { transform: scale(0.95); }
+.fish-button:active,
+.pet-button:active { transform: scale(0.95); }
 
-.fish-button:focus-visible {
+.fish-button:focus-visible,
+.pet-button:focus-visible {
   outline: 4px solid var(--ink);
   outline-offset: 3px;
 }
@@ -1353,9 +1402,11 @@ body[data-page="fish"] #pages { height: 100%; }
 }
 
 /* The button that meets the fish's need breathes, with a ring around it. */
-.fish-button.wanted { animation: fish-button-wanted 1.5s ease-in-out infinite; }
+.fish-button.wanted,
+.pet-button.wanted { animation: fish-button-wanted 1.5s ease-in-out infinite; }
 
-.fish-button::after {
+.fish-button::after,
+.pet-button::after {
   position: absolute;
   inset: 0;
   border: 4px solid var(--ink);
@@ -1365,7 +1416,8 @@ body[data-page="fish"] #pages { height: 100%; }
   pointer-events: none;
 }
 
-.fish-button.wanted::after { animation: fish-button-ring 1.5s ease-in-out infinite; }
+.fish-button.wanted::after,
+.pet-button.wanted::after { animation: fish-button-ring 1.5s ease-in-out infinite; }
 
 @keyframes fish-button-wanted {
   0%, 100% { transform: scale(1); }
@@ -1384,20 +1436,25 @@ body[data-page="fish"] #pages { height: 100%; }
 
 /* A phone: smaller pictures, so Feed and Change water fit side by side. */
 @media (max-width: 460px) {
-  .fish-controls { gap: 10px; }
-  .fish-button {
+  .fish-controls,
+  .pet-controls { gap: 10px; }
+  .fish-button,
+  .pet-button {
     gap: 6px;
     padding: 8px 12px 8px 8px;
     font-size: 1.15rem;
   }
-  .fish-button img { width: 44px; height: 44px; }
+  .fish-button img,
+  .pet-button img { width: 44px; height: 44px; }
 }
 
 /* A sideways phone has more width than height: buttons go beside the tank. */
 @media (orientation: landscape) and (max-height: 600px) {
   #fish-screen { flex-direction: row; }
-  .fish-controls { flex-direction: column; }
-  .fish-button {
+  .fish-controls,
+  .pet-controls { flex-direction: column; }
+  .fish-button,
+  .pet-button {
     flex: 0 1 auto;
     flex-direction: column;
     justify-content: center;
@@ -1409,8 +1466,91 @@ body[data-page="fish"] #pages { height: 100%; }
     font-size: 1rem;
     border-radius: 24px;
   }
-  .fish-button img { width: 44px; height: 44px; }
+  .fish-button img,
+  .pet-button img { width: 44px; height: 44px; }
 }
+
+/* ---------- Play pets ---------- */
+
+/* Each pet is a fixed play surface like the tank: pet-kit.js paints the
+   scene behind once into .pet-backdrop and moves each animal's own small
+   canvas over it. */
+.pet-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: 8px var(--safe-edge) var(--safe-edge);
+  touch-action: none;
+}
+
+.pet-screen[hidden],
+.pet-screen[inert] { display: none; }
+
+/* A sideways phone: the Feed button goes beside the scene, as for the fish. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .pet-screen { flex-direction: row; }
+}
+
+.pet-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 6px solid #FFF6DA;
+  border-radius: 24px;
+  background: #A9DB8B;
+  box-shadow: 0 7px 0 rgba(59, 53, 96, 0.12);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#kittens-screen .pet-stage { background: #E9C79F; }
+
+.pet-backdrop,
+.pet-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pet-backdrop {
+  width: 100%;
+  height: 100%;
+}
+
+.pet-sprite {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+
+.pet-sprite[hidden] { display: none; }
+
+/* Hearts for a happy pet and a "z" for a sleeping kitten, floating up. */
+.pet-float {
+  position: absolute;
+  pointer-events: none;
+  background: center / contain no-repeat;
+  will-change: transform, opacity;
+}
+
+.pet-heart { background-image: url("images/pets/heart.svg"); }
+
+.pet-z::before {
+  display: block;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 1.1em;
+  line-height: 1;
+  text-align: center;
+  content: "z";
+  opacity: 0.7;
+}
+
+.pet-z { font-size: inherit; }
 
 /* ---------- Words ---------- */
 
@@ -1520,12 +1660,15 @@ body[data-page="words"] #safe-area > div { background: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .fish-button.wanted,
+  .pet-button.wanted,
   .fish-button.wanted::after,
+  .pet-button.wanted::after,
   .tank-thought > span,
   .fish-button.arriving,
   .tank-ring.hurry,
   #fish-tank > .tank-results { animation: none; }
-  .fish-button.wanted::after { opacity: 0.55; }
+  .fish-button.wanted::after,
+  .pet-button.wanted::after { opacity: 0.55; }
   .tank-shaker.shaking { animation-duration: 0.01s; }
 }
 

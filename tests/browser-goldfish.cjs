@@ -145,7 +145,7 @@ async function openFish(browser, { viewport = TABLET, saved = null } = {}) {
       }
     });
     await tapPoint(await center("#idle-dim"));
-    await tap('[data-group-target="games"]');
+    await tap('[data-group-target="pets"]');
     await tap('[data-page-target="fish"]');
     await page.evaluate(() => document.fonts.ready);
     await until("the tank starts", (value) => value.active && value.frames > 5);
@@ -827,7 +827,7 @@ async function checkRings(browser) {
     assert.equal(value.results, false, "without a score card");
     assert.deepEqual((await fish.sounds()).slice(sounded), [], "or a sound");
     assert.equal(value.best, 4, "a lower score leaves the best alone");
-    await fish.tap('[data-group-target="games"]');
+    await fish.tap('[data-group-target="pets"]');
     await wait(500);
     assert.equal(await page.locator(".tank-ring").count(), 0);
     assert.equal(await shown("#fish-feed"), true, "the buttons are back");
@@ -876,7 +876,7 @@ async function checkLifecycle(browser) {
     assert.equal(value.flakes.length, 0, "no flakes are left hanging");
     assert.ok(value.state.hunger < 0.35, "the hungry fish ate them");
     assert.ok(JSON.parse(await page.evaluate((key) => localStorage.getItem(key), KEY)).updatedAt > Date.now() - 5000, "saved on leaving");
-    await fish.tap('[data-group-target="games"]');
+    await fish.tap('[data-group-target="pets"]');
     await running("back on the tab");
 
     // Leaving halfway through a water change finishes it, without a chime
@@ -894,7 +894,7 @@ async function checkLifecycle(browser) {
     assert.ok(value.state.dirt < 0.001 && value.state.leftovers === 0 && value.leftovers === 0, "with clean water");
     await wait(300);
     assert.deepEqual((await fish.sounds()).slice(heard), [], "and no sound after leaving");
-    await fish.tap('[data-group-target="games"]');
+    await fish.tap('[data-group-target="pets"]');
     await running("back again");
 
     // The puzzle keeps the audio running: the drain must still stop.
@@ -904,9 +904,11 @@ async function checkLifecycle(browser) {
     await fish.tap("#fish-water");
     await wait(400);
     assert.ok(await page.evaluate(() => fishSoundNodes.size) > 0, "the drain is playing");
-    await fish.tap('[data-page-target="puzzle"]');
+    await fish.tap('[data-group-target="games"]');
+    assert.equal(await page.evaluate(() => document.body.dataset.page), "puzzle");
     assert.equal(await page.evaluate(() => fishSoundNodes.size), 0, "and stops on the puzzle page");
-    await fish.tap('[data-page-target="fish"]');
+    // Pets remembers the fish.
+    await fish.tap('[data-group-target="pets"]');
     await running("and back");
 
     // Hungry, so Feed breathes and the fish thinks of food: both loop, and

@@ -1,0 +1,1346 @@
+"use strict";
+
+// The Puppy tab: a puppy in a back yard, drawn by pet-kit.js's rules.
+// - Tap the puppy: it hops and yips.
+// - Stroke it: it shuts its eyes and wags; keep going and it rolls over
+//   for a belly rub.
+// - Drag the ball and let go to throw it: the puppy chases it and brings it
+//   back. A tap on the ball kicks it.
+// - Tap the grass or rest a finger on it: the puppy runs there.
+// - Feed: kibble pours into the bowl and the puppy eats it.
+const Puppy = (() => {
+  const { INK, TAU, clamp, lerp, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const FUR = "#EDBB78";
+  const FUR_FAR = "#D9A15F";
+  const SPOT = "#C98A4B";
+  const CREAM = "#FFF4DE";
+  const EAR = "#9C6236";
+  const EAR_FAR = "#7E4C2A";
+  const TONGUE = "#F2899A";
+  const MOUTH = "#7A3B4E";
+  const COLLAR = "#4FA3D9";
+  const TAG = "#F2C14E";
+  const BALL = "#E8574B";
+  const SHADOW = "rgba(59, 53, 96, 0.16)";
+
+  // Petted this long, it rolls over.
+  const ROLL_AFTER = 1.8;
+  // Back up this long after the last stroke.
+  const UNROLL_AFTER = 1.6;
+  const UNPET_AFTER = 1.0;
+  const BITE_EVERY = 0.42;
+  const KIBBLE = 10;
+  // Left alone this long with the ball lying about, it fetches it itself.
+  const SELF_FETCH_AFTER = 9;
+
+  function capsule(ctx, points, width, fill, line) {
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let index = 2; index < points.length; index += 2) ctx.lineTo(points[index], points[index + 1]);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = width + line * 2;
+    ctx.stroke();
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+
+  function paw(ctx, x, y, color, line) {
+    ellipse(ctx, x + 0.025, y - 0.03, 0.068, 0.038);
+    ink(ctx, color, line);
+  }
+
+  // The head, facing right, centred on (0, 0).
+  function drawHead(ctx, p, line) {
+    // The far ear, just showing behind.
+    ctx.save();
+    ctx.translate(0.0, -0.13);
+    ctx.rotate(-0.35 + p.ear * 0.4);
+    ctx.beginPath();
+    ctx.moveTo(-0.05, 0);
+    ctx.bezierCurveTo(-0.1, 0.08, -0.06, 0.2, 0.0, 0.21);
+    ctx.bezierCurveTo(0.06, 0.2, 0.07, 0.08, 0.05, -0.01);
+    ctx.closePath();
+    ink(ctx, EAR_FAR, line);
+    ctx.restore();
+
+    ellipse(ctx, 0, 0, 0.205, 0.19);
+    ink(ctx, FUR, line);
+    // A darker patch over the eye.
+    ctx.save();
+    ellipse(ctx, 0, 0, 0.205, 0.19);
+    ctx.clip();
+    ellipse(ctx, 0.05, -0.1, 0.1, 0.08, -0.3);
+    ctx.fillStyle = SPOT;
+    ctx.fill();
+    ctx.restore();
+
+    // Muzzle, mouth and tongue.
+    ellipse(ctx, 0.15, 0.065, 0.12, 0.085);
+    ink(ctx, CREAM, line);
+    if (p.mouth > 0.08) {
+      const open = p.mouth;
+      ellipse(ctx, 0.14, 0.13, 0.075, 0.02 + 0.04 * open);
+      ink(ctx, MOUTH, line);
+      if (p.tongue) {
+        ctx.beginPath();
+        ctx.moveTo(0.1, 0.13);
+        ctx.quadraticCurveTo(0.09, 0.21 + 0.05 * open, 0.14, 0.22 + 0.05 * open);
+        ctx.quadraticCurveTo(0.19, 0.21 + 0.05 * open, 0.18, 0.13);
+        ctx.closePath();
+        ink(ctx, TONGUE, line);
+        ctx.beginPath();
+        ctx.moveTo(0.14, 0.15);
+        ctx.lineTo(0.14, 0.19 + 0.03 * open);
+        ctx.lineWidth = line * 0.8;
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(0.2, 0.1);
+      ctx.quadraticCurveTo(0.16, 0.135, 0.1, 0.115);
+      ctx.lineWidth = line;
+      ctx.stroke();
+    }
+    // Nose.
+    ellipse(ctx, 0.262, 0.02, 0.05, 0.037);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    ellipse(ctx, 0.25, 0.008, 0.014, 0.009);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
+    ctx.fill();
+    // Eye.
+    ctx.lineWidth = line * 1.2;
+    if (p.eyes === "happy") {
+      ctx.beginPath();
+      ctx.moveTo(0.035, -0.03);
+      ctx.quadraticCurveTo(0.07, -0.085, 0.105, -0.03);
+      ctx.stroke();
+    } else if (p.eyes === "shut") {
+      ctx.beginPath();
+      ctx.moveTo(0.04, -0.035);
+      ctx.quadraticCurveTo(0.07, -0.02, 0.1, -0.035);
+      ctx.stroke();
+    } else {
+      ellipse(ctx, 0.07, -0.04, 0.032, 0.038);
+      ctx.fillStyle = INK;
+      ctx.fill();
+      ellipse(ctx, 0.08, -0.055, 0.012, 0.012);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+    }
+    // Cheek.
+    ellipse(ctx, 0.04, 0.07, 0.04, 0.024);
+    ctx.fillStyle = "rgba(242, 137, 154, 0.35)";
+    ctx.fill();
+
+    // The near ear, flopping.
+    ctx.save();
+    ctx.translate(-0.07, -0.12);
+    ctx.rotate(0.22 + p.ear);
+    ctx.beginPath();
+    ctx.moveTo(-0.06, 0);
+    ctx.bezierCurveTo(-0.12, 0.1, -0.09, 0.27, 0.0, 0.28);
+    ctx.bezierCurveTo(0.07, 0.27, 0.085, 0.1, 0.055, -0.01);
+    ctx.closePath();
+    ink(ctx, EAR, line);
+    ctx.restore();
+  }
+
+  function drawTail(ctx, base, direction, line) {
+    const bend = direction + 0.45;
+    const cx = base.x + Math.cos(bend) * 0.16;
+    const cy = base.y + Math.sin(bend) * 0.16;
+    const tx = base.x + Math.cos(direction) * 0.3;
+    const ty = base.y + Math.sin(direction) * 0.3;
+    ctx.beginPath();
+    ctx.moveTo(base.x, base.y);
+    ctx.quadraticCurveTo(cx, cy, tx, ty);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.075 + line * 2;
+    ctx.stroke();
+    ctx.strokeStyle = FUR;
+    ctx.lineWidth = 0.075;
+    ctx.stroke();
+    ellipse(ctx, tx, ty, 0.045, 0.045);
+    ink(ctx, CREAM, line);
+  }
+
+  // Standing, walking or sitting (p.sit from 0 to 1), facing right, its
+  // feet on y = 0. One unit is the puppy's size.
+  function drawUpright(ctx, p, line) {
+    const s = p.sit;
+    const bob = -Math.abs(Math.sin(p.legPhase)) * 0.03 * p.stride;
+    const body = { x: lerp(0, -0.06, s), y: lerp(-0.44, -0.4, s) + bob };
+    const angle = lerp(0, -0.8, s);
+    const shoulder = { x: lerp(0.2, 0.12, s), y: lerp(-0.4, -0.5, s) + bob };
+    const hip = { x: lerp(-0.2, -0.16, s), y: lerp(-0.38, -0.2, s) + bob };
+    const head = { x: lerp(0.38, 0.22, s), y: lerp(-0.74, -0.96, s) + bob };
+    head.x = lerp(head.x, 0.47, p.headDown);
+    head.y = lerp(head.y, -0.3, p.headDown);
+    const neck = {
+      x: body.x + Math.cos(angle) * 0.24 + Math.sin(angle) * 0.08,
+      y: body.y + Math.sin(angle) * 0.24 - Math.cos(angle) * 0.08,
+    };
+    const tailBase = { x: lerp(-0.31, -0.26, s), y: lerp(-0.5, -0.09, s) + bob };
+    const feet = (offset, near) => {
+      const phase = p.legPhase + offset;
+      const swing = Math.sin(phase) * 0.13 * p.stride;
+      const lift = Math.max(0, Math.cos(phase)) * 0.07 * p.stride;
+      return { swing, lift, near };
+    };
+    const front = (leg) => {
+      const fx = lerp(shoulder.x + 0.02, 0.17, s) + leg.swing + (leg.near ? 0 : 0.05);
+      return [shoulder.x + (leg.near ? 0 : 0.04), shoulder.y, fx, -leg.lift];
+    };
+    const back = (leg) => {
+      const hx = hip.x + (leg.near ? 0 : 0.04);
+      const fx = lerp(hip.x - 0.01, 0.03, s) + leg.swing * (1 - s) + (leg.near ? 0 : 0.05);
+      const knee = [lerp(hx - 0.06, hx + 0.02, s), lerp(hip.y + 0.2, -0.06, s)];
+      return [hx, hip.y, knee[0], knee[1], fx, -leg.lift * (1 - s)];
+    };
+    const legWidth = 0.115;
+
+    // Far legs and the tail, behind the body.
+    const farFront = front(feet(Math.PI, false));
+    const farBack = back(feet(0, false));
+    capsule(ctx, farBack, legWidth, FUR_FAR, line);
+    paw(ctx, farBack[4], farBack[5], FUR_FAR, line);
+    capsule(ctx, farFront, legWidth, FUR_FAR, line);
+    paw(ctx, farFront[2], farFront[3], FUR_FAR, line);
+    // Sitting, the tail sweeps the grass above the ground, never under it.
+    // Sitting down or getting up, it swings round the back (up and to the
+    // rear), not forward and down through the ground.
+    drawTail(ctx, tailBase, lerp(-2.15, -Math.PI + 0.22, s) + p.wag * lerp(1, 0.5, s), line);
+
+    // Body, haunch and neck as one shape: outlines first, then fills, so
+    // only the outside edge shows.
+    const shapes = () => {
+      ellipse(ctx, body.x, body.y, 0.35, 0.2, angle);
+    };
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 2;
+    shapes();
+    ctx.stroke();
+    if (s > 0.05) {
+      ellipse(ctx, hip.x, hip.y, 0.2 * s, 0.17 * s, -0.3);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(neck.x, neck.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.lineWidth = 0.22 + line * 2;
+    ctx.stroke();
+    ctx.fillStyle = FUR;
+    shapes();
+    ctx.fill();
+    if (s > 0.05) {
+      ellipse(ctx, hip.x, hip.y, 0.2 * s, 0.17 * s, -0.3);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.moveTo(neck.x, neck.y);
+    ctx.lineTo(head.x, head.y);
+    ctx.strokeStyle = FUR;
+    ctx.lineWidth = 0.22;
+    ctx.stroke();
+    // Belly and a spot on the back.
+    ctx.save();
+    shapes();
+    ctx.clip();
+    ellipse(ctx, body.x + Math.cos(angle) * 0.08 - Math.sin(angle) * 0.12, body.y + Math.sin(angle) * 0.08 + Math.cos(angle) * 0.12, 0.25, 0.1, angle);
+    ctx.fillStyle = CREAM;
+    ctx.fill();
+    ellipse(ctx, body.x - Math.cos(angle) * 0.1 + Math.sin(angle) * 0.1, body.y - Math.sin(angle) * 0.1 - Math.cos(angle) * 0.1, 0.12, 0.075, angle);
+    ctx.fillStyle = SPOT;
+    ctx.fill();
+    ctx.restore();
+
+    // Collar and tag.
+    const nx = head.x - neck.x;
+    const ny = head.y - neck.y;
+    const length = Math.hypot(nx, ny) || 1;
+    const ux = nx / length;
+    const uy = ny / length;
+    const cx = neck.x + nx * 0.5;
+    const cy = neck.y + ny * 0.5;
+    capsule(ctx, [cx - uy * 0.12, cy + ux * 0.12, cx + uy * 0.12, cy - ux * 0.12], 0.055, COLLAR, line);
+    ellipse(ctx, cx + 0.03, cy + 0.075, 0.035, 0.035);
+    ink(ctx, TAG, line);
+
+    // Near legs, then the head.
+    const nearBack = back(feet(Math.PI, true));
+    const nearFront = front(feet(0, true));
+    capsule(ctx, nearBack, legWidth, FUR, line);
+    paw(ctx, nearBack[4], nearBack[5], CREAM, line);
+    capsule(ctx, nearFront, legWidth, FUR, line);
+    paw(ctx, nearFront[2], nearFront[3], CREAM, line);
+
+    ctx.save();
+    ctx.translate(head.x, head.y);
+    ctx.rotate(p.tilt + p.headDown * 0.6);
+    drawHead(ctx, p, line);
+    ctx.restore();
+  }
+
+  // On its back for a belly rub, head to the right.
+  function drawRolled(ctx, p, line) {
+    const paddle = Math.sin(p.legPhase) * 0.07;
+    const wiggle = Math.sin(p.legPhase * 0.5) * 0.03;
+    capsule(ctx, [0.12, -0.36, 0.17, -0.5, 0.22 + paddle, -0.62], 0.11, FUR_FAR, line);
+    paw(ctx, 0.2 + paddle, -0.6, FUR_FAR, line);
+    capsule(ctx, [-0.16, -0.36, -0.22, -0.5, -0.2 - paddle, -0.62], 0.11, FUR_FAR, line);
+    paw(ctx, -0.22 - paddle, -0.6, FUR_FAR, line);
+    drawTail(ctx, { x: -0.33, y: -0.16 }, Math.PI + 0.15 + p.wag * 0.6, line);
+    const head = { x: 0.45, y: -0.25 + wiggle };
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 2;
+    ellipse(ctx, 0, -0.24 + wiggle, 0.37, 0.19);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0.22, -0.26);
+    ctx.lineTo(head.x, head.y);
+    ctx.lineWidth = 0.22 + line * 2;
+    ctx.stroke();
+    ellipse(ctx, 0, -0.24 + wiggle, 0.37, 0.19);
+    ctx.fillStyle = FUR;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0.22, -0.26);
+    ctx.lineTo(head.x, head.y);
+    ctx.strokeStyle = FUR;
+    ctx.lineWidth = 0.22;
+    ctx.stroke();
+    ctx.save();
+    ellipse(ctx, 0, -0.24 + wiggle, 0.37, 0.19);
+    ctx.clip();
+    ellipse(ctx, 0.01, -0.36 + wiggle, 0.28, 0.12);
+    ctx.fillStyle = CREAM;
+    ctx.fill();
+    ctx.restore();
+    // A pink tummy spot to rub.
+    ellipse(ctx, 0.02, -0.34 + wiggle, 0.05, 0.025);
+    ctx.fillStyle = "rgba(242, 137, 154, 0.45)";
+    ctx.fill();
+    capsule(ctx, [0.2, -0.36, 0.28, -0.52, 0.3 - paddle, -0.64], 0.11, FUR, line);
+    paw(ctx, 0.28 - paddle, -0.62, CREAM, line);
+    capsule(ctx, [-0.1, -0.38, -0.12, -0.54, -0.08 + paddle, -0.66], 0.11, FUR, line);
+    paw(ctx, -0.1 + paddle, -0.64, CREAM, line);
+    ctx.save();
+    ctx.translate(head.x, head.y);
+    ctx.rotate(-0.55 + wiggle);
+    drawHead(ctx, p, line);
+    ctx.restore();
+  }
+
+  function drawPuppy(ctx, p, unit) {
+    ctx.save();
+    ctx.scale(unit * p.face, unit);
+    const line = clamp(unit * 0.011, 1.7, 3.2) / unit;
+    if (p.rolled) drawRolled(ctx, p, line);
+    else drawUpright(ctx, p, line);
+    ctx.restore();
+  }
+
+  function drawBall(ctx, radius, spin) {
+    const line = clamp(radius * 0.09, 1.5, 2.6);
+    ellipse(ctx, 0, 0, radius, radius);
+    ink(ctx, BALL, line);
+    ctx.save();
+    ellipse(ctx, 0, 0, radius, radius);
+    ctx.clip();
+    ctx.rotate(spin);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, radius * 1.05, radius * 0.38, 0, 0, TAU);
+    ctx.lineWidth = radius * 0.22;
+    ctx.strokeStyle = "#FFF6DA";
+    ctx.stroke();
+    ctx.restore();
+    ellipse(ctx, 0, 0, radius, radius);
+    ctx.lineWidth = line;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ellipse(ctx, -radius * 0.38, -radius * 0.4, radius * 0.22, radius * 0.14, -0.6);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.6)";
+    ctx.fill();
+  }
+
+  // The bowl, its foot on y = 0, with this much kibble in it.
+  function drawBowl(ctx, unit, kibble) {
+    const line = clamp(unit * 0.011, 1.7, 3);
+    const w = unit * 0.27;
+    const h = unit * 0.13;
+    ctx.beginPath();
+    ctx.moveTo(-w, -h);
+    ctx.lineTo(w, -h);
+    ctx.quadraticCurveTo(w * 0.95, -h * 0.2, w * 0.78, 0);
+    ctx.lineTo(-w * 0.78, 0);
+    ctx.quadraticCurveTo(-w * 0.95, -h * 0.2, -w, -h);
+    ctx.closePath();
+    ink(ctx, "#7FC3E8", line);
+    // A bone on the side.
+    const bone = unit * 0.05;
+    ctx.save();
+    ctx.translate(0, -h * 0.48);
+    ctx.fillStyle = "#FFF6DA";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 0.7;
+    ctx.beginPath();
+    ctx.roundRect?.(-bone * 1.3, -bone * 0.28, bone * 2.6, bone * 0.56, bone * 0.2);
+    if (!ctx.roundRect) ctx.rect(-bone * 1.3, -bone * 0.28, bone * 2.6, bone * 0.56);
+    for (const [x, y] of [[-1.3, -0.3], [-1.3, 0.3], [1.3, -0.3], [1.3, 0.3]]) {
+      ctx.moveTo(x * bone + bone * 0.3, y * bone);
+      ctx.arc(x * bone, y * bone, bone * 0.3, 0, TAU);
+    }
+    ctx.fill();
+    ctx.restore();
+    ellipse(ctx, 0, -h, w, h * 0.42);
+    ink(ctx, "#A8DCF3", line);
+    ellipse(ctx, 0, -h + h * 0.06, w * 0.8, h * 0.28);
+    ctx.fillStyle = "#5BA7CF";
+    ctx.fill();
+    if (kibble > 0) {
+      const rng = seeded(5);
+      for (let index = 0; index < kibble * 3; index += 1) {
+        const a = rng() * TAU;
+        const r = Math.sqrt(rng());
+        const x = Math.cos(a) * r * w * 0.68;
+        const y = -h + Math.sin(a) * r * h * 0.22 - (index / (KIBBLE * 3)) * h * 0.35;
+        ellipse(ctx, x, y, unit * 0.026, unit * 0.02, rng() * TAU);
+        ctx.fillStyle = rng() < 0.5 ? "#A8693A" : "#C98A4B";
+        ctx.fill();
+        ctx.lineWidth = line * 0.6;
+        ctx.strokeStyle = INK;
+        ctx.stroke();
+      }
+    }
+  }
+
+  function paintYard(ctx, W, H, geo) {
+    const { horizon: hz, unit: L } = geo;
+    const rng = seeded(31);
+    const sky = ctx.createLinearGradient(0, 0, 0, hz);
+    sky.addColorStop(0, "#BDE6F6");
+    sky.addColorStop(1, "#E6F6FB");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, hz);
+    // Sun and clouds.
+    ellipse(ctx, W * 0.14, hz * 0.28, Math.min(W, hz) * 0.12, Math.min(W, hz) * 0.12);
+    ctx.fillStyle = "#FFE6A7";
+    ctx.fill();
+    const cloud = (x, y, size) => {
+      ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+      for (const [dx, dy, r] of [[0, 0, 0.5], [0.45, 0.08, 0.38], [-0.45, 0.1, 0.34], [0.15, -0.25, 0.4]]) {
+        ellipse(ctx, x + dx * size, y + dy * size, r * size, r * size * 0.8);
+        ctx.fill();
+      }
+    };
+    cloud(W * 0.55, hz * 0.3, Math.min(W * 0.12, hz * 0.3));
+    cloud(W * 0.86, hz * 0.18, Math.min(W * 0.08, hz * 0.22));
+    // The fence.
+    const fenceTop = hz - Math.min(L * 0.55, hz * 0.55);
+    const line = clamp(L * 0.01, 1.5, 2.6);
+    ctx.lineWidth = line;
+    ctx.strokeStyle = INK;
+    for (const y of [fenceTop + (hz - fenceTop) * 0.3, fenceTop + (hz - fenceTop) * 0.72]) {
+      ctx.beginPath();
+      ctx.rect(-4, y - L * 0.03, W + 8, L * 0.06);
+      ink(ctx, "#F3E3C3", line);
+    }
+    const board = Math.max(22, L * 0.16);
+    const gap = board * 0.35;
+    for (let x = -board * 0.3; x < W + board; x += board + gap) {
+      ctx.beginPath();
+      ctx.moveTo(x, hz + 2);
+      ctx.lineTo(x, fenceTop + board * 0.4);
+      ctx.lineTo(x + board / 2, fenceTop);
+      ctx.lineTo(x + board, fenceTop + board * 0.4);
+      ctx.lineTo(x + board, hz + 2);
+      ctx.closePath();
+      ink(ctx, "#FFF6DA", line);
+    }
+    // Grass, with soft mowing stripes and tufts.
+    const grass = ctx.createLinearGradient(0, hz, 0, H);
+    grass.addColorStop(0, "#A9DB8B");
+    grass.addColorStop(1, "#8BCB6F");
+    ctx.fillStyle = grass;
+    ctx.fillRect(0, hz, W, H - hz);
+    ctx.beginPath();
+    ctx.moveTo(0, hz);
+    ctx.lineTo(W, hz);
+    ctx.lineWidth = line;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.07)";
+    const stripe = Math.max(40, W * 0.14);
+    for (let x = -H; x < W + H; x += stripe * 2) {
+      ctx.beginPath();
+      ctx.moveTo(x, H);
+      ctx.lineTo(x + stripe, H);
+      ctx.lineTo(x + stripe + (H - hz) * 0.35, hz);
+      ctx.lineTo(x + (H - hz) * 0.35, hz);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = "rgba(59, 110, 60, 0.45)";
+    ctx.lineWidth = line * 0.8;
+    for (let index = 0; index < 26; index += 1) {
+      const x = rng() * W;
+      const y = hz + 10 + rng() * (H - hz - 14);
+      const size = 4 + rng() * 5;
+      ctx.beginPath();
+      ctx.moveTo(x - size, y - size);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + size * 0.2, y - size * 1.4);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + size, y - size * 0.9);
+      ctx.stroke();
+    }
+    // Flowers along the fence.
+    const petals = ["#FFD7DB", "#FFFFFF", "#E3DCFA", "#FFE6A7"];
+    for (let index = 0; index < 9; index += 1) {
+      const x = (index + 0.3 + rng() * 0.4) * (W / 9);
+      const y = hz + 6 + rng() * Math.min(26, L * 0.12);
+      const r = Math.max(3.5, L * 0.022);
+      ctx.fillStyle = petals[index % petals.length];
+      for (let k = 0; k < 5; k += 1) {
+        const a = (k / 5) * TAU;
+        ellipse(ctx, x + Math.cos(a) * r, y + Math.sin(a) * r, r * 0.8, r * 0.8);
+        ctx.fill();
+      }
+      ellipse(ctx, x, y, r * 0.6, r * 0.6);
+      ctx.fillStyle = "#F2C14E";
+      ctx.fill();
+    }
+    // The dog house, back on the right.
+    const house = geo.house;
+    const hw = house.width;
+    const hh = hw * 0.72;
+    const hx = house.x;
+    const hy = house.y;
+    ellipse(ctx, hx, hy, hw * 0.62, hw * 0.08);
+    ctx.fillStyle = SHADOW;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.rect(hx - hw / 2, hy - hh, hw, hh);
+    ink(ctx, "#F0B27A", line);
+    ctx.strokeStyle = "rgba(59, 53, 96, 0.25)";
+    ctx.lineWidth = line * 0.8;
+    for (let k = 1; k < 4; k += 1) {
+      ctx.beginPath();
+      ctx.moveTo(hx - hw / 2, hy - hh * (k / 4));
+      ctx.lineTo(hx + hw / 2, hy - hh * (k / 4));
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(hx - hw * 0.2, hy);
+    ctx.lineTo(hx - hw * 0.2, hy - hh * 0.5);
+    ctx.arc(hx, hy - hh * 0.5, hw * 0.2, Math.PI, 0);
+    ctx.lineTo(hx + hw * 0.2, hy);
+    ctx.closePath();
+    ink(ctx, "#5A4A6E", line);
+    ctx.beginPath();
+    ctx.moveTo(hx - hw * 0.62, hy - hh + hw * 0.02);
+    ctx.lineTo(hx, hy - hh - hw * 0.46);
+    ctx.lineTo(hx + hw * 0.62, hy - hh + hw * 0.02);
+    ctx.lineTo(hx + hw * 0.5, hy - hh + hw * 0.08);
+    ctx.lineTo(hx, hy - hh - hw * 0.34);
+    ctx.lineTo(hx - hw * 0.5, hy - hh + hw * 0.08);
+    ctx.closePath();
+    ink(ctx, "#E8574B", line);
+    ctx.beginPath();
+    ctx.moveTo(hx - hw * 0.5, hy - hh + hw * 0.06);
+    ctx.lineTo(hx, hy - hh - hw * 0.34);
+    ctx.lineTo(hx + hw * 0.5, hy - hh + hw * 0.06);
+    ctx.closePath();
+    ink(ctx, "#F0B27A", line);
+  }
+
+  // options as for PetKit.board, plus sound: { yip, bark, pant, whine,
+  // crunch, pour, boing, squeak } and feedButton.
+  function create(options) {
+    const sound = options.sound || {};
+    const play = (name, ...args) => sound[name]?.(...args);
+    const feedButton = options.screen.querySelector('[data-pet-action="feed"]');
+    let geo = null;
+    let kit = null;
+    let puppySprite;
+    let shadowSprite;
+    let ballSprite;
+    let ballShadowSprite;
+    let bowlSprite;
+    let wantedTimer = null;
+    const random = Math.random;
+
+    const pup = {
+      x: 0, y: 0, face: 1, sit: 1, rolled: false, stride: 0, legPhase: 0,
+      hop: 0, hopV: 0, wagPhase: 0, wagAmp: 0.25, wagRate: 5, wag: 0,
+      mouth: 0.35, tongue: true, eyes: "open", blinkUntil: 0, nextBlink: 2,
+      tilt: 0, tiltTarget: 0, nextTilt: 3, headDown: 0, ear: 0,
+      state: "idle", since: 0, target: null, petting: 0, lastStroke: -10,
+      nextHeart: 0, nextYip: 0, biteAt: 0, lickUntil: 0, quietSince: 0,
+      hasBall: false, lead: null, pantedAt: -Infinity,
+    };
+    const ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, held: null, lastBounce: 0 };
+    const bowl = { x: 0, y: 0, kibble: 0 };
+
+    function setState(state, target = null) {
+      // Each sniff at an empty bowl whines once, however the last one ended.
+      if (state === "sniff") pup.whined = false;
+      pup.state = state;
+      pup.since = kit.clock;
+      pup.target = target;
+      kit.note(`puppy ${state}`);
+    }
+
+    function bounds() {
+      return { left: geo.left, right: geo.right, top: geo.top, bottom: geo.bottom };
+    }
+
+    function clampGround(x, y) {
+      const b = bounds();
+      return { x: clamp(x, b.left, b.right), y: clamp(y, b.top, b.bottom) };
+    }
+
+    // Further back is a little smaller.
+    function depth(y) {
+      return lerp(0.84, 1, clamp((y - geo.top) / Math.max(1, geo.bottom - geo.top), 0, 1));
+    }
+
+    function mouthPoint() {
+      const s = depth(pup.y) * geo.unit;
+      const sit = pup.sit;
+      let hx = lerp(0.38, 0.22, sit);
+      let hy = lerp(-0.74, -0.96, sit);
+      hx = lerp(hx, 0.47, pup.headDown);
+      hy = lerp(hy, -0.3, pup.headDown);
+      const turn = pup.tilt + pup.headDown * 0.6;
+      const mx = hx + Math.cos(turn) * 0.2 - Math.sin(turn) * 0.13;
+      const my = hy + Math.sin(turn) * 0.2 + Math.cos(turn) * 0.13;
+      return { x: pup.x + pup.face * mx * s, y: pup.y - pup.hop + my * s };
+    }
+
+    // The panting lasts 1.8 s: quick taps on its tummy do not stack it.
+    function pant() {
+      if (kit.clock - pup.pantedAt < 1.6) return;
+      pup.pantedAt = kit.clock;
+      play("pant");
+    }
+
+    function hop(power = 1) {
+      if (pup.rolled || pup.hop > 1) return;
+      pup.hopV = geo.unit * 1.9 * power;
+    }
+
+    // Moves toward a point; true once there.
+    function runTo(tx, ty, speed, dt) {
+      const dx = tx - pup.x;
+      const dy = ty - pup.y;
+      const distance = Math.hypot(dx, dy);
+      if (Math.abs(dx) > geo.unit * 0.04) pup.face = dx > 0 ? 1 : -1;
+      const step = speed * dt;
+      pup.stride = approach(pup.stride, speed > geo.unit * 1.8 ? 1 : 0.7, 10, dt);
+      pup.sit = toward(pup.sit, 0, dt * 6);
+      pup.legPhase += (step / geo.unit) * 9;
+      if (distance <= step || distance < 1) {
+        pup.x = tx;
+        pup.y = ty;
+        return true;
+      }
+      pup.x += (dx / distance) * step;
+      pup.y += (dy / distance) * step;
+      return false;
+    }
+
+    function settle(dt, sit = 1) {
+      pup.stride = approach(pup.stride, 0, 12, dt);
+      if (pup.stride < 0.02) pup.stride = 0;
+      pup.sit = toward(pup.sit, sit, dt * 5);
+    }
+
+    function happy(seconds = 1.2) {
+      pup.wagUntil = kit.clock + seconds;
+    }
+
+    function startChase() {
+      if (pup.state === "eat" || pup.state === "toBowl") return;
+      pup.rolled = false;
+      setState("chase");
+    }
+
+    function dropBall(kick = 0) {
+      if (!pup.hasBall) return;
+      pup.hasBall = false;
+      ball.held = null;
+      const mouth = mouthPoint();
+      const ground = clampGround(mouth.x + pup.face * geo.unit * 0.12, pup.y + geo.unit * 0.04);
+      ball.x = ground.x;
+      ball.y = ground.y;
+      ball.z = Math.max(0, pup.y - mouth.y - geo.ballRadius);
+      ball.vx = pup.face * kick;
+      ball.vy = 0;
+      ball.vz = 0;
+    }
+
+    function updateBall(dt) {
+      if (ball.held !== null) return;
+      const g = geo.unit * 9;
+      const b = bounds();
+      ball.vz -= g * dt;
+      ball.z += ball.vz * dt;
+      if (ball.z <= 0) {
+        ball.z = 0;
+        if (ball.vz < -geo.unit * 0.9) {
+          if (kit.clock - ball.lastBounce > 0.12) play("boing", clamp(-ball.vz / (geo.unit * 6), 0.2, 1));
+          ball.lastBounce = kit.clock;
+          ball.vz = -ball.vz * 0.48;
+        } else ball.vz = 0;
+      }
+      ball.x += ball.vx * dt;
+      ball.y += ball.vy * dt;
+      const drag = Math.exp((ball.z > 0 ? -0.3 : -2.4) * dt);
+      ball.vx *= drag;
+      ball.vy *= drag;
+      const r = geo.ballRadius;
+      if (ball.x < r) { ball.x = r; ball.vx = Math.abs(ball.vx) * 0.6; }
+      if (ball.x > geo.width - r) { ball.x = geo.width - r; ball.vx = -Math.abs(ball.vx) * 0.6; }
+      if (ball.y < b.top) { ball.y = b.top; ball.vy = Math.abs(ball.vy) * 0.6; }
+      if (ball.y > b.bottom) { ball.y = b.bottom; ball.vy = -Math.abs(ball.vy) * 0.6; }
+      // The bowl is in the way: the ball bounces off it, so it never comes
+      // to rest on top of it.
+      const reachX = geo.unit * 0.27 + r * 0.8;
+      const reachY = geo.unit * 0.09 + r * 0.3;
+      if (ball.z < geo.unit * 0.13 && Math.abs(ball.x - bowl.x) < reachX && Math.abs(ball.y - bowl.y) < reachY) {
+        const side = ball.x >= bowl.x ? 1 : -1;
+        const room = side > 0 ? geo.width - r - bowl.x : bowl.x - r;
+        ball.x = room >= reachX ? bowl.x + side * reachX : bowl.x - side * reachX;
+        const away = ball.x >= bowl.x ? 1 : -1;
+        ball.vx = away * Math.max(Math.abs(ball.vx) * 0.6, geo.unit * 0.3);
+      }
+      ball.spin += (ball.vx / Math.max(1, r)) * dt;
+      if (Math.hypot(ball.vx, ball.vy) < 4 && ball.z === 0) {
+        ball.vx = 0;
+        ball.vy = 0;
+      }
+    }
+
+    function ballMoving() {
+      return ball.held === null && (ball.z > 0.5 || Math.hypot(ball.vx, ball.vy) > geo.unit * 0.2);
+    }
+
+    function update(dt, clock) {
+      if (!geo) return;
+      updateBall(dt);
+      const L = geo.unit;
+      const stroking = clock - pup.lastStroke < 0.25;
+
+      switch (pup.state) {
+        case "idle": {
+          settle(dt);
+          if (clock >= pup.nextTilt) {
+            pup.tiltTarget = pup.tiltTarget ? 0 : (random() < 0.5 ? -0.22 : 0.18);
+            pup.nextTilt = clock + 2.5 + random() * 3;
+          }
+          // The ball lying about for a while: it fetches it itself.
+          const ballAway = ball.held === null && !ballMoving() && Math.hypot(ball.x - pup.x, ball.y - pup.y) > L * 0.9;
+          if (ballAway && clock - pup.quietSince > SELF_FETCH_AFTER && clock - pup.since > SELF_FETCH_AFTER) startChase();
+          // Kibble poured while it was busy (a hand holding the ball, a
+          // belly rub): dinner once it is free.
+          else if (bowl.kibble > 0 && ball.held === null && clock - pup.since > 0.6) goToBowl();
+          break;
+        }
+        case "go": {
+          if (runTo(pup.target.x, pup.target.y, L * 1.7, dt)) {
+            setState("idle");
+            happy(1.5);
+          }
+          break;
+        }
+        case "follow": {
+          const lead = pup.lead;
+          if (!lead) {
+            setState("idle");
+            break;
+          }
+          const dx = lead.x - pup.x;
+          const goal = besideLead(lead);
+          if (Math.hypot(goal.x - pup.x, goal.y - pup.y) > L * 0.12) runTo(goal.x, goal.y, L * 2, dt);
+          else {
+            settle(dt, 0.4);
+            if (Math.abs(dx) > 2) pup.face = dx > 0 ? 1 : -1;
+          }
+          happy(0.5);
+          break;
+        }
+        case "watch": {
+          // The ball is in a hand: it stands, faces it and bounces.
+          settle(dt, 0.15);
+          if (Math.abs(ball.x - pup.x) > L * 0.08) pup.face = ball.x > pup.x ? 1 : -1;
+          happy(0.5);
+          if (clock >= pup.nextYip) {
+            pup.nextYip = clock + 2.6 + random();
+            hop(0.55);
+            play("yip");
+          }
+          break;
+        }
+        case "chase": {
+          if (ball.held !== null && ball.held !== "mouth") {
+            setState("watch");
+            break;
+          }
+          const ahead = ballMoving() ? 0.25 : 0;
+          const bx = ball.x + ball.vx * ahead;
+          const by = ball.y + ball.vy * ahead;
+          const side = bx >= pup.x ? 1 : -1;
+          const goal = clampGround(bx - side * L * 0.5, by - L * 0.02);
+          runTo(goal.x, goal.y, L * 2.8, dt);
+          pup.face = side;
+          const mouth = mouthPoint();
+          const reach = Math.hypot(mouth.x - ball.x, (pup.y - ball.y) * 1.6);
+          if (reach < L * 0.32 && ball.z < L * 0.45) {
+            pup.hasBall = true;
+            ball.held = "mouth";
+            ball.vx = 0;
+            ball.vy = 0;
+            ball.vz = 0;
+            play("squeak");
+            const home = clampGround(geo.home.x + (random() - 0.5) * L * 0.6, geo.bottom - L * 0.15);
+            setState("bring", home);
+          }
+          break;
+        }
+        case "bring": {
+          if (runTo(pup.target.x, pup.target.y, L * 2.2, dt)) {
+            // Face the middle, drop it and ask for another throw.
+            pup.face = pup.x < geo.width / 2 ? 1 : -1;
+            dropBall(L * 0.3);
+            play("bark");
+            hop(0.45);
+            happy(2.5);
+            pup.quietSince = clock;
+            setState("idle");
+          }
+          break;
+        }
+        case "toBowl": {
+          if (runTo(pup.target.x, pup.target.y, L * 2.2, dt)) {
+            pup.face = bowl.x > pup.x ? 1 : -1;
+            setState(bowl.kibble > 0 ? "eat" : "sniff");
+            pup.biteAt = clock + 0.35;
+          }
+          break;
+        }
+        case "eat": {
+          settle(dt, 0);
+          pup.face = bowl.x > pup.x ? 1 : -1;
+          pup.headDown = toward(pup.headDown, 1, dt * 5);
+          if (clock >= pup.biteAt && pup.headDown > 0.9) {
+            pup.biteAt = clock + BITE_EVERY;
+            bowl.kibble -= 1;
+            play("crunch");
+            if (bowl.kibble <= 0) {
+              bowl.kibble = 0;
+              pup.lickUntil = clock + 1.1;
+              setState("idle");
+              happy(2);
+            }
+          }
+          break;
+        }
+        case "sniff": {
+          // An empty bowl: a sniff, a look and a little whine.
+          settle(dt, 0);
+          const t = clock - pup.since;
+          pup.headDown = toward(pup.headDown, t < 0.9 ? 1 : 0, dt * 4);
+          if (t > 0.9 && !pup.whined) {
+            pup.whined = true;
+            play("whine");
+            showWanted();
+          }
+          if (t > 1.8) setState("idle");
+          break;
+        }
+        case "petted": {
+          settle(dt, 1);
+          if (stroking) pup.petting += dt;
+          if (pup.petting >= ROLL_AFTER) {
+            pup.rolled = true;
+            pup.sit = 1;
+            setState("rolled");
+            pant();
+          } else if (clock - pup.lastStroke > UNPET_AFTER) setState("idle");
+          break;
+        }
+        case "rolled": {
+          pup.legPhase += dt * (stroking ? 14 : 5);
+          if (clock - pup.lastStroke > UNROLL_AFTER) {
+            pup.rolled = false;
+            pup.petting = 0;
+            hop(0.5);
+            setState("idle");
+          }
+          break;
+        }
+        default:
+          setState("idle");
+      }
+
+      if (pup.state !== "eat" && pup.state !== "sniff") pup.headDown = toward(pup.headDown, 0, dt * 4);
+      // Hop.
+      if (pup.hopV || pup.hop > 0) {
+        pup.hopV -= L * 9 * dt;
+        pup.hop += pup.hopV * dt;
+        if (pup.hop <= 0) {
+          pup.hop = 0;
+          pup.hopV = 0;
+        }
+      }
+      // Tail: fast when happy, petted or excited.
+      const excited = (pup.wagUntil || 0) > clock || ["petted", "rolled", "watch", "chase", "bring", "follow"].includes(pup.state);
+      pup.wagRate = approach(pup.wagRate, excited ? 15 : 5, 4, dt);
+      pup.wagAmp = approach(pup.wagAmp, excited ? 0.45 : 0.2, 4, dt);
+      pup.wagPhase += pup.wagRate * dt;
+      pup.wag = Math.sin(pup.wagPhase) * pup.wagAmp;
+      // Face: panting, tongue, eyes.
+      const panting = pup.stride > 0.3 || excited || pup.lickUntil > clock;
+      const open = panting ? 0.55 + Math.sin(clock * 16) * 0.12 : 0.3;
+      pup.mouth = pup.hasBall ? 0.55 : pup.state === "eat" ? 0.15 + Math.max(0, Math.sin(clock * 12)) * 0.4 : open;
+      pup.tongue = !pup.hasBall && pup.state !== "eat";
+      if (pup.state === "petted" || pup.state === "rolled") pup.eyes = "happy";
+      else if (clock < pup.blinkUntil) pup.eyes = "shut";
+      else pup.eyes = "open";
+      if (clock >= pup.nextBlink) {
+        pup.blinkUntil = clock + 0.14;
+        pup.nextBlink = clock + 2.5 + random() * 3;
+      }
+      const tiltGoal = pup.state === "idle" ? pup.tiltTarget : pup.state === "petted" ? -0.18 : 0;
+      pup.tilt = approach(pup.tilt, tiltGoal, 6, dt);
+      pup.ear = approach(pup.ear, -pup.stride * 0.6 + (pup.hopV > 0 ? -0.3 : 0) + Math.sin(clock * 3) * 0.04, 8, dt);
+      // Hearts while petted.
+      if ((pup.state === "petted" || pup.state === "rolled") && stroking && clock >= pup.nextHeart) {
+        pup.nextHeart = clock + 0.55;
+        const s = depth(pup.y) * L;
+        kit.float("pet-heart", pup.x + pup.face * s * 0.2 + (random() - 0.5) * s * 0.3, pup.y - s * (pup.rolled ? 0.7 : 1.15), { drift: (random() - 0.5) * 40, rise: 70 });
+      }
+    }
+
+    function render() {
+      if (!geo) return;
+      const L = geo.unit;
+      const s = depth(pup.y);
+      const p = {
+        face: pup.face, sit: pup.sit, rolled: pup.rolled, stride: pup.stride, legPhase: pup.legPhase,
+        wag: pup.wag, mouth: pup.mouth, tongue: pup.tongue, eyes: pup.eyes, tilt: pup.tilt,
+        headDown: pup.headDown, ear: pup.ear,
+      };
+      const moving = pup.stride > 0.02 || pup.rolled;
+      const key = [
+        p.face, q(s, 40), q(p.sit, 12), p.rolled ? 1 : 0, moving ? q(p.legPhase % TAU, 4) : 0, q(p.stride, 8),
+        q(p.wag, 14), q(p.mouth, 10), p.tongue ? 1 : 0, p.eyes, q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14),
+      ].join();
+      puppySprite.draw(key, (ctx) => {
+        ctx.scale(s, s);
+        drawPuppy(ctx, p, L);
+      });
+      const z = Math.round(pup.y);
+      puppySprite.place(pup.x, pup.y - pup.hop, z + 2);
+      shadowSprite.draw(`${q(s, 40)}${pup.rolled ? "r" : ""}`, (ctx) => {
+        ellipse(ctx, 0, 0, L * s * (pup.rolled ? 0.5 : 0.42), L * s * 0.07);
+        ctx.fillStyle = SHADOW;
+        ctx.fill();
+      });
+      shadowSprite.place(pup.x + pup.face * L * s * 0.04, pup.y, z);
+
+      // The ball: in the mouth, in a hand, or on the grass.
+      const r = geo.ballRadius;
+      let bx = ball.x;
+      let by = ball.y - ball.z - r;
+      let bz = Math.round(ball.y) + 3;
+      let bs = depth(ball.y);
+      if (ball.held === "mouth") {
+        const mouth = mouthPoint();
+        bx = mouth.x;
+        by = mouth.y;
+        bz = z + 3;
+        bs = s;
+      } else if (ball.held !== null) {
+        by = ball.y - r - L * 0.35;
+        bz = 950;
+      }
+      ballSprite.draw(`${q(bs, 40)}:${q(ball.spin % TAU, 3)}`, (ctx) => {
+        ctx.scale(bs, bs);
+        drawBall(ctx, r, ball.spin);
+      });
+      ballSprite.place(bx, by, bz);
+      const showShadow = ball.held !== "mouth";
+      ballShadowSprite.show(showShadow);
+      if (showShadow) {
+        const lift = ball.held !== null ? L * 0.35 : ball.z;
+        const shrink = clamp(1 - lift / (L * 2), 0.45, 1);
+        ballShadowSprite.draw(`${q(bs * shrink, 30)}`, (ctx) => {
+          ellipse(ctx, 0, 0, r * bs * shrink, r * bs * shrink * 0.32);
+          ctx.fillStyle = SHADOW;
+          ctx.fill();
+        });
+        ballShadowSprite.place(ball.x, ball.y - r * 0.05, Math.round(ball.y) + 1);
+      }
+      bowlSprite.draw(String(bowl.kibble), (ctx) => drawBowl(ctx, L, bowl.kibble));
+      bowlSprite.place(bowl.x, bowl.y, Math.round(bowl.y) + 1);
+    }
+
+    function puppyRect() {
+      const s = depth(pup.y) * geo.unit;
+      if (pup.rolled) return { x: pup.x, y: pup.y - s * 0.32, rx: Math.max(s * 0.62, 44), ry: Math.max(s * 0.36, 40) };
+      return {
+        x: pup.x + pup.face * s * 0.1,
+        y: pup.y - pup.hop - s * lerp(0.48, 0.58, pup.sit),
+        rx: Math.max(s * 0.58, 44),
+        ry: Math.max(s * lerp(0.5, 0.6, pup.sit), 44),
+      };
+    }
+
+    function ballRect() {
+      const r = geo.ballRadius;
+      if (ball.held === "mouth") {
+        const mouth = mouthPoint();
+        return { x: mouth.x, y: mouth.y, r: Math.max(r * 1.7, 34) };
+      }
+      return { x: ball.x, y: ball.y - ball.z - r, r: Math.max(r * 1.9, 36) };
+    }
+
+    function bowlRect() {
+      return { x: bowl.x, y: bowl.y - geo.unit * 0.09, rx: Math.max(geo.unit * 0.34, 40), ry: Math.max(geo.unit * 0.17, 32) };
+    }
+
+    function hit(x, y) {
+      if (!geo) return null;
+      const b = ballRect();
+      if (ball.held !== "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return { id: "ball", carry: true };
+      const p = puppyRect();
+      if (insideEllipse(x, y, p.x, p.y, p.rx, p.ry)) return { id: "puppy", stroke: true };
+      if (ball.held === "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return { id: "puppy", stroke: true };
+      const w = bowlRect();
+      if (insideEllipse(x, y, w.x, w.y, w.rx, w.ry)) return { id: "bowl" };
+      return null;
+    }
+
+    function busy() {
+      return ["eat", "toBowl", "sniff", "chase", "bring"].includes(pup.state);
+    }
+
+    function goTo(x, y) {
+      const target = clampGround(x, y);
+      pup.rolled = false;
+      setState("go", target);
+    }
+
+    function goToBowl() {
+      dropBall();
+      pup.rolled = false;
+      const side = bowl.x < geo.width / 2 ? 1 : -1;
+      const target = clampGround(bowl.x + side * geo.unit * 0.58, bowl.y - geo.unit * 0.03);
+      setState("toBowl", target);
+    }
+
+    function showWanted() {
+      if (!feedButton) return;
+      feedButton.classList.add("wanted");
+      clearTimeout(wantedTimer);
+      wantedTimer = setTimeout(() => feedButton.classList.remove("wanted"), 3500);
+    }
+
+    function tap(x, y, where) {
+      pup.quietSince = kit.clock;
+      const id = where?.id;
+      if (id === "puppy") {
+        if (pup.state === "rolled") {
+          pup.lastStroke = kit.clock;
+          pant();
+          kit.float("pet-heart", x, y - 20, { drift: 10, rise: 60 });
+          return;
+        }
+        play("yip");
+        happy(1.6);
+        if (busy()) return;
+        hop(1);
+        pup.tiltTarget = random() < 0.5 ? -0.25 : 0.25;
+        pup.nextTilt = kit.clock + 1.4;
+        if (pup.state !== "idle") setState("idle");
+        return;
+      }
+      if (id === "ball") {
+        // A kick: away from the finger, with a little bounce.
+        const r = geo.ballRadius;
+        const dx = ball.x - x || (random() - 0.5);
+        const dy = ball.y - r - y;
+        const length = Math.hypot(dx, dy) || 1;
+        const push = geo.unit * 2.6;
+        ball.vx = (dx / length) * push + (random() - 0.5) * geo.unit * 0.6;
+        ball.vy = clamp((dy / length) * push * 0.5, -push * 0.4, push * 0.4);
+        ball.vz = geo.unit * 2.2;
+        play("boing", 0.6);
+        if (!busy() || pup.state === "chase") startChase();
+        return;
+      }
+      if (id === "bowl") {
+        if (busy() && pup.state !== "chase") return;
+        goToBowl();
+        return;
+      }
+      if (busy()) return;
+      goTo(x, y);
+    }
+
+    function stroke(x, y, where, moved) {
+      if (where?.id !== "puppy" || moved < 0.5) return;
+      pup.lastStroke = kit.clock;
+      pup.quietSince = kit.clock;
+      if (pup.state === "eat") {
+        happy(1);
+        return;
+      }
+      if (busy() || pup.state === "rolled") return;
+      if (pup.state !== "petted") {
+        pup.petting = 0;
+        setState("petted");
+      }
+    }
+
+    function grab(id, x, y) {
+      if (pup.state === "eat" || pup.state === "toBowl") return false;
+      pup.hasBall = false;
+      pup.rolled = false;
+      ball.held = id;
+      carry(id, x, y);
+      play("squeak");
+      pup.nextYip = kit.clock + 0.3;
+      setState("watch");
+      return true;
+    }
+
+    function carry(id, x, y) {
+      if (ball.held !== id) return;
+      const at = clampGround(x, y + geo.ballRadius + geo.unit * 0.35);
+      ball.x = clamp(x, geo.ballRadius, geo.width - geo.ballRadius);
+      ball.y = at.y;
+      ball.z = 0;
+    }
+
+    function drop(id, x, y, vx, vy) {
+      if (ball.held !== id) return;
+      ball.held = null;
+      pup.quietSince = kit.clock;
+      const speed = Math.hypot(vx, vy);
+      const L = geo.unit;
+      ball.z = L * 0.35;
+      if (speed < 120) {
+        ball.vx = 0;
+        ball.vy = 0;
+        ball.vz = 0;
+      } else {
+        const limit = L * 7;
+        const scale = Math.min(1, limit / speed);
+        ball.vx = vx * scale;
+        // Up the screen is away across the grass.
+        ball.vy = vy * scale * 0.55;
+        ball.vz = clamp(speed * scale * 0.35, L * 0.8, L * 3.2);
+        play("boing", 0.5);
+      }
+      startChase();
+    }
+
+    function lead(id, x, y) {
+      if (busy() && pup.state !== "follow") return;
+      if (pup.state === "rolled") return;
+      pup.lead = { id, x, y };
+      pup.quietSince = kit.clock;
+      if (pup.state !== "follow") setState("follow");
+    }
+
+    // Where a lead takes the puppy: beside the finger, not under it.
+    function besideLead(lead) {
+      const dx = lead.x - pup.x;
+      return clampGround(lead.x - Math.sign(dx || 1) * geo.unit * 0.62, lead.y + geo.unit * 0.05);
+    }
+
+    function leadEnd(id) {
+      if (pup.lead?.id !== id) return;
+      const last = pup.lead;
+      pup.lead = null;
+      if (pup.state !== "follow") return;
+      // A finger lifted before the puppy got there (a slow tap, or a short
+      // rest): it carries on to where the finger was.
+      const goal = besideLead(last);
+      if (Math.hypot(goal.x - pup.x, goal.y - pup.y) > geo.unit * 0.12) setState("go", goal);
+      else setState("idle");
+    }
+
+    function action(name) {
+      if (name !== "feed" || !geo) return;
+      clearTimeout(wantedTimer);
+      feedButton?.classList.remove("wanted");
+      bowl.kibble = KIBBLE;
+      play("pour");
+      pup.quietSince = kit.clock;
+      if (ball.held !== null && ball.held !== "mouth") return;
+      goToBowl();
+    }
+
+    function layout(W, H) {
+      const horizon = Math.round(H * (W > H ? 0.3 : 0.34));
+      const ground = H - horizon;
+      const unit = clamp(Math.min(W * 0.4, ground * 0.62), 90, 280);
+      geo = {
+        width: W,
+        height: H,
+        horizon,
+        unit,
+        ballRadius: unit * 0.12,
+        top: horizon + unit * 0.3,
+        bottom: H - unit * 0.1,
+        left: unit * 0.62,
+        right: W - unit * 0.62,
+        home: { x: W * 0.5, y: lerp(horizon + unit * 0.3, H - unit * 0.1, 0.55) },
+        house: { x: W - Math.max(unit * 0.62, W * 0.14), y: horizon + unit * 0.2, width: unit * 0.9 },
+      };
+      if (geo.right < geo.left) geo.left = geo.right = W / 2;
+      bowl.x = clamp(W * (W > H ? 0.14 : 0.2), unit * 0.4, W - unit * 0.4);
+      bowl.y = lerp(geo.top, geo.bottom, 0.94);
+      if (!pup.placed) {
+        pup.placed = true;
+        pup.x = geo.home.x;
+        pup.y = geo.home.y;
+        ball.x = clamp(W * 0.8, unit * 0.3, W - unit * 0.3);
+        ball.y = lerp(geo.top, geo.bottom, 0.8);
+      } else {
+        const at = clampGround(pup.x, pup.y);
+        pup.x = at.x;
+        pup.y = at.y;
+        const b = clampGround(ball.x, ball.y);
+        ball.x = clamp(ball.x, geo.ballRadius, W - geo.ballRadius);
+        ball.y = b.y;
+      }
+      puppySprite.size(unit * 1.5, unit * 1.32, unit * 0.75, unit * 1.22);
+      shadowSprite.size(unit * 1.1, unit * 0.2);
+      const r = geo.ballRadius;
+      ballSprite.size(r * 2 + 8, r * 2 + 8);
+      ballShadowSprite.size(r * 2 + 6, r + 4);
+      bowlSprite.size(unit * 0.62, unit * 0.32, unit * 0.31, unit * 0.27);
+    }
+
+    function posesCutOff() {
+      const { width, height, ox, oy, density } = puppySprite;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * density);
+      canvas.height = Math.round(height * density);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const cut = [];
+      const poses = [];
+      for (let sit = 0; sit <= 1.0001; sit += 0.1) {
+        for (const wag of [-1, -0.5, 0, 0.5, 1]) {
+          for (const headDown of [0, 0.5, 1]) {
+            // Eating or sniffing, the head comes straight down (no tilt);
+            // it is half up again before an idle tilt builds.
+            for (const tilt of headDown === 1 ? [-0.1, 0, 0.1] : [-0.25, 0, 0.25]) {
+              for (const [stride, legPhase] of [[0, 0], [1, 0], [1, Math.PI / 2], [1, Math.PI], [1, Math.PI * 1.5]]) {
+                poses.push({ sit, wag, headDown, tilt, stride, legPhase, rolled: false });
+              }
+            }
+          }
+        }
+      }
+      for (let legPhase = 0; legPhase < TAU; legPhase += TAU / 8) {
+        for (const wag of [-1, 0, 1]) poses.push({ sit: 1, wag, headDown: 0, tilt: 0, stride: 0, legPhase, rolled: true });
+      }
+      for (const pose of poses) {
+        const p = { face: 1, mouth: 1, tongue: true, eyes: "open", ear: 0, ...pose };
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(density, 0, 0, density, ox * density, oy * density);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        drawPuppy(ctx, p, geo.unit);
+        const edges = [
+          ctx.getImageData(0, 0, canvas.width, 1), ctx.getImageData(0, canvas.height - 1, canvas.width, 1),
+          ctx.getImageData(0, 0, 1, canvas.height), ctx.getImageData(canvas.width - 1, 0, 1, canvas.height),
+        ];
+        const sides = ["top", "bottom", "left", "right"].filter((side, index) => edges[index].data.some((value, at) => at % 4 === 3 && value > 24));
+        if (sides.length) cut.push({ sides: sides.join(" "), ...Object.fromEntries(Object.entries(pose).map(([key, value]) => [key, typeof value === "number" ? +value.toFixed(2) : value])) });
+      }
+      return { poses: poses.length, cut };
+    }
+
+    const board = PetKit.board(options, {
+      build(theKit) {
+        kit = theKit;
+        shadowSprite = kit.sprite("puppy-shadow");
+        bowlSprite = kit.sprite("puppy-bowl");
+        puppySprite = kit.sprite("puppy");
+        ballShadowSprite = kit.sprite("ball-shadow");
+        ballSprite = kit.sprite("ball");
+      },
+      layout,
+      paint: (ctx, W, H) => paintYard(ctx, W, H, geo),
+      update,
+      render,
+      hit,
+      tap,
+      stroke,
+      strokeEnd() {},
+      grab,
+      carry,
+      drop,
+      lead,
+      leadEnd,
+      action,
+      wake() {
+        // Pleased to see you.
+        pup.quietSince = kit.clock;
+        pup.since = kit.clock;
+        if (geo) {
+          hop(0.7);
+          happy(2);
+          play("yip");
+        }
+      },
+      sleep() {
+        // Everything settles where it is.
+        if (ball.held !== null && ball.held !== "mouth") ball.held = null;
+        dropBall();
+        ball.z = 0;
+        ball.vx = ball.vy = ball.vz = 0;
+        pup.rolled = false;
+        pup.hop = pup.hopV = 0;
+        pup.stride = 0;
+        pup.sit = 1;
+        pup.headDown = 0;
+        pup.lead = null;
+        if (pup.state === "eat" || pup.state === "toBowl") bowl.kibble = 0;
+        pup.state = "idle";
+        clearTimeout(wantedTimer);
+        feedButton?.classList.remove("wanted");
+      },
+      check(name) {
+        // As if left alone long enough to fetch the ball itself.
+        if (name === "bored") pup.quietSince = pup.since = kit.clock - SELF_FETCH_AFTER - 1;
+        // Every pose drawn on a canvas the puppy's size: the ones that
+        // reach its edge (and would be cut off).
+        if (name === "poses") return posesCutOff();
+        return null;
+      },
+      debug: () => (geo ? {
+        state: pup.state,
+        puppy: { x: pup.x, y: pup.y, face: pup.face, sit: pup.sit, rolled: pup.rolled, hop: pup.hop, hasBall: pup.hasBall, petting: pup.petting },
+        ball: { x: ball.x, y: ball.y, z: ball.z, held: ball.held, moving: ballMoving() },
+        bowl: { x: bowl.x, y: bowl.y, kibble: bowl.kibble },
+        rects: { puppy: puppyRect(), ball: ballRect(), bowl: bowlRect() },
+        geo: { ...geo },
+      } : {}),
+    });
+    return board;
+  }
+
+  return { create, ROLL_AFTER, UNROLL_AFTER, KIBBLE, SELF_FETCH_AFTER };
+})();
+if (typeof module !== "undefined") module.exports = Puppy;

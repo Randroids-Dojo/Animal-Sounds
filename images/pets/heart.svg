@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A heart, floating up from a happy pet. Original artwork. -->
+  <path d="M16 28C9 23 3 18 3 11a6.5 6.5 0 0 1 13-2 6.5 6.5 0 0 1 13 2c0 7-6 12-13 17Z" fill="#FF8FA3" stroke="#3B3560" stroke-width="2.5" stroke-linejoin="round"/>
+  <ellipse cx="9.5" cy="10" rx="2.5" ry="1.6" fill="#FFFFFF" opacity="0.7" transform="rotate(-35 9.5 10)"/>
+</svg>

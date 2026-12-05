@@ -1,7 +1,7 @@
 "use strict";
 
 // Run against the local static server (or pass a deployed URL). Checks the
-// two groups, Learn and Games, and the shelf of pages under them: real CDP
+// three groups, Learn, Games and Pets, and the shelf of pages under them: real CDP
 // taps move between pages and groups, a group's button reopens the page
 // last shown in it, and on every screen size each row fits without
 // clipping and the header keeps its height whichever group shows.
@@ -10,16 +10,23 @@ const assert = require("node:assert/strict");
 
 const BASE = process.argv[2] || "http://127.0.0.1:8642";
 const LEARN = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons"];
-const GAMES = ["puzzle", "fish", "house"];
+const GAMES = ["puzzle", "house"];
+const PETS = ["fish", "turtle", "puppy", "kittens"];
+const SHELVES = { learn: LEARN, games: GAMES, pets: PETS };
+const groupOf = (page) => Object.keys(SHELVES).find((group) => SHELVES[group].includes(page));
 // What each shelf shows: "beside" (label beside its picture), "under" or
 // "pictures" (the label hidden). The tablet is the kiosk.
 const VIEWPORTS = [
-  { label: "phone", width: 412, height: 800, rows: "two", learn: "pictures", games: "under" },
-  { label: "small phone", width: 360, height: 740, rows: "two", learn: "pictures", games: "under" },
-  { label: "tiny phone", width: 320, height: 568, rows: "two", learn: "pictures", games: "pictures" },
-  { label: "tablet", width: 800, height: 1340, rows: "two", learn: "under", games: "beside" },
-  { label: "tablet sideways", width: 1340, height: 800, rows: "two", learn: "beside", games: "beside" },
-  { label: "phone sideways", width: 800, height: 412, rows: "one", learn: "pictures", games: "beside" },
+  { label: "phone", width: 412, height: 800, rows: "two", groups: "beside", learn: "pictures", games: "beside", pets: "pictures" },
+  { label: "small phone", width: 360, height: 740, rows: "two", groups: "under", learn: "pictures", games: "beside", pets: "pictures", minTab: 36 },
+  { label: "tiny phone", width: 320, height: 568, rows: "two", groups: "under", learn: "pictures", games: "under", pets: "pictures", minTab: 30 },
+  { label: "tablet", width: 800, height: 1340, rows: "two", groups: "beside", learn: "under", games: "beside", pets: "beside" },
+  { label: "tablet sideways", width: 1340, height: 800, rows: "two", groups: "beside", learn: "beside", games: "beside", pets: "beside" },
+  { label: "phone sideways", width: 800, height: 412, rows: "one", groups: "beside", learn: "pictures", games: "beside", pets: "under" },
+  // The smallest sideways phone keeps the groups to their pictures, so the
+  // pages' tabs stay wide enough to touch. (On narrow phones held upright
+  // Learn's six tabs share a row: minTab is how narrow they get there.)
+  { label: "tiny phone sideways", width: 568, height: 320, rows: "one", groups: "pictures", learn: "pictures", games: "beside", pets: "pictures", minTab: 44 },
 ];
 
 async function open(browser, viewport) {
@@ -83,7 +90,10 @@ function shownTabs(page) {
     const offCentre = groups.filter((tab) => {
       const box = rect(tab);
       const range = document.createRange();
-      range.selectNodeContents(tab);
+      // Only what shows: the picture alone when the word is hidden.
+      const label = tab.querySelector(".tab-label");
+      if (getComputedStyle(label).position === "absolute") range.selectNodeContents(tab.querySelector(".tab-face").firstChild);
+      else range.selectNodeContents(tab);
       const inner = range.getBoundingClientRect();
       return Math.abs((inner.left - box.left) - (box.right - inner.right)) > 2;
     }).map((tab) => tab.textContent.trim());
@@ -99,7 +109,8 @@ function shownTabs(page) {
       pressedGroups: groups.filter((tab) => tab.getAttribute("aria-pressed") === "true").map((tab) => tab.dataset.groupTarget),
       pressedPages: [...document.querySelectorAll("[data-page-target]")].filter((tab) => tab.getAttribute("aria-pressed") === "true").map((tab) => tab.dataset.pageTarget),
       layouts: [...new Set(shelf.map(layoutOf))],
-      groupsInRow: groups.length === 2 && sameRow(groups),
+      groupsInRow: groups.length === 3 && sameRow(groups),
+      groupLayouts: [...new Set(groups.map(layoutOf))],
       shelfInRow: shelf.length > 0 && sameRow(shelf),
       groupsAboveShelf: shelf.length > 0 && rect(groups[0]).bottom <= rect(shelf[0]).top,
       // One row: the groups and the shelf share a middle line.
@@ -110,6 +121,7 @@ function shownTabs(page) {
       spills,
       wrapped,
       header: document.querySelector(".topbar").offsetHeight,
+      narrowest: Math.round(Math.min(...[...groups, ...shelf].map((tab) => rect(tab).width))),
       scrollsSideways: document.scrollingElement.scrollWidth > innerWidth + 1,
     };
   });
@@ -121,7 +133,7 @@ function expectPage(shown, page, group, label) {
   assert.deepEqual(shown.pressedGroups, [group], `${label}: only ${group} is pressed`);
   assert.deepEqual(shown.pressedPages, [page], `${label}: only ${page}'s tab is pressed`);
   assert.deepEqual(shown.shelves, [group], `${label}: only ${group}'s shelf shows`);
-  assert.deepEqual(shown.shelf, group === "learn" ? LEARN : GAMES, `${label}: the shelf holds ${group}'s pages`);
+  assert.deepEqual(shown.shelf, SHELVES[group], `${label}: the shelf holds ${group}'s pages`);
 }
 
 // Real taps through the groups. Each group's button reopens the page last
@@ -132,27 +144,33 @@ async function checkNavigation(browser) {
     expectPage(await shownTabs(page), "animals", "learn", "on load");
     await tap('[data-group-target="games"]');
     expectPage(await shownTabs(page), "puzzle", "games", "Games at first");
-    await tap('[data-page-target="fish"]');
-    expectPage(await shownTabs(page), "fish", "games", "the Fish tab");
+    await tap('[data-page-target="house"]');
+    expectPage(await shownTabs(page), "house", "games", "the House tab");
     await tap('[data-group-target="games"]');
-    expectPage(await shownTabs(page), "fish", "games", "Games again stays put");
+    expectPage(await shownTabs(page), "house", "games", "Games again stays put");
+    await tap('[data-group-target="pets"]');
+    expectPage(await shownTabs(page), "fish", "pets", "Pets at first");
+    await tap('[data-page-target="puppy"]');
+    expectPage(await shownTabs(page), "puppy", "pets", "the Puppy tab");
     await tap('[data-group-target="learn"]');
     expectPage(await shownTabs(page), "animals", "learn", "Learn at first");
     await tap('[data-page-target="words"]');
     expectPage(await shownTabs(page), "words", "learn", "the Words tab");
-    await tap('[data-group-target="games"]');
-    expectPage(await shownTabs(page), "fish", "games", "Games reopens the fish");
-    await tap('[data-page-target="house"]');
-    await tap('[data-group-target="learn"]');
-    expectPage(await shownTabs(page), "words", "learn", "Learn reopens Words");
+    await tap('[data-group-target="pets"]');
+    expectPage(await shownTabs(page), "puppy", "pets", "Pets reopens the puppy");
+    await tap('[data-page-target="kittens"]');
     await tap('[data-group-target="games"]');
     expectPage(await shownTabs(page), "house", "games", "Games reopens the house");
+    await tap('[data-group-target="learn"]');
+    expectPage(await shownTabs(page), "words", "learn", "Learn reopens Words");
+    await tap('[data-group-target="pets"]');
+    expectPage(await shownTabs(page), "kittens", "pets", "Pets reopens the kittens");
     // A page shown another way (as the tests do) takes its group along.
     await page.evaluate(() => showPage("dinosaurs"));
     expectPage(await shownTabs(page), "dinosaurs", "learn", "showPage");
     // Every page's tab opens it.
-    for (const target of [...LEARN, ...GAMES]) {
-      const group = LEARN.includes(target) ? "learn" : "games";
+    for (const target of [...LEARN, ...GAMES, ...PETS]) {
+      const group = groupOf(target);
       if ((await shownTabs(page)).group !== group) await tap(`[data-group-target="${group}"]`);
       await tap(`[data-page-target="${target}"]`);
       expectPage(await shownTabs(page), target, group, `${target}'s tab`);
@@ -220,26 +238,28 @@ async function checkLayout(browser) {
     const label = `${viewport.label} ${viewport.width}x${viewport.height}`;
     try {
       const heights = {};
-      for (const [group, target] of [["learn", "dinosaurs"], ["games", "fish"]]) {
+      for (const [group, target] of [["learn", "dinosaurs"], ["games", "house"], ["pets", "fish"]]) {
         await page.evaluate((name) => showPage(name), target);
         await page.waitForTimeout(100);
         const shown = await shownTabs(page);
         const where = `${label} ${group}`;
         expectPage(shown, target, group, where);
         assert.equal(shown.rows, viewport.rows, `${where}: ${viewport.rows} row(s) of tabs`);
-        assert.ok(shown.groupsInRow, `${where}: Learn and Games share a row`);
+        assert.ok(shown.groupsInRow, `${where}: Learn, Games and Pets share a row`);
+        assert.deepEqual(shown.groupLayouts, [viewport.groups], `${where}: group labels ${viewport.groups}`);
         assert.ok(shown.shelfInRow, `${where}: the shelf's tabs share a row`);
         if (viewport.rows === "two") assert.ok(shown.groupsAboveShelf, `${where}: the shelf sits under the groups`);
         else assert.ok(shown.oneLine, `${where}: the groups and the shelf share one line`);
         assert.deepEqual(shown.offCentre, [], `${where}: each group's word sits in the middle of its button`);
         assert.deepEqual(shown.layouts, [viewport[group]], `${where}: labels ${viewport[group]}`);
         assert.deepEqual(shown.clipped, [], `${where}: no tab is clipped`);
+        assert.ok(shown.narrowest >= (viewport.minTab || 44), `${where}: every tab is wide enough to touch (${shown.narrowest}px)`);
         assert.deepEqual(shown.spills, [], `${where}: every picture and label sits inside its tab`);
         assert.deepEqual(shown.wrapped, [], `${where}: no label wraps`);
         assert.equal(shown.scrollsSideways, false, `${where}: the page does not scroll sideways`);
         heights[group] = shown.header;
       }
-      assert.equal(heights.learn, heights.games, `${label}: the header keeps its height: ${JSON.stringify(heights)}`);
+      assert.ok(heights.learn === heights.games && heights.games === heights.pets, `${label}: the header keeps its height: ${JSON.stringify(heights)}`);
       // A sideways phone has little height to spare: its one row is no
       // taller than the nine tabs' single row was (the House map's tiles
       // are at their 48 px minimum on a 568x320 phone).

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A dog bowl full of kibble. Original artwork. -->
+  <g stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M10 38h52l-5 18a6 6 0 0 1-6 4H21a6 6 0 0 1-6-4Z" fill="#7FC3E8"/>
+    <ellipse cx="36" cy="38" rx="26" ry="7" fill="#A8DCF3"/>
+    <ellipse cx="27" cy="33" rx="5" ry="4" fill="#C98A4B"/>
+    <ellipse cx="37" cy="30" rx="5" ry="4" fill="#A8693A"/>
+    <ellipse cx="46" cy="33" rx="5" ry="4" fill="#C98A4B"/>
+    <ellipse cx="32" cy="25" rx="4.5" ry="3.5" fill="#C98A4B"/>
+    <ellipse cx="42" cy="24" rx="4.5" ry="3.5" fill="#A8693A"/>
+  </g>
+  <g fill="#FFF6DA">
+    <rect x="29" y="46.5" width="14" height="4" rx="2"/>
+    <circle cx="29" cy="46.5" r="2.4"/><circle cx="29" cy="50.5" r="2.4"/>
+    <circle cx="43" cy="46.5" r="2.4"/><circle cx="43" cy="50.5" r="2.4"/>
+  </g>
+</svg>

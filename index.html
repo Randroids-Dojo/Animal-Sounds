@@ -26,6 +26,10 @@
   <script defer src="house-game.js"></script>
   <script defer src="house-art.js"></script>
   <script defer src="house-board.js"></script>
+  <script defer src="pet-kit.js"></script>
+  <script defer src="puppy.js"></script>
+  <script defer src="turtle.js"></script>
+  <script defer src="kittens.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body data-page="animals" data-group="learn">
@@ -39,15 +43,17 @@
       <span>Reset in</span>
       <span id="reset-hold-value">30</span>
     </div>
-    <!-- Two groups, Learn and Games; the chosen group's pages show in the
-         row under them. On short screens both share one row. -->
+    <!-- Three groups, Learn, Games and Pets; the chosen group's pages show
+         in the row under them. On short screens the groups and the pages
+         share one row. -->
     <nav id="page-tabs" aria-label="Play pages">
       <div class="group-tabs">
-        <button type="button" data-group-target="learn" aria-pressed="true">📚 <span class="tab-label">Learn</span></button>
-        <button type="button" data-group-target="games" aria-pressed="false">🎮 <span class="tab-label">Games</span></button>
+        <button type="button" data-group-target="learn" aria-pressed="true"><span class="tab-face">📚 <span class="tab-label">Learn</span></span></button>
+        <button type="button" data-group-target="games" aria-pressed="false"><span class="tab-face">🎮 <span class="tab-label">Games</span></span></button>
+        <button type="button" data-group-target="pets" aria-pressed="false"><span class="tab-face">🐾 <span class="tab-label">Pets</span></span></button>
       </div>
       <div class="page-tab-row" data-group="learn" role="group" aria-label="Learn">
-        <button type="button" data-page-target="animals" aria-pressed="true"><span class="tab-face">🐾 <span class="tab-label">Sounds</span></span></button>
+        <button type="button" data-page-target="animals" aria-pressed="true"><span class="tab-face">🦁 <span class="tab-label">Sounds</span></span></button>
         <button type="button" data-page-target="dinosaurs" aria-pressed="false"><span class="tab-face">🦕 <span class="tab-label">Dinosaurs</span></span></button>
         <button type="button" data-page-target="foods" aria-pressed="false"><span class="tab-face">🍅 <span class="tab-label">Foods</span></span></button>
         <button type="button" data-page-target="alphabet" aria-pressed="false"><span class="tab-face">🔤 <span class="tab-label">Alphabet</span></span></button>
@@ -56,8 +62,13 @@
       </div>
       <div class="page-tab-row" data-group="games" role="group" aria-label="Games" hidden>
         <button type="button" data-page-target="puzzle" aria-pressed="false"><span class="tab-face">🧩 <span class="tab-label">Puzzle</span></span></button>
-        <button type="button" data-page-target="fish" aria-pressed="false"><span class="tab-face">🐠 <span class="tab-label">Fish</span></span></button>
         <button type="button" data-page-target="house" aria-pressed="false"><span class="tab-face">🏠 <span class="tab-label">House</span></span></button>
+      </div>
+      <div class="page-tab-row" data-group="pets" role="group" aria-label="Pets" hidden>
+        <button type="button" data-page-target="fish" aria-pressed="false"><span class="tab-face">🐠 <span class="tab-label">Fish</span></span></button>
+        <button type="button" data-page-target="turtle" aria-pressed="false"><span class="tab-face">🐢 <span class="tab-label">Turtle</span></span></button>
+        <button type="button" data-page-target="puppy" aria-pressed="false"><span class="tab-face">🐶 <span class="tab-label">Puppy</span></span></button>
+        <button type="button" data-page-target="kittens" aria-pressed="false"><span class="tab-face">🐱 <span class="tab-label">Kittens</span></span></button>
       </div>
     </nav>
   </header>
@@ -219,6 +230,23 @@
           <button type="button" id="fish-feed" class="fish-button"><img src="images/fish/feed.svg" alt=""><span>Feed</span></button>
           <button type="button" id="fish-water" class="fish-button" hidden><img src="images/fish/water.svg" alt=""><span>Change water</span></button>
         </div>
+      </section>
+      <!-- The play pets: each scene draws itself into its stage (pet-kit.js
+           and puppy.js, turtle.js, kittens.js). -->
+      <section id="puppy-screen" class="app-screen pet-screen" aria-label="Pet puppy" hidden inert>
+        <div class="pet-stage" role="img" aria-label="A puppy in a back yard"></div>
+        <div class="pet-controls">
+          <button type="button" class="pet-button" data-pet-action="feed"><img src="images/pets/kibble.svg" alt=""><span>Feed</span></button>
+        </div>
+      </section>
+      <section id="turtle-screen" class="app-screen pet-screen" aria-label="Pet turtle" hidden inert>
+        <div class="pet-stage" role="img" aria-label="A turtle by a pond"></div>
+        <div class="pet-controls">
+          <button type="button" class="pet-button" data-pet-action="feed"><img src="images/pets/lettuce.svg" alt=""><span>Feed</span></button>
+        </div>
+      </section>
+      <section id="kittens-screen" class="app-screen pet-screen" aria-label="Kittens with their mother" hidden inert>
+        <div class="pet-stage" role="img" aria-label="Three kittens drinking milk from their mother in a cat bed"></div>
       </section>
       <section id="words-screen" class="app-screen" aria-label="Spell a word" hidden inert>
         <!-- word-board.js paints the wood and its etched word once per word,

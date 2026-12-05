@@ -203,7 +203,7 @@ async function openHouse(browser, viewport = TABLET, { saved, storage = true, re
     throw new Error("no empty floor");
   };
   const logOf = async (type) => (await debug()).log.filter((entry) => entry.type === type);
-  const tabCenter = (name) => page.locator(`[data-page-target="${name}"]`).evaluate((element) => {
+  const tabCenter = (name) => page.locator(`[data-page-target="${name}"], [data-group-target="${name}"]`).evaluate((element) => {
     const rect = element.getBoundingClientRect();
     return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   });
@@ -278,7 +278,7 @@ async function checkLayout(browser) {
         const rect = tab.getBoundingClientRect();
         return { top: rect.top, clipped: tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1, text: tab.textContent.trim() };
       })));
-    assert.deepEqual(rows.map((row) => row.length), [2, 3], `${label}: two groups, and three games on the shelf`);
+    assert.deepEqual(rows.map((row) => row.length), [3, 2], `${label}: three groups, and two games on the shelf`);
     for (const row of rows) assert.ok(row.every((tab) => Math.abs(tab.top - row[0].top) < 1), `${label}: ${row.map((tab) => tab.text).join(", ")} share a row`);
     assert.deepEqual(rows.flat().filter((tab) => tab.clipped).map((tab) => tab.text), [], `${label}: every tab fits`);
     for (const roomId of ROOMS) {
@@ -1186,7 +1186,7 @@ async function checkLife(browser) {
   }
   state = await house.debug();
   assert.equal(state.running, false);
-  await house.tap(await house.tabCenter("fish"));
+  await house.tap(await house.tabCenter("pets"));
   await wait(100);
   assert.equal((await house.debug()).running, false, "nothing runs once the tab is left");
   assert.deepEqual(house.errors, []);

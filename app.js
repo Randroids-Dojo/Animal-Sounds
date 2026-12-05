@@ -80,10 +80,13 @@ const pageTabRows = document.querySelectorAll(".page-tab-row");
 const PAGE_GROUPS = Object.fromEntries([...pageTabs].map((tab) => [tab.dataset.pageTarget, tab.closest(".page-tab-row").dataset.group]));
 // A group's button opens the page last shown in it, at first its first page.
 const groupPages = Object.fromEntries([...pageTabRows].map((row) => [row.dataset.group, row.querySelector("[data-page-target]").dataset.pageTarget]));
-const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen" };
+const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen", puppy: "puppy-screen", turtle: "turtle-screen", kittens: "kittens-screen" };
 const fishTankElement = document.getElementById("fish-tank");
 const wordsScreen = document.getElementById("words-screen");
 const houseScreen = document.getElementById("house-screen");
+const petScreens = [...document.querySelectorAll(".pet-screen")];
+// The pages that keep their sounds going: the others suspend the audio.
+const LIVE_SOUND_PAGES = ["fish", "words", "house", "puppy", "turtle", "kittens"];
 const HOUSE_KEY = "animal-sounds-house-v1";
 let playViewport = { width: 0, height: 0, rotation: 0 };
 
@@ -162,6 +165,8 @@ let fishTalkTimer = null;
 const fishSoundNodes = new Set();
 let wordBoard = null;
 let houseBoard = null;
+// The play pets' boards, by page.
+let petBoards = {};
 
 function saveScreenTime() {
   try {
@@ -539,6 +544,7 @@ async function init() {
   createFishTank();
   createWordBoard();
   createHouseBoard();
+  createPetBoards();
   // The header's height, which the puzzle layout uses, settles with the font.
   document.fonts?.ready.then(positionPages);
   // A piece's box is its cell plus room for knobs on every side.
@@ -597,7 +603,7 @@ function commitBestTileTap() {
     !candidates.length
     || !overlay.hidden
     || !timeLimit.hidden
-    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish"].includes(document.body.dataset.page)
+    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "puppy", "turtle"].includes(document.body.dataset.page)
   ) return;
 
   const winner = candidates.sort(TouchIntent.compareTapCandidates)[0];
@@ -1320,7 +1326,7 @@ function showPage(page) {
     puzzleScreen.classList.remove("puzzle-complete");
     puzzleSuccess.classList.remove("playing");
     puzzleSuccess.hidden = true;
-    if (page !== "fish" && page !== "words" && page !== "house") audioContext?.suspend();
+    if (!LIVE_SOUND_PAGES.includes(page)) audioContext?.suspend();
   }
   positionPages();
   syncLiveTabs();
@@ -1348,6 +1354,7 @@ function positionPages() {
   if (puzzle && currentPuzzle) layoutPuzzle(document.querySelector(".topbar").offsetHeight);
   if (document.body.dataset.page === "words") wordBoard?.resize();
   if (document.body.dataset.page === "house") houseBoard?.resize();
+  petBoards[document.body.dataset.page]?.resize();
 }
 
 // The board spans the portrait play surface less a small margin, and the tray
@@ -1583,6 +1590,10 @@ async function play(animal, point = null) {
     playFish(animal.action, point);
     return;
   }
+  if (animal.kind === "pet") {
+    petBoards[animal.page]?.action(animal.action);
+    return;
+  }
   if (animal.kind === "lesson") {
     playLesson(animal);
     return;
@@ -1806,6 +1817,7 @@ document.addEventListener("pointermove", (event) => {
   moveFishFollower(event);
   wordBoard?.pointerMove(event);
   houseBoard?.pointerMove(event);
+  Object.values(petBoards).forEach((board) => board.pointerMove(event));
 }, { capture: true });
 document.addEventListener("pointerup", (event) => {
   endTileTap(event);
@@ -1813,6 +1825,7 @@ document.addEventListener("pointerup", (event) => {
   endFishFollower(event);
   wordBoard?.pointerEnd(event);
   houseBoard?.pointerEnd(event);
+  Object.values(petBoards).forEach((board) => board.pointerEnd(event));
 }, { capture: true });
 document.addEventListener("pointercancel", (event) => {
   endTileTap(event);
@@ -1820,10 +1833,12 @@ document.addEventListener("pointercancel", (event) => {
   endFishFollower(event);
   wordBoard?.pointerEnd(event);
   houseBoard?.pointerEnd(event);
+  Object.values(petBoards).forEach((board) => board.pointerEnd(event));
 }, { capture: true });
 fishTankElement.addEventListener("pointerdown", beginFishFollower);
 wordsScreen.addEventListener("pointerdown", beginWordDrag);
 houseScreen.addEventListener("pointerdown", beginHouseDrag);
+petScreens.forEach((screen) => screen.addEventListener("pointerdown", beginPetTouch));
 pageTabs.forEach((tab) => {
   tab.addEventListener("click", () => showPage(tab.dataset.pageTarget));
 });
@@ -2011,13 +2026,23 @@ function tone(type, from, to, duration, volume, delay = 0) {
   return oscillator;
 }
 
-function fishNoise(duration, volume, { delay = 0, filter = "lowpass", frequency = 800, q = 1, wobble = 0 } = {}) {
-  if (!puzzleAudio()) return;
-  if (!noiseBuffer || noiseBuffer.sampleRate !== audioContext.sampleRate) {
-    noiseBuffer = audioContext.createBuffer(1, audioContext.sampleRate, audioContext.sampleRate);
-    const samples = noiseBuffer.getChannelData(0);
-    for (let index = 0; index < samples.length; index += 1) samples[index] = Math.random() * 2 - 1;
-  }
+function fishNoise(duration, volume, details = {}) {
+  const source = noise(duration, volume, details);
+  if (source) trackFishSound(source);
+}
+
+// A second of white noise, made once.
+function makeNoiseBuffer() {
+  if (noiseBuffer && noiseBuffer.sampleRate === audioContext.sampleRate) return;
+  noiseBuffer = audioContext.createBuffer(1, audioContext.sampleRate, audioContext.sampleRate);
+  const samples = noiseBuffer.getChannelData(0);
+  for (let index = 0; index < samples.length; index += 1) samples[index] = Math.random() * 2 - 1;
+}
+
+// Shaped noise: water, crunches, purrs. Returns its source.
+function noise(duration, volume, { delay = 0, filter = "lowpass", frequency = 800, q = 1, wobble = 0 } = {}) {
+  if (!puzzleAudio()) return null;
+  makeNoiseBuffer();
   const start = audioContext.currentTime + delay;
   const source = audioContext.createBufferSource();
   source.buffer = noiseBuffer;
@@ -2044,7 +2069,7 @@ function fishNoise(duration, volume, { delay = 0, filter = "lowpass", frequency 
   }
   source.start(start);
   source.stop(start + duration);
-  trackFishSound(source);
+  return source;
 }
 
 function trackFishSound(node) {
@@ -2121,6 +2146,7 @@ function syncLiveTabs() {
   syncFishTank();
   syncWordBoard();
   syncHouseBoard();
+  syncPetBoards();
 }
 
 function beginWordDrag(event) {
@@ -2219,6 +2245,277 @@ const houseSounds = {
     tone("sine", pitch * 2, pitch * 2, 0.16, 0.025, 0.02);
   },
   step: () => tone("sine", 440, 520, 0.05, 0.03),
+};
+
+// ---------- Pets ----------
+
+function createPetBoards() {
+  const shared = {
+    touchLimits,
+    dragSlop: DRAG_SLOP_PX,
+    played: () => recordInteraction(),
+    reducedMotion,
+  };
+  const screen = (page) => document.getElementById(`${page}-screen`);
+  petBoards = {
+    puppy: Puppy.create({ ...shared, screen: screen("puppy"), sound: petSounds.puppy }),
+    turtle: Turtle.create({ ...shared, screen: screen("turtle"), sound: petSounds.turtle }),
+    kittens: Kittens.create({ ...shared, screen: screen("kittens"), sound: petSounds.kittens }),
+  };
+  petScreens.forEach((one) => {
+    const page = one.id.replace(/-screen$/, "");
+    one.querySelectorAll("[data-pet-action]").forEach((button) => {
+      bindTileInput(button, { kind: "pet", page, action: button.dataset.petAction });
+    });
+  });
+  PET_CLIPS.forEach(loadPetClip);
+}
+
+// Each pet moves only while its page is on screen and awake.
+function syncPetBoards() {
+  const awake = idleDim.hidden && timeLimit.hidden && overlay.hidden && !document.hidden;
+  Object.entries(petBoards).forEach(([page, board]) => {
+    if (awake && document.body.dataset.page === page) board.activate();
+    else board.deactivate();
+  });
+}
+
+function beginPetTouch(event) {
+  if (event.pointerType !== "touch" && event.pointerType !== "mouse" && event.pointerType !== "pen") return;
+  if (event.button !== 0 || !idleDim.hidden || !timeLimit.hidden) return;
+  if (inSafeArea(event.clientX, event.clientY)) return;
+  petBoards[document.body.dataset.page]?.pointerDown(event);
+}
+
+// Recordings in audio/pets/ (see PETS_CREDITS.md), decoded once each. A
+// sound with no recording, or one still loading, is made on the spot; one
+// that failed to load is tried again the next time it is wanted.
+const PET_CLIPS = [
+  "puppy-yip", "puppy-bark", "puppy-pant", "puppy-whine", "turtle-munch",
+  "kitten-mew-1", "kitten-mew-2", "kitten-mew-3", "cat-purr",
+];
+const petClipBuffers = new Map();
+
+function loadPetClip(name) {
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContext || petClipBuffers.has(name)) return;
+  audioContext ||= new AudioContext();
+  const context = audioContext;
+  petClipBuffers.set(name, null);
+  fetch(`audio/pets/${name}.mp3`)
+    .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`No recording of ${name}`))))
+    .then((data) => context.decodeAudioData(data))
+    .then((buffer) => petClipBuffers.set(name, buffer))
+    .catch(() => petClipBuffers.delete(name));
+}
+
+// Plays a recording if it is ready; returns its source, or null.
+function playPetClip(name, { rate = 1, volume = 1, delay = 0, loop = false } = {}) {
+  if (!petClipBuffers.has(name) && PET_CLIPS.includes(name)) loadPetClip(name);
+  const buffer = petClipBuffers.get(name);
+  if (!buffer || !puzzleAudio()) return null;
+  const start = audioContext.currentTime + delay;
+  const source = audioContext.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  source.loop = loop;
+  const gain = audioContext.createGain();
+  gain.gain.value = volume;
+  source.connect(gain).connect(audioContext.destination);
+  source.start(start);
+  source.gainNode = gain;
+  return source;
+}
+
+// A voice: an oscillator following a pitch curve (pairs of [share of the
+// time, frequency]) through a few vowel-like filters. Barks, mews, trills.
+function petVoice({ type = "sawtooth", curve, duration, volume, delay = 0, formants = [[1500, 2, 1]], vibrato = 0, depth = 0, attack = 0.012 }) {
+  if (!puzzleAudio()) return;
+  const start = audioContext.currentTime + delay;
+  const oscillator = audioContext.createOscillator();
+  oscillator.type = type;
+  curve.forEach(([at, frequency], index) => {
+    if (index === 0) oscillator.frequency.setValueAtTime(frequency, start);
+    else oscillator.frequency.exponentialRampToValueAtTime(frequency, start + at * duration);
+  });
+  const gain = audioContext.createGain();
+  gain.gain.setValueAtTime(0.0001, start);
+  gain.gain.exponentialRampToValueAtTime(volume, start + attack);
+  gain.gain.setValueAtTime(volume, start + duration * 0.55);
+  gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  formants.forEach(([frequency, q, level]) => {
+    const band = audioContext.createBiquadFilter();
+    band.type = "bandpass";
+    band.frequency.value = frequency;
+    band.Q.value = q;
+    const mix = audioContext.createGain();
+    mix.gain.value = level;
+    oscillator.connect(band).connect(mix).connect(gain);
+  });
+  gain.connect(audioContext.destination);
+  if (vibrato) {
+    const lfo = audioContext.createOscillator();
+    const amount = audioContext.createGain();
+    lfo.frequency.value = vibrato;
+    amount.gain.value = depth;
+    lfo.connect(amount).connect(oscillator.frequency);
+    lfo.start(start);
+    lfo.stop(start + duration + 0.02);
+  }
+  oscillator.start(start);
+  oscillator.stop(start + duration + 0.02);
+}
+
+// A purr: low rumbling noise pulsing about 25 times a second. Returns a
+// stop function that fades it out.
+function petPurr({ volume = 0.12, rate = 25, cutoff = 260, length = null } = {}) {
+  if (!puzzleAudio()) return () => {};
+  const start = audioContext.currentTime;
+  makeNoiseBuffer();
+  const source = audioContext.createBufferSource();
+  source.buffer = noiseBuffer;
+  source.loop = true;
+  const shape = audioContext.createBiquadFilter();
+  shape.type = "lowpass";
+  shape.frequency.value = cutoff;
+  shape.Q.value = 2;
+  const pulse = audioContext.createGain();
+  pulse.gain.value = 0.5;
+  const lfo = audioContext.createOscillator();
+  lfo.frequency.value = rate;
+  const swing = audioContext.createGain();
+  swing.gain.value = 0.5;
+  lfo.connect(swing).connect(pulse.gain);
+  const level = audioContext.createGain();
+  level.gain.setValueAtTime(0.0001, start);
+  level.gain.linearRampToValueAtTime(volume, start + 0.25);
+  source.connect(shape).connect(pulse).connect(level).connect(audioContext.destination);
+  source.start(start);
+  lfo.start(start);
+  let stopped = false;
+  const stop = () => {
+    if (stopped || !audioContext) return;
+    stopped = true;
+    const now = audioContext.currentTime;
+    level.gain.cancelScheduledValues(now);
+    level.gain.setValueAtTime(level.gain.value, now);
+    level.gain.linearRampToValueAtTime(0.0001, now + 0.35);
+    source.stop(now + 0.4);
+    lfo.stop(now + 0.4);
+  };
+  if (length) setTimeout(stop, length * 1000);
+  return stop;
+}
+
+let stopMotherPurr = null;
+
+// Every sound is quiet and short; none of them buzz.
+const petSounds = {
+  puppy: {
+    yip: () => {
+      if (playPetClip("puppy-yip", { volume: 0.8 })) return;
+      petVoice({ curve: [[0, 760], [0.3, 1350], [1, 820]], duration: 0.15, volume: 0.32, formants: [[1600, 2.2, 1], [3100, 3, 0.4]] });
+    },
+    bark: () => {
+      if (playPetClip("puppy-bark", { volume: 0.8 })) return;
+      [0, 0.24].forEach((delay) => {
+        petVoice({ curve: [[0, 430], [0.25, 720], [1, 380]], duration: 0.17, volume: 0.36, delay, formants: [[1100, 2, 1], [2400, 3, 0.45]] });
+        noise(0.07, 0.05, { delay, filter: "bandpass", frequency: 1300, q: 1.2 });
+      });
+    },
+    pant: () => {
+      if (playPetClip("puppy-pant", { volume: 0.6 })) return;
+      for (let index = 0; index < 6; index += 1) noise(0.09, 0.035, { delay: index * 0.17, filter: "bandpass", frequency: index % 2 ? 1500 : 2100, q: 1 });
+    },
+    whine: () => {
+      if (playPetClip("puppy-whine", { volume: 0.6 })) return;
+      petVoice({ type: "triangle", curve: [[0, 900], [0.45, 1250], [1, 720]], duration: 0.62, volume: 0.28, formants: [[1200, 1.5, 1]], vibrato: 7, depth: 30, attack: 0.05 });
+    },
+    crunch: () => {
+      for (let index = 0; index < 3; index += 1) noise(0.035, 0.07, { delay: index * 0.045 + Math.random() * 0.02, filter: "highpass", frequency: 2200 + Math.random() * 1200, q: 0.7 });
+    },
+    pour: () => {
+      for (let index = 0; index < 12; index += 1) {
+        const pitch = 1900 + Math.random() * 1500;
+        tone("triangle", pitch, pitch * 0.7, 0.025, 0.035, index * 0.045 + Math.random() * 0.03);
+      }
+    },
+    boing: (strength = 1) => {
+      tone("sine", 260, 470, 0.12, 0.05 * strength);
+      tone("sine", 140, 90, 0.08, 0.06 * strength);
+    },
+    squeak: () => {
+      tone("sine", 1700, 2400, 0.08, 0.045);
+      tone("sine", 2300, 1600, 0.09, 0.04, 0.08);
+    },
+  },
+  turtle: {
+    hide: () => {
+      tone("sine", 520, 170, 0.18, 0.06);
+      tone("triangle", 240, 160, 0.06, 0.05, 0.13);
+    },
+    knock: () => {
+      tone("triangle", 300, 200, 0.05, 0.05);
+      tone("triangle", 300, 200, 0.05, 0.05, 0.1);
+    },
+    peek: () => tone("sine", 380, 760, 0.14, 0.05),
+    munch: () => {
+      if (playPetClip("turtle-munch", { volume: 0.7 })) return;
+      noise(0.06, 0.06, { filter: "bandpass", frequency: 1900, q: 0.9 });
+      noise(0.05, 0.05, { delay: 0.1, filter: "bandpass", frequency: 2600, q: 0.9 });
+    },
+    drop: () => noise(0.1, 0.035, { filter: "highpass", frequency: 2800 }),
+    rustle: () => noise(0.4, 0.03, { filter: "bandpass", frequency: 2600, q: 0.8 }),
+    happy: () => {
+      tone("sine", 660, 990, 0.12, 0.05);
+      tone("sine", 880, 1320, 0.14, 0.045, 0.1);
+    },
+    step: () => tone("triangle", 190, 140, 0.04, 0.012),
+  },
+  kittens: {
+    mew: (index, pitch = 1) => {
+      if (playPetClip(`kitten-mew-${index + 1}`, { volume: 0.75 })) return;
+      petVoice({ curve: [[0, 620 * pitch], [0.35, 1080 * pitch], [1, 720 * pitch]], duration: 0.42, volume: 0.3, formants: [[950 * pitch, 3, 1], [2500 * pitch, 5, 0.5]], vibrato: 6, depth: 18, attack: 0.03 });
+    },
+    yawn: (index, pitch = 1) => {
+      if (playPetClip("kitten-yawn", { rate: pitch, volume: 0.6 })) return;
+      petVoice({ type: "triangle", curve: [[0, 900 * pitch], [0.35, 1300 * pitch], [1, 520 * pitch]], duration: 0.6, volume: 0.2, formants: [[1100 * pitch, 1.5, 1]], attack: 0.06 });
+    },
+    purr: (on) => {
+      stopMotherPurr?.();
+      stopMotherPurr = null;
+      if (!on) return;
+      const clip = playPetClip("cat-purr", { loop: true, volume: 0.0001 });
+      if (clip) {
+        const now = audioContext.currentTime;
+        clip.gainNode.gain.setValueAtTime(0.0001, now);
+        clip.gainNode.gain.linearRampToValueAtTime(0.7, now + 0.25);
+        stopMotherPurr = () => {
+          const at = audioContext.currentTime;
+          clip.gainNode.gain.cancelScheduledValues(at);
+          clip.gainNode.gain.setValueAtTime(clip.gainNode.gain.value, at);
+          clip.gainNode.gain.linearRampToValueAtTime(0.0001, at + 0.35);
+          clip.stop(at + 0.4);
+        };
+        return;
+      }
+      stopMotherPurr = petPurr();
+    },
+    kittenPurr: () => {
+      const clip = playPetClip("cat-purr", { rate: 1.25, volume: 0.35 });
+      if (clip) {
+        const now = audioContext.currentTime;
+        clip.gainNode.gain.setValueAtTime(0.35, now + 0.8);
+        clip.gainNode.gain.linearRampToValueAtTime(0.0001, now + 1.1);
+        clip.stop(now + 1.15);
+        return;
+      }
+      petPurr({ volume: 0.06, rate: 30, cutoff: 340, length: 1 });
+    },
+    trill: () => {
+      petVoice({ curve: [[0, 380], [0.5, 640], [1, 540]], duration: 0.3, volume: 0.28, formants: [[800, 3, 1], [1900, 4, 0.4]], vibrato: 28, depth: 40, attack: 0.02 });
+    },
+  },
 };
 
 // ---------- Letter names ----------

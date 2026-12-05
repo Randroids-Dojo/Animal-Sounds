@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A lettuce leaf. Original artwork. -->
+  <g stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M36 64C22 60 12 48 13 34c1-8 5-13 9-14 1-6 6-11 12-10 4-3 10-2 13 2 6 0 10 5 10 11 5 3 7 9 5 16-3 13-13 23-26 25Z" fill="#8FD16A"/>
+  </g>
+  <g stroke="#C6EBA0" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M36 62C34 48 35 30 38 16"/>
+    <path d="M35 46l-10-8M35 36l-9-9M36 44l11-9M37 33l9-8"/>
+  </g>
+</svg>

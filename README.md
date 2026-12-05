@@ -17,16 +17,18 @@ The videos come from this YouTube playlist:
 - Tapping a tile first plays a recording of the animal's name (files in
   `audio/`, generated with `randysay --text "Horse" -o horse.mp3`; filenames
   are the lowercased name with spaces as dashes).
-- The pages come in two groups, picked with two big buttons under the title:
-  **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons) and
-  **Games** (Puzzle, Fish, House). Under them, a shelf in the chosen group's
-  colour (green for Learn, yellow for Games) holds that group's page tabs.
-  A group's button opens the page last shown in it, at first its first page,
-  so Games opens the Puzzle the first time and the Fish again after a visit
-  to the Fish. A tab with room shows its label beside its picture; with less
-  room (the tablet's portrait Learn shelf) the label goes under it, and on a
-  phone's Learn shelf only the picture shows. The labels stay for screen
-  readers. The header keeps its height whichever group shows, so the pages
+- The pages come in three groups, picked with three big buttons under the
+  title: **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons),
+  **Games** (Puzzle, House) and **Pets** (Fish, Turtle, Puppy, Kittens).
+  Under them, a shelf in the chosen group's colour (green for Learn, yellow
+  for Games, pink for Pets) holds that group's page tabs. A group's button
+  opens the page last shown in it, at first its first page, so Pets opens the
+  Fish the first time and the Puppy again after a visit to the Puppy. A tab
+  with room shows its label beside its picture; with less room (the tablet's
+  portrait Learn shelf) the label goes under it, and on a phone's Learn shelf
+  only the picture shows. On a narrow phone the group buttons put their word
+  under their picture, and on a small phone turned sideways they show only
+  their picture. The labels stay for screen readers. The header keeps its height whichever group shows, so the pages
   under it do not move. On a short, wide screen, such as a phone turned
   sideways, the groups and the shelf share one row (`data-tab-rows` on
   `<body>`, set in `positionPages()`). The title and **Today** timer sit in
@@ -91,7 +93,7 @@ The videos come from this YouTube playlist:
   the puzzle. Pieces remain where they are released until moved again or placed
   in their matching spot. A piece left over a spot it does not match stays there,
   shakes slightly, and glows faint red for under a second.
-- The **Fish** tab is a pet goldfish in a tank of pebbles, seaweed and a sunken
+- The **Fish** tab, under **Pets**, is a pet goldfish in a tank of pebbles, seaweed and a sunken
   pirate ship. It lives in real time, saved on the device (each device has its
   own fish), so hours and days pass while the tab, the app, or the tablet is
   off. A clock set back, as when the tablet boots with its clock reset, pauses
@@ -162,6 +164,43 @@ The videos come from this YouTube playlist:
     record the missing ones (or pass ids to redo some). It renders two takes,
     checks each with Whisper, and keeps the right one closest to the pitch of
     the other names. The fish and its icons are original artwork.
+- **Turtle**, **Puppy** and **Kittens**, under **Pets**, are play scenes: one
+  drawn scene each, with something to do the moment it opens. Unlike the fish,
+  nothing is saved and nothing happens while the app is closed; each opens
+  fresh. Tapping the grass, or resting a finger on it, sends the puppy or the
+  turtle there, and a moving finger leads it.
+  - **Puppy** (`puppy.js`): a puppy in a back yard with a ball and a bowl.
+    Tap it and it hops and yips; stroke it and it shuts its eyes and wags,
+    and keeps on and it rolls over for a belly rub. Drag the ball and let go
+    to throw it: the puppy chases it and brings it back (a tap kicks the
+    ball, and a ball left lying is fetched after a while). **Feed** pours
+    kibble into the bowl and the puppy eats it; it sniffs an empty bowl,
+    whines, and the Feed button glows.
+  - **Turtle** (`turtle.js`): a turtle in a garden by a pond. It peeks out
+    when the tab opens. Tap it and it pulls into its shell, then peeks out
+    again (however much it is tapped, out within 3.5 s); stroke its shell and
+    it stretches its neck up, happy. **Feed** drops a lettuce leaf, and the
+    turtle walks to it and munches it in five bites. Left alone, it wanders.
+  - **Kittens** (`kittens.js`): three kittens drinking milk from their mother
+    in a round cat bed. Stroke the mother and she purrs; tap her for a little
+    "mrrp" and a slow blink. Tap a kitten and it lets go, looks up and mews,
+    then goes back to its milk. Each kitten drinks until full, yawns and
+    curls up asleep with drifting "z"s, and wakes on its own later (or when
+    tapped) for more. With all three asleep the mother dozes too.
+  - The scenes share `pet-kit.js`: the gestures (tap, stroke, carry, lead,
+    with the same palm and grip-band rules as the rest of the app), floating
+    hearts, and the drawing rules. Each backdrop is painted once per size;
+    each animal and thing has its own small canvas, redrawn only when its pose
+    changes and moved by transform, and the loop runs only while its tab shows
+    and the screen is awake. The yip, bark, panting, whine, kitten mews,
+    purr and lettuce munch are real recordings in `audio/pets/`, credited in
+    [PETS_CREDITS.md](PETS_CREDITS.md) (Freesound and Wikimedia Commons, CC0,
+    public domain or CC BY-SA 4.0), and played through Web Audio (`petSounds`
+    in `app.js`); the purr loops seamlessly. The rest (the turtle's shell
+    sounds, kibble, the ball, the kitten yawn, the mother's trill) are made
+    in Web Audio, as is any recording still loading. A recording dropped into
+    `audio/pets/` and named in `PET_CLIPS` replaces its made-up sound. The
+    pets, the kibble, lettuce and heart pictures are original artwork.
 - The **Words** tab is a wooden board with a picture and its name etched into
   the wood, one letter-shaped recess per letter, and plastic letters loose on
   the table below in scrambled rows: the name's own letters and a few extra
@@ -449,8 +488,9 @@ The videos come from this YouTube playlist:
     own settings screen also saw; a hold ends as two touches far apart.
 - Screen time starts only after an animal-tile tap, a moved puzzle piece, a
   carried letter, play in the fish tank (a tap, a lead, Feed or Change
-  water), or play in the house (a carry, a tap that picks or puts a thing,
-  or a room tile). After 45 seconds
+  water), play in the house (a carry, a tap that picks or puts a thing,
+  or a room tile), or play with a pet (a tap, a stroke, a thrown ball, a
+  lead or Feed; a long stroke keeps counting while the hand moves). After 45 seconds
   without any of these, the app dims and pauses the clock. The next tap only
   wakes the app; a following tile tap, puzzle move or tank play resumes
   counting. Watching the fish swim does not count.
@@ -622,9 +662,13 @@ Test with the kiosk locked:
       scroll normally.
 - [ ] Start an upward swipe on an animal tile — the grid must scroll instead
       of opening that tile.
-- [ ] Tap **Games**, then **Fish**, then **Learn**, then **Games** again —
-      the fish comes back, and the green and yellow shelves swap.
-- [ ] Tap one tile, one tab and one fish button ten times each, fast —
+- [ ] Tap **Pets**, then **Puppy**, then **Learn**, then **Pets** again —
+      the puppy comes back, and the green and pink shelves swap.
+- [ ] On **Puppy**, **Turtle** and **Kittens**, tap, stroke and lead each
+      animal, throw the ball and press **Feed**: each answers at once, with
+      its sound, and nothing stutters.
+- [ ] Tap one tile, one tab, one fish button and one Feed button ten times
+      each, fast —
       FreeKiosk's PIN screen must not open; only its hidden corner gesture
       should open it.
 - [ ] On the break screen, hold the title and the Today clock for 30 seconds
@@ -832,20 +876,20 @@ SVG or filters, moving them does not redraw their canvases, and the newest
 touch position reaches the displayed piece. It also checks all four picture
 kinds and bounded image dimensions. `BROWSER_EXECUTABLE_PATH` selects an older
 Chromium for these checks too.
-Run `node tests/browser-tabs.cjs` with the same setup to check the Learn and
-Games groups with real taps: each group's button opens its first page, then
+Run `node tests/browser-tabs.cjs` with the same setup to check the Learn,
+Games and Pets groups with real taps: each group's button opens its first page, then
 the page last shown in it; every page's tab opens it; only the chosen group
 and page are pressed and only its shelf shows. On six screens, from a 320 px
 phone to a sideways tablet, the groups share a row, the shelf another (one
 row together on a sideways phone, two on its turned puzzle page), labels sit
 beside, under or hidden as expected, nothing is clipped or spills out of its
 tab, each group's word sits in the middle of its button, and the header is
-the same height for both groups (and no taller than 106 px on a sideways
+the same height for all three groups (and no taller than 106 px on a sideways
 phone, where the House map's tiles are at their 48 px minimum). Tapping
 Games or Puzzle on a finished puzzle leaves its celebration and name be, and
 a sideways phone has its one row before the pictures load.
 Run `node tests/browser-safe-area.cjs` with the same setup to check the grip
-band on every page: edge taps, swipes, drags, and wake taps do nothing, while
+band on every page, the pets' included: edge taps, swipes, drags, and wake taps do nothing, while
 tiles just inside it, a second hand's taps and scrolls, and puzzle drags still
 work in both orientations.
 Run `node tests/browser-puzzle-paint.cjs` with the same setup to check how much
@@ -891,6 +935,25 @@ six times. Each check is first shown its fault
 (movers painted into the page, the water redrawn, a scaled fish, slow frames).
 On the Pixel 8 Pro the same scene ran at about 60 fps; the tablet's frame rate
 is still unmeasured.
+Run `node tests/browser-pets.cjs` to play the Turtle, Puppy and Kittens tabs
+with real touches: each scene fits phones down to 320 px, the tablet and both
+sideways, clear of the grip band, with nothing scrolling; the puppy hops,
+rolls over for a belly rub (quick tummy taps do not stack its panting),
+fetches a thrown ball, eats its kibble, sniffs an empty bowl and whines
+again after a Feed pressed mid-sniff, and goes to kibble poured while a hand
+held the ball; a slow (400 ms) tap on the grass takes the puppy or the
+turtle all the way there; the turtle hides and peeks, stretches when stroked
+and eats a leaf in five bites; the kittens mew, fall asleep when full and
+wake again (a kitten dimmed mid-yawn sleeps a whole nap, one dimmed
+mid-wake drinks), and their mother purrs, dozes and trills. It also checks
+that a palm, resting or moving, and the grip band do nothing, that the
+kittens' empty floor is not play, that leaving the tab or dimming stops the
+loop and the purr, that petting keeps the screen awake, that every recording
+loads (a failed one is fetched again when wanted), plays and stops, that
+nothing drawn is cut off by its canvas in any pose, that the still parts are
+drawn once and that resting cats are drawn about eight times a second at
+most. `ONLY=layout,puppy,turtle,kittens,fingers,life,recordings,paint` runs
+some parts.
 
 ```bash
 python3 -m http.server 8642
@@ -904,6 +967,8 @@ Deploy: `vercel --prod` (static site, no configuration needed).
 Robot artwork in `images/robots/` is original, drawn in OpenMoji's style.
 Dinosaur puzzle cutouts are modified from the illustrations listed in
 [DINOSAUR_CREDITS.md](DINOSAUR_CREDITS.md) and keep their licenses.
+The pets' recorded sounds are cut from the recordings listed in
+[PETS_CREDITS.md](PETS_CREDITS.md) and keep their licenses.
 
 Animal artwork from [OpenMoji](https://openmoji.org) — the open-source
 emoji and icon project, licensed
