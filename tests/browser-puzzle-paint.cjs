@@ -4,7 +4,10 @@
 // the puzzle stays cheap to draw for the tablet's weak GPU, by counting the
 // drawing Chrome does rather than timing it: a carried bitmap's layer is about
 // the piece's own size, has no live SVG or filters, is not repeatedly rasterized, and
-// seating a piece redraws at most one screen's worth of the board. The carried
+// seating a piece redraws at most two screens' worth of tiles (the board and
+// the tray it left, at the drop and once more as it settles). A screen's worth
+// is measured, not assumed: Chrome's GPU raster tiles the page in strips as
+// wide as the screen, about four to a screen, not in 256 px squares. The carried
 // layer must also only translate. Chrome redraws a scaled layer as it moves
 // by fractions of a pixel, but not reliably enough to count, so its redraws
 // are reported and its transform is what is checked. Before trusting a clean
@@ -16,9 +19,8 @@
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 
-const TILE_PX = 256;
 const CATEGORIES = ["devtools.timeline", "disabled-by-default-devtools.timeline", "cc", "viz"];
-const LIMITS = { layerSpan: 1.5, rasters: 1 };
+const LIMITS = { layerSpan: 1.5, rasters: 1, screensPerSeat: 2 };
 // Each fault brings back one cause of the stutter on the tablet.
 const FAULTS = {
   // Pieces paint the whole picture under their masks.
@@ -28,8 +30,10 @@ const FAULTS = {
   // Reintroduce the masked SVG instead of the prepared bitmap.
   "live SVG carry": "/* Use the original SVG artwork. */",
   // Force repeated painting of the board, independent of SVG invalidation
-  // optimizations that differ between Chrome versions.
-  "repeated board repaint": "#puzzle-board { animation: repaint-board 40ms steps(1) infinite; } @keyframes repaint-board { from { background-color: #F0F; } to { background-color: #0F0; } }",
+  // optimizations that differ between Chrome versions. A shadow, not a
+  // background colour: Chrome animates that on the compositor without
+  // painting, and steps(1) between two colours never changed it anyway.
+  "repeated board repaint": "#puzzle-board { animation: repaint-board 80ms linear infinite; } @keyframes repaint-board { 0%, 49% { box-shadow: inset 0 0 0 2000px #F0F; } 50%, 100% { box-shadow: inset 0 0 0 2000px #0F0; } }",
   // The compositor draws the carried piece's shadow on every frame.
   "composited shadow": ".puzzle-piece.dragging { filter: drop-shadow(0 12px 10px rgba(20, 18, 39, 0.3)); }",
 };
@@ -102,6 +106,25 @@ function traceEvents(buffer) {
       return currentPuzzle.name;
     }, [kind, name]);
     await page.evaluate(() => puzzleArtReady);
+    await wait(500);
+    // A screen's worth of tiles: what one repaint of the whole page redraws
+    // (the page's own layer has the most), before any fault adds painting.
+    // On a busy machine the repaint can come late, so it is tried again.
+    let screenTiles = 0;
+    for (let attempt = 0; attempt < 3 && !screenTiles; attempt += 1) {
+      const fullRepaint = await traced(async () => {
+        await page.evaluate((k) => { document.body.style.backgroundColor = k % 2 ? "#FFF6DC" : "#FFF6DB"; }, attempt);
+        await wait(800);
+        return {};
+      });
+      const tilesByLayer = {};
+      fullRepaint.events.filter((event) => event.name === "RasterTask").forEach((event) => {
+        tilesByLayer[event.args.tileData.layerId] = (tilesByLayer[event.args.tileData.layerId] || 0) + 1;
+      });
+      screenTiles = Math.max(0, ...Object.values(tilesByLayer));
+    }
+    await page.evaluate(() => { document.body.style.backgroundColor = ""; });
+    assert.ok(screenTiles > 0, "a whole-page repaint redraws tiles");
     if (fault) await page.addStyleTag({ content: FAULTS[fault] });
     if (fault === "whole picture" || fault === "live SVG carry") {
       await page.evaluate(() => [...puzzleTray.children].forEach((piece) => puzzleDragArtwork.delete(piece)));
@@ -172,11 +195,10 @@ function traceEvents(buffer) {
       return { layer: await layerOf("document") };
     });
     assert.equal(await page.locator(".puzzle-slot.filled").count(), 4, "the carried piece and three more seat");
-    const rootTiles = Math.ceil(seated.layer.width / TILE_PX) * Math.ceil(seated.layer.height / TILE_PX);
     const drops = seated.events.filter((event) => event.name === "EventDispatch" && event.args.data.type === "pointerup");
     assert.equal(drops.length, 3, "three drops traced");
     const seat = {
-      rootTiles,
+      screenTiles,
       tilesPerSeat: drops.map((drop) => seated.events.filter((event) => event.name === "RasterTask"
         && event.args.tileData.layerId === Number(seated.layer.layerId)
         && event.ts >= drop.ts && event.ts < drop.ts + 500000).length),
@@ -192,7 +214,7 @@ function traceEvents(buffer) {
     if (!carry.translates) found.push("translates");
     if (!carry.bitmap) found.push("bitmap");
     if (carry.liveFilters) found.push("liveFilters");
-    if (seat.tilesPerSeat.some((tiles) => tiles > seat.rootTiles)) found.push("tilesPerSeat");
+    if (seat.tilesPerSeat.some((tiles) => tiles > LIMITS.screensPerSeat * seat.screenTiles)) found.push("tilesPerSeat");
     return found;
   }
 
@@ -214,8 +236,8 @@ function traceEvents(buffer) {
     assert.ok(clean.carry.bitmap, "the moving copy uses prepared bitmap artwork");
     assert.equal(clean.carry.liveFilters, 0, "no live filter on the moving artwork");
     assert.ok(clean.carry.rasters <= LIMITS.rasters, `carrying does not repeatedly rasterize the artwork: ${clean.carry.rasters}`);
-    assert.ok(clean.seat.tilesPerSeat.every((tiles) => tiles <= clean.seat.rootTiles),
-      `a seat redraws at most one screen of the board: ${clean.seat.tilesPerSeat} of ${clean.seat.rootTiles} tiles`);
+    assert.ok(clean.seat.tilesPerSeat.every((tiles) => tiles <= LIMITS.screensPerSeat * clean.seat.screenTiles),
+      `a seat redraws at most ${LIMITS.screensPerSeat} screens' worth: ${clean.seat.tilesPerSeat} tiles, ${clean.seat.screenTiles} to a screen`);
     console.log(JSON.stringify({ passed: true, limits: LIMITS, clean, faults }, null, 2));
   } finally {
     await browser.close();

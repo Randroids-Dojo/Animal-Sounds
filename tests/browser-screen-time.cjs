@@ -211,7 +211,10 @@ const { join } = require("node:path");
     await checkReset();
     assert.equal(await page.evaluate(() => idleDim.hidden), true, "the reset wakes the screen");
     assert.deepEqual(await hold(), { on: false, shown: false, value: "1" }, "the countdown goes away");
-    assert.equal(await page.evaluate(() => countingSince), null, "the hold is not counted as play");
+    // Play counts again from the reset on (the screen is awake, so the next
+    // second's tick starts counting), never from during the hold.
+    const counting = await page.evaluate(() => countingSince);
+    assert.ok(counting === null || counting >= began + 29900, `the hold is not counted as play: counting since ${counting === null ? "nothing" : `${counting - began} ms into the hold`}`);
 
     // Fingers left where they are do not reset the next break; they must lift.
     await lockBreak();

@@ -76,34 +76,42 @@ async function openWords(browser, viewport = TABLET) {
   });
 
   // Fingers down, by id; touchEnd lifts only the listed fingers.
+  // at: when the glass sensed the touch (ms since the epoch). Without it the
+  // browser stamps each touch when it arrives, so a busy machine's late
+  // deliveries change how fast a finger seems to move.
   const down = new Map();
-  const send = (type, points) => cdp.send("Input.dispatchTouchEvent", {
+  const send = (type, points, at) => cdp.send("Input.dispatchTouchEvent", {
     type,
     touchPoints: points.map((point) => ({ radiusX: 8, radiusY: 8, force: 1, ...point })),
+    ...(at === undefined ? {} : { timestamp: at / 1000 }),
   });
-  const press = async (id, point, extra = {}) => {
+  const press = async (id, point, extra = {}, at = undefined) => {
     down.set(id, { ...point, id, ...extra });
-    await send("touchStart", [...down.values()]);
+    await send("touchStart", [...down.values()], at);
   };
-  const shift = async (id, point, extra = {}) => {
+  const shift = async (id, point, extra = {}, at = undefined) => {
     down.set(id, { ...down.get(id), ...point, ...extra });
-    await send("touchMove", [...down.values()]);
+    await send("touchMove", [...down.values()], at);
   };
-  const lift = async (id) => {
+  const lift = async (id, at = undefined) => {
     const point = down.get(id);
     down.delete(id);
-    await send("touchEnd", [point]);
+    await send("touchEnd", [point], at);
   };
   const line = (from, to, steps) => Array.from({ length: steps }, (_, i) => ({
     x: from.x + (to.x - from.x) * (i + 1) / steps,
     y: from.y + (to.y - from.y) * (i + 1) / steps,
   }));
-  // Moves paced like a 60 Hz digitizer.
-  const glide = async (id, points, gap = 16) => {
+  // Moves paced like a 60 Hz digitizer. Given the time of the touch before
+  // them, the moves are also stamped gap ms apart, as a digitizer stamps
+  // them, however late each one arrives; returns the last one's time.
+  const glide = async (id, points, gap = 16, at = undefined) => {
     for (const point of points) {
-      await shift(id, point);
+      if (at !== undefined) at += gap;
+      await shift(id, point, {}, at);
       await wait(gap);
     }
+    return at;
   };
   const debug = () => page.evaluate(() => wordBoard.debug());
   const toScreen = (state, point) => ({ x: state.origin.left + point.x, y: state.origin.top + point.y });
@@ -531,20 +539,45 @@ async function checkThrow(browser) {
   let state = await words.debug();
   const letter = state.letters[0];
   const arena = state.geometry.arena;
-  // Clear the others out of the way along the bottom first.
+  // Every frame from the moment it is let go, where the letter is. (Let go
+  // beside the table's side, it may fly up off the table, be pulled back
+  // down and knock into others, ending up near where it was let go, so only
+  // the way it travelled shows that it slid on.)
+  await page.evaluate((index) => {
+    window.thrown = { trail: [] };
+    // After the board's own handler has let go of the letter.
+    addEventListener("pointerup", () => {
+      const at = () => wordBoard.debug().letters.find((other) => other.index === index);
+      window.thrown.released = at();
+      const follow = () => {
+        const now = at();
+        window.thrown.trail.push({ x: now.x, y: now.y });
+        if (wordBoard.debug().running) requestAnimationFrame(follow);
+      };
+      requestAnimationFrame(follow);
+    }, { once: true });
+  }, letter.index);
+  // Clear the others out of the way along the bottom first. Stamped as a
+  // digitizer would, so the letter is let go mid-swipe at the same speed
+  // however slowly the touches arrive.
   const from = words.toScreen(state, letter);
   const release = words.toScreen(state, { x: (arena.left + arena.right) / 2, y: arena.bottom - letter.hy - 4 });
-  await words.press(1, from);
-  await words.glide(1, words.line(from, release, 10));
+  let at = Date.now();
+  await words.press(1, from, {}, at);
+  at = await words.glide(1, words.line(from, release, 10), 16, at);
   const throwTo = { x: release.x + 120, y: release.y - 160 };
-  await words.glide(1, words.line(release, throwTo, 6), 8);
-  await words.lift(1);
-  const lifted = await words.debug();
-  const thrown = lifted.letters.find((other) => other.index === letter.index);
+  at = await words.glide(1, words.line(release, throwTo, 6), 8, at);
+  await words.lift(1, at + 8);
   state = await words.settled();
   const rested = state.letters.find((other) => other.index === letter.index);
-  const slid = Math.hypot(rested.x - thrown.x, rested.y - thrown.y);
-  assert.ok(slid > 30, `a thrown letter slides on: ${Math.round(slid)} px`);
+  const { released, trail } = await page.evaluate(() => window.thrown);
+  assert.ok(released.y - released.hy >= arena.top - 0.5, `the letter is let go on the table: ${JSON.stringify(released)}`);
+  // It leaves the finger moving the way the finger went (up and to the
+  // right), not put down still and then knocked along by the others.
+  const speed = Math.hypot(released.vx, released.vy);
+  assert.ok(speed >= 300 && released.vx > 0 && released.vy < 0, `a thrown letter leaves the finger moving with it: ${JSON.stringify([released.vx, released.vy])} px/s`);
+  const slid = trail.reduce((sum, point, i) => sum + Math.hypot(point.x - (trail[i - 1] || released).x, point.y - (trail[i - 1] || released).y), 0);
+  assert.ok(slid > 30, `a thrown letter slides on: ${Math.round(slid)} px from where it was let go, at ${Math.round(speed)} px/s`);
   assert.ok(rested.x + rested.hx <= arena.right + 0.5 && rested.y - rested.hy >= arena.top - 0.5, "and stays on the table");
   await noneOffTable(page, "throw");
   assert.deepEqual(words.errors, []);
@@ -820,6 +853,27 @@ async function checkLifecycle(browser) {
 async function checkStack(browser) {
   const words = await openWords(browser, { label: "phone sideways", width: 800, height: 412 });
   const { page } = words;
+  // Which two letters, or which letter and the table's side, each knock
+  // heard came from. (The board sounds a frame's knocks right after working
+  // them out.) On a crowded table the dropped letter can set off knocks
+  // between several pairs, each once; a rattle is the same two knocking
+  // again and again.
+  await page.evaluate(() => {
+    const advance = WordGame.advance;
+    WordGame.advance = (bodies, ...rest) => {
+      const events = advance(bodies, ...rest);
+      window.frameKnocks = events.map((event) => (event.type === "wall"
+        ? `${bodies.indexOf(event.body)} and the side`
+        : [bodies.indexOf(event.a), bodies.indexOf(event.b)].sort((p, q) => p - q).join(" and ")));
+      return events;
+    };
+    const bump = wordSounds.bump;
+    window.heardKnocks = [];
+    wordSounds.bump = (...args) => {
+      window.heardKnocks.push([...new Set(window.frameKnocks)]);
+      return bump(...args);
+    };
+  });
   const results = [];
   for (let attempt = 0; attempt < 6; attempt += 1) {
     await words.force("LION");
@@ -833,16 +887,27 @@ async function checkStack(browser) {
     // Drop a letter that cannot seat there: an extra, which fits nowhere.
     const top = state.letters.find((letter) => letter.extra);
     const over = { x: below.x + [0, 4, -8][attempt % 3], y: Math.min(board.y + board.height - 6, arena.top - top.hy - 4) };
-    await words.carry(top, words.toScreen(state, over));
     // Only what happens after it is let go: the carry up to the board may
-    // push other letters on the way, and those knocks are real.
-    await words.clearSounds();
+    // push other letters on the way, and those knocks are real, so it is
+    // held there until they have stopped, then let go still.
+    const start = words.toScreen(state, top);
+    const held = words.toScreen(state, over);
+    await words.press(1, start);
+    await words.glide(1, words.line(start, held, 14));
+    await words.until(`attempt ${attempt}: the letters it pushed come to rest`, (value) => value.letters.every((letter) => (letter.index === top.index
+      ? letter.mode === "held" && Math.abs(value.origin.left + letter.x - held.x) < 1 && Math.abs(value.origin.top + letter.y - held.y) < 1
+      : letter.mode === "free" && !letter.vx && !letter.vy && !letter.pause)), 4000);
+    await wait(120);
+    await page.evaluate(() => { window.heardKnocks.length = 0; });
     const started = Date.now();
+    await words.lift(1);
     state = await words.settled();
-    const knocks = (await words.sounds()).filter((name) => name === "bump").length;
-    results.push({ ms: Date.now() - started, knocks });
+    const heard = await page.evaluate(() => window.heardKnocks);
+    const times = {};
+    heard.flat().forEach((pair) => { times[pair] = (times[pair] || 0) + 1; });
+    results.push({ ms: Date.now() - started, knocks: heard.length, most: Math.max(0, ...Object.values(times)) });
     assert.ok(Date.now() - started < 3000, `attempt ${attempt}: the letters settle: ${JSON.stringify(results)}`);
-    assert.ok(knocks <= 3, `attempt ${attempt}: a knock or two, not a rattle: ${JSON.stringify(results)}`);
+    assert.ok(Object.values(times).every((count) => count <= 2), `attempt ${attempt}: a knock or two, not a rattle: ${JSON.stringify({ heard, letters: state.letters.map(({ index, char }) => `${index} ${char}`) })}`);
     assert.ok(state.letters.every((letter) => letter.mode === "free"), `attempt ${attempt}: nothing seated by accident`);
     for (const letter of state.letters) assert.ok(letter.y - letter.hy >= arena.top - 0.5, `attempt ${attempt}: ${letter.char} on the table: ${JSON.stringify({ arena, letters: state.letters.map(({ char, x, y, hx, hy, mode }) => ({ char, x, y, hx, hy, mode })) })}`);
   }
@@ -934,9 +999,18 @@ async function checkKnocked(browser) {
   await wait(50);
   const from = words.toScreen(state, pusher);
   await words.press(2, from);
-  await words.glide(2, words.line(from, words.toScreen(state, { x: Math.min(arena.right - pusher.hx, rested.x + 3 * rested.hx), y: rested.y }), 6), 12);
+  const to = { x: Math.min(arena.right - pusher.hx, rested.x + 3 * rested.hx), y: rested.y };
+  await words.glide(2, words.line(from, words.toScreen(state, to), 6), 12);
+  // The pushing finger stays still until the knocked letter has come to
+  // rest, so the letter cannot bounce off the table's side back under the
+  // resting finger: it comes to rest against the letter that knocked it.
+  // Then that finger lets go, still, so its letter is not thrown.
+  await words.until("the knocked letter comes to rest", (value) => value.letters.every((letter) => (letter.index === pusher.index
+    ? letter.mode === "held" && Math.abs(letter.x - to.x) < 1 && Math.abs(letter.y - to.y) < 1
+    : letter.mode === "free" && !letter.vx && !letter.vy && !letter.pause)), 4000);
+  await wait(120);
   await words.lift(2);
-  await words.until("the knocked letter comes to rest", (value) => !value.running, 4000);
+  await words.until("everything is at rest", (value) => !value.running, 4000);
   state = await words.debug();
   const knocked = state.letters.find((letter) => letter.index === rested.index);
   const reach = (letter) => Math.abs(finger.x - state.origin.left - letter.x) <= letter.hx + 14 && Math.abs(finger.y - state.origin.top - letter.y) <= letter.hy + 14;
@@ -988,35 +1062,113 @@ async function checkShort(browser) {
   return results;
 }
 
+// Pins the first letter of BEAR against the table's right side and brings
+// the second up against it with a finger, level with it, then eases that
+// finger off until the two just touch. Returns where the finger rests, still
+// down, or, with the finger lifted, what kept the letters from being set up.
+async function pressAgainstSide(words) {
+  await words.force("BEAR");
+  let state = await words.settled();
+  const { arena } = state.geometry;
+  const [pinned, pressing] = state.letters;
+  const find = (value, letter) => value.letters.find((other) => other.index === letter.index);
+  // Until the pressing letter is at its finger (or, if the finger has not
+  // yet moved far enough to pick it up, still) and every loose letter has
+  // stopped.
+  const still = (label, finger) => words.until(label, (value) => value.letters.every((letter) => (letter.index === pressing.index && letter.mode === "held"
+    ? Math.abs(value.origin.left + letter.x - finger.x) < 1 && Math.abs(value.origin.top + letter.y - finger.y) < 1
+    : letter.mode === "free" && !letter.vx && !letter.vy && !letter.pause)), 4000);
+  const miss = async (problem) => {
+    await words.lift(1);
+    await words.settled();
+    return { problem };
+  };
+  await words.carry(pinned, words.toScreen(state, { x: arena.right - pinned.hx, y: (arena.top + arena.bottom) / 2 }));
+  state = await words.settled();
+  // A letter it pushed ahead of it may have ended up between it and the side.
+  if (find(state, pinned).x + pinned.hx < arena.right - 0.5) return { problem: { pinned: find(state, pinned) } };
+  // Bring the pressing letter onto the pinned one's row, 4 px clear of it
+  // (too narrow a gap for any letter to lie in). It comes onto that row only
+  // from above or below, in the lane beside the pinned letter, so it neither
+  // catches the pinned letter on a corner nor shoves another letter along
+  // the row into it. Letters it pushes on the way may still knock the pinned
+  // one along the side, so follow it until the two are side by side.
+  let from = words.toScreen(state, find(state, pressing));
+  await words.press(1, from);
+  for (let tries = 0; ; tries += 1) {
+    const against = find(state, pinned);
+    const beside = words.toScreen(state, { x: against.x - against.hx - pressing.hx - 4, y: against.y });
+    if (Math.abs(beside.x - from.x) < 0.5 && Math.abs(beside.y - from.y) < 0.5) break;
+    if (tries === 5) return miss({ beside: { against, pressing: find(state, pressing) } });
+    const route = [];
+    // On the pinned letter's row, left of the lane: off the row first.
+    const row = against.hy + pressing.hy + 2;
+    if (from.x < beside.x - 0.5 && Math.abs(from.y - beside.y) < row) {
+      const ys = [from.y < beside.y ? -1 : 1, from.y < beside.y ? 1 : -1].map((side) => beside.y + side * row);
+      const top = state.origin.top + arena.top + pressing.hy;
+      const bottom = state.origin.top + arena.bottom - pressing.hy;
+      const off = ys.find((y) => y >= top && y <= bottom);
+      if (off !== undefined) route.push({ x: from.x, y: off });
+    }
+    route.push({ x: beside.x, y: (route.at(-1) || from).y }, beside);
+    for (const to of route) {
+      const distance = Math.hypot(to.x - from.x, to.y - from.y);
+      if (distance < 0.5) continue;
+      // About 500 px/s, so the letters it pushes do not fly far.
+      await words.glide(1, words.line(from, to, Math.max(4, Math.ceil(distance / 8))));
+      state = await still("the pressing letter stops beside the pinned one", to);
+      from = to;
+    }
+  }
+  let against = find(state, pinned);
+  // Then straight across into it, pressing it 6 px deep against the table's
+  // side (where it ends up even if a knock on the way moved it off).
+  const press = words.toScreen(state, { x: arena.right - 2 * against.hx - pressing.hx + 6, y: against.y });
+  await words.glide(1, words.line(from, press, 8));
+  state = await still("the letters are pressed together", press);
+  against = find(state, pinned);
+  const pressed = find(state, pressing);
+  if (against.x + against.hx < arena.right - 0.5 || pressed.mode !== "held" || Math.abs(pressed.y - against.y) >= 1
+    || pressed.x + pressed.hx - (against.x - against.hx) <= 4) return miss({ pressed, against });
+  // The fingertip eases off until the two just touch, so that each tremble
+  // parts them by a pixel or two and pushes them back together, and pushes
+  // the pinned one back against the side.
+  const touch = { x: press.x - 6, y: press.y };
+  await words.glide(1, words.line(press, touch, 4));
+  await still("the fingertip rests where the letters touch", touch);
+  return { touch };
+}
+
 // A fingertip trembling as it presses one letter against another lying at
 // the table's side makes one knock, not a rattle.
 async function checkTremble(browser) {
   const words = await openWords(browser, TABLET);
   const { page } = words;
-  await words.force("BEAR");
-  let state = await words.settled();
-  const { arena } = state.geometry;
-  const [pinned, pressing] = state.letters;
-  await words.carry(pinned, words.toScreen(state, { x: arena.right - pinned.hx, y: (arena.top + arena.bottom) / 2 }));
-  state = await words.settled();
-  const against = state.letters.find((letter) => letter.index === pinned.index);
-  const from = words.toScreen(state, state.letters.find((letter) => letter.index === pressing.index));
-  const press = words.toScreen(state, { x: against.x - against.hx - pressing.hx + 6, y: against.y });
-  await words.press(1, from);
-  await words.glide(1, words.line(from, press, 16));
-  await wait(200);
+  // On a crowded table the letters cannot always be set up as wanted (a
+  // letter pushed on the way can end up wedged between the pinned one and
+  // the side); then a new word is dealt and the setup tried again. The
+  // rattle is checked once, on the first good setup.
+  const problems = [];
+  let touch = null;
+  while (!touch) {
+    const setup = await pressAgainstSide(words);
+    touch = setup.touch;
+    if (!touch) problems.push(setup.problem);
+    assert.ok(touch || problems.length < 3, `the letters can be pressed together at the table's side: ${JSON.stringify(problems)}`);
+  }
   await words.clearSounds();
   for (let i = 0; i < 240; i += 1) {
-    await words.shift(1, { x: press.x + 2 * Math.sin(i * 1.7), y: press.y + 2 * Math.cos(i * 2.3) });
+    await words.shift(1, { x: touch.x + 2 * Math.sin(i * 1.7), y: touch.y + 2 * Math.cos(i * 2.3) });
     await wait(16);
   }
   const knocks = (await words.sounds()).filter((name) => name === "bump");
   await words.lift(1);
   await words.settled();
-  assert.deepEqual(knocks, [], "no rattle while pressed with a trembling finger");
+  assert.deepEqual(knocks, [], `no rattle while pressed with a trembling finger${problems.length ? ` (set up on try ${problems.length + 1}: ${JSON.stringify(problems)})` : ""}`);
   await noneOffTable(page, "tremble");
   assert.deepEqual(words.errors, []);
   await words.context.close();
+  return { setups: problems.length + 1 };
 }
 
 (async () => {
@@ -1037,7 +1189,7 @@ async function checkTremble(browser) {
     if (runs("quick")) await checkQuick(browser);
     if (runs("knocked")) await checkKnocked(browser);
     if (runs("short")) report.short = await checkShort(browser);
-    if (runs("tremble")) await checkTremble(browser);
+    if (runs("tremble")) report.tremble = await checkTremble(browser);
     console.log(JSON.stringify({ passed: true, evidence, ...report }, null, 2));
   } finally {
     await browser.close();

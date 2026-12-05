@@ -97,7 +97,9 @@
       puzzlePlaced === 1 && matchingSlot.contains(piece) && loosePiece.style.cssText === loosePosition
       && puzzleScreen.querySelectorAll(".puzzle-piece").length === 9 && puzzleDrags.size === 0);
     const completedAnimal = currentPuzzle;
-    for (const remaining of puzzleScreen.querySelectorAll(".puzzle-piece:not(:disabled)")) {
+    // Top of the pile first: the loose piece lies over the tray piece that
+    // took its place, and a touch there picks up the loose one.
+    for (const remaining of [...puzzleScreen.querySelectorAll(".puzzle-piece:not(:disabled)")].reverse()) {
       start(remaining);
       const slot = puzzleBoard.querySelector(`.puzzle-slot[data-index="${remaining.dataset.index}"]`);
       fire(remaining, "pointerup", center(slot));
