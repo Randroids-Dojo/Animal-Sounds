@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A friendly little fly. Original artwork. -->
+  <g stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="25" cy="24" rx="12" ry="9" fill="#DDF3FF" transform="rotate(-25 25 24)"/>
+    <ellipse cx="47" cy="24" rx="12" ry="9" fill="#DDF3FF" transform="rotate(25 47 24)"/>
+    <ellipse cx="36" cy="42" rx="13" ry="15" fill="#5C6B7A"/>
+    <path d="M24 46l-8 6M48 46l8 6M26 54l-6 8M46 54l6 8" fill="none"/>
+    <circle cx="36" cy="32" r="10" fill="#7C8B99"/>
+  </g>
+  <circle cx="32" cy="31" r="3.5" fill="#FFFFFF"/>
+  <circle cx="40" cy="31" r="3.5" fill="#FFFFFF"/>
+  <circle cx="33" cy="31" r="1.8" fill="#3B3560"/>
+  <circle cx="41" cy="31" r="1.8" fill="#3B3560"/>
+</svg>

@@ -161,6 +161,8 @@ const fishFollowers = new Map();
 let fishLeadEndedAt = 0;
 let fishTalking = false;
 let fishTalkTimer = null;
+let petTalking = false;
+let petTalkTimer = null;
 // The tank's sounds still playing, so leaving the tank can stop them.
 const fishSoundNodes = new Set();
 let wordBoard = null;
@@ -623,7 +625,7 @@ function commitBestTileTap() {
     !candidates.length
     || !overlay.hidden
     || !timeLimit.hidden
-    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "puppy", "turtle"].includes(document.body.dataset.page)
+    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "puppy", "turtle", "kittens"].includes(document.body.dataset.page)
   ) return;
 
   const winner = candidates.sort(TouchIntent.compareTapCandidates)[0];
@@ -688,6 +690,68 @@ function bindTileInput(tile, animal) {
     recordInteraction();
     play(animal, { x: event.clientX, y: event.clientY });
   });
+}
+
+// A tab answers its own finger's tap: browsers make no click for a tap
+// while another finger is down anywhere (a thumb on the grip band, a hand on
+// a tile, a piece or a letter being carried), and while a finger scrolls the
+// page they send a new finger no pointer events at all, only touch events.
+// A child holding the tablet often has a finger down, so touches are read
+// as touches. A palm, a slide or a long press opens nothing, as on the
+// tiles. Mouse, keyboard and assistive clicks still come as clicks.
+const tabTouches = new Map();
+let suppressTabClicksUntil = 0;
+
+// A touch as TouchIntent reads a pointer event.
+function touchContact(event, touch) {
+  return {
+    pointerId: touch.identifier,
+    clientX: touch.clientX,
+    clientY: touch.clientY,
+    timeStamp: event.timeStamp,
+    width: 2 * (touch.radiusX || 0),
+    height: 2 * (touch.radiusY || 0),
+  };
+}
+
+function bindTabInput(tab, open) {
+  tab.addEventListener("touchstart", (event) => {
+    for (const touch of event.changedTouches) {
+      tabTouches.set(touch.identifier, { tab, open, candidate: TouchIntent.beginCandidate(touchContact(event, touch)) });
+    }
+  }, { passive: true });
+  tab.addEventListener("touchmove", (event) => {
+    for (const touch of event.changedTouches) {
+      const tap = tabTouches.get(touch.identifier);
+      if (tap) TouchIntent.updateCandidate(tap.candidate, touchContact(event, touch));
+    }
+  }, { passive: true });
+  tab.addEventListener("touchend", endTabTouches, { passive: true });
+  tab.addEventListener("touchcancel", endTabTouches, { passive: true });
+  tab.addEventListener("click", (event) => {
+    if (event.pointerType === "touch") return;
+    // A WebView that leaves out the click's pointer type still gets no
+    // second switch from the click after a touch.
+    if (!event.pointerType && event.detail !== 0 && Date.now() < suppressTabClicksUntil) return;
+    open();
+  });
+}
+
+function endTabTouches(event) {
+  for (const touch of event.changedTouches) {
+    const tap = tabTouches.get(touch.identifier);
+    if (!tap) continue;
+    tabTouches.delete(touch.identifier);
+    suppressTabClicksUntil = Date.now() + 800;
+    if (event.type !== "touchend") continue;
+    const contact = touchContact(event, touch);
+    TouchIntent.updateCandidate(tap.candidate, contact);
+    // Nothing behind the dim, a break or a video changes.
+    if (!idleDim.hidden || !timeLimit.hidden || !overlay.hidden) continue;
+    if (!pointIsInside(tap.tab, contact.clientX, contact.clientY)) continue;
+    if (!TouchIntent.isPlausibleTap(tap.candidate, contact.timeStamp, touchLimits)) continue;
+    tap.open();
+  }
 }
 
 function renderAlphabet(groups) {
@@ -1859,12 +1923,8 @@ fishTankElement.addEventListener("pointerdown", beginFishFollower);
 wordsScreen.addEventListener("pointerdown", beginWordDrag);
 houseScreen.addEventListener("pointerdown", beginHouseDrag);
 petScreens.forEach((screen) => screen.addEventListener("pointerdown", beginPetTouch));
-pageTabs.forEach((tab) => {
-  tab.addEventListener("click", () => showPage(tab.dataset.pageTarget));
-});
-groupTabs.forEach((tab) => {
-  tab.addEventListener("click", () => showPage(groupPages[tab.dataset.groupTarget]));
-});
+pageTabs.forEach((tab) => bindTabInput(tab, () => showPage(tab.dataset.pageTarget)));
+groupTabs.forEach((tab) => bindTabInput(tab, () => showPage(groupPages[tab.dataset.groupTarget])));
 document.addEventListener("lostpointercapture", (event) => {
   wordBoard?.lostCapture(event);
   houseBoard?.lostCapture(event);
@@ -2307,18 +2367,42 @@ const houseSounds = {
 
 // ---------- Pets ----------
 
+// Each play pet is saved on this device, like the goldfish (pet-care.js).
+const PET_KEYS = { puppy: "animal-sounds-puppy-v1", turtle: "animal-sounds-turtle-v1", kittens: "animal-sounds-kittens-v1" };
+
+// A pet's line in Randy's voice (pet-talk.js), as the fish's are said.
+function sayForPet(line) {
+  clearTimeout(petTalkTimer);
+  petTalking = true;
+  petTalkTimer = setTimeout(() => { petTalking = false; }, 8000);
+  speak(line.text, {
+    audioPath: line.audio,
+    onStop: () => {
+      clearTimeout(petTalkTimer);
+      petTalking = false;
+    },
+  });
+}
+
 function createPetBoards() {
   const shared = {
     touchLimits,
     dragSlop: DRAG_SLOP_PX,
     played: () => recordInteraction(),
     reducedMotion,
+    say: sayForPet,
+    talking: () => petTalking,
   };
   const screen = (page) => document.getElementById(`${page}-screen`);
+  // Without storage a pet lasts the visit.
+  const saved = (page) => ({
+    load: () => JSON.parse(localStorage.getItem(PET_KEYS[page])),
+    save: (state) => localStorage.setItem(PET_KEYS[page], JSON.stringify(state)),
+  });
   petBoards = {
-    puppy: Puppy.create({ ...shared, screen: screen("puppy"), sound: petSounds.puppy }),
-    turtle: Turtle.create({ ...shared, screen: screen("turtle"), sound: petSounds.turtle }),
-    kittens: Kittens.create({ ...shared, screen: screen("kittens"), sound: petSounds.kittens }),
+    puppy: Puppy.create({ ...shared, ...saved("puppy"), screen: screen("puppy"), sound: petSounds.puppy }),
+    turtle: Turtle.create({ ...shared, ...saved("turtle"), screen: screen("turtle"), sound: petSounds.turtle }),
+    kittens: Kittens.create({ ...shared, ...saved("kittens"), screen: screen("kittens"), sound: petSounds.kittens }),
   };
   petScreens.forEach((one) => {
     const page = one.id.replace(/-screen$/, "");
@@ -2354,7 +2438,7 @@ function beginPetTouch(event) {
 // sound with no recording, or one still loading, is made on the spot; one
 // that failed to load is tried again the next time it is wanted.
 const PET_CLIPS = [
-  "puppy-yip", "puppy-bark", "puppy-pant", "puppy-whine", "turtle-munch",
+  "puppy-yip", "puppy-bark", "puppy-pant", "puppy-whine", "turtle-munch", "frog-ribbit",
   "kitten-mew-1", "kitten-mew-2", "kitten-mew-3", "cat-purr",
 ];
 const petClipBuffers = new Map();
@@ -2479,6 +2563,20 @@ function petPurr({ volume = 0.12, rate = 25, cutoff = 260, length = null } = {})
 
 let stopMotherPurr = null;
 
+// Every pet's game sounds, as the rings': a chime that climbs a scale with
+// each point, a soft falling note when time runs out, and a little fanfare
+// for a new best.
+const petGameSounds = {
+  point: (score) => {
+    const steps = [0, 2, 4, 5, 7, 9, 11, 12];
+    const frequency = 587.33 * 2 ** (steps[(score - 1) % steps.length] / 12);
+    tone("sine", frequency, frequency * 1.01, 0.22, 0.1);
+    tone("sine", frequency * 2, frequency * 2.02, 0.16, 0.04, 0.05);
+  },
+  miss: () => tone("triangle", 392, 262, 0.35, 0.07),
+  best: () => [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => tone("sine", frequency, frequency, 0.3, 0.08, 0.35 + index * 0.12)),
+};
+
 // Every sound is quiet and short; none of them buzz.
 const petSounds = {
   puppy: {
@@ -2518,6 +2616,16 @@ const petSounds = {
       tone("sine", 1700, 2400, 0.08, 0.045);
       tone("sine", 2300, 1600, 0.09, 0.04, 0.08);
     },
+    // Into the tub, and the bubbles in it.
+    splash: () => noise(0.35, 0.05, { filter: "bandpass", frequency: 1800, q: 0.7 }),
+    bubble: () => tone("sine", 500 + Math.random() * 500, 1400 + Math.random() * 600, 0.06, 0.03),
+    // A shake that sprays the water off.
+    shake: () => noise(0.7, 0.04, { filter: "highpass", frequency: 2400, wobble: 14 }),
+    // A bone pokes up, and earth flies as it is dug.
+    pop: () => tone("sine", 300, 700, 0.09, 0.05),
+    dig: () => {
+      for (let index = 0; index < 5; index += 1) noise(0.05, 0.05, { delay: index * 0.12, filter: "lowpass", frequency: 900 });
+    },
   },
   turtle: {
     hide: () => {
@@ -2536,6 +2644,22 @@ const petSounds = {
     },
     drop: () => noise(0.1, 0.035, { filter: "highpass", frequency: 2800 }),
     rustle: () => noise(0.4, 0.03, { filter: "bandpass", frequency: 2600, q: 0.8 }),
+    // The frog: its "ribbit", and a drop of water as it lands on a pad.
+    ribbit: () => {
+      if (playPetClip("frog-ribbit", { volume: 0.7 })) return;
+      [[0, 0.2], [0.27, 0.11]].forEach(([delay, duration]) => {
+        petVoice({ type: "square", curve: [[0, 520], [1, 440]], duration, volume: 0.12, delay, formants: [[1500, 3, 1], [2600, 4, 0.4]], vibrato: 38, depth: 90 });
+      });
+    },
+    plip: () => tone("sine", 700, 1500, 0.07, 0.045),
+    // The sun comes out: a warm rising chime.
+    sun: () => [392, 523.25, 659.25].forEach((frequency, index) => tone("sine", frequency, frequency * 1.005, 0.4, 0.05, index * 0.1)),
+    // A fly buzzing in, or away.
+    buzz: () => tone("sawtooth", 210, 240, 0.35, 0.012),
+    // The frog's tongue: a quick thwip.
+    snap: () => tone("triangle", 900, 260, 0.08, 0.05),
+    // Moss all gone: a sparkle.
+    shiny: () => [1318.5, 1568, 2093].forEach((frequency, index) => tone("sine", frequency, frequency, 0.18, 0.035, index * 0.07)),
     happy: () => {
       tone("sine", 660, 990, 0.12, 0.05);
       tone("sine", 880, 1320, 0.14, 0.045, 0.1);
@@ -2543,6 +2667,19 @@ const petSounds = {
     step: () => tone("triangle", 190, 140, 0.04, 0.012),
   },
   kittens: {
+    // The mother's dinner set down, and eaten.
+    bowl: () => {
+      tone("triangle", 1400, 1380, 0.08, 0.04);
+      tone("triangle", 1800, 1780, 0.1, 0.03, 0.06);
+    },
+    munch: () => noise(0.06, 0.05, { filter: "bandpass", frequency: 2200, q: 0.9 }),
+    // The yarn rolling, and a paw on it.
+    roll: () => noise(0.6, 0.025, { filter: "lowpass", frequency: 500, wobble: 6 }),
+    bat: () => tone("sine", 420, 300, 0.06, 0.04),
+    // A kitten pops up out of its basket.
+    pop: () => tone("sine", 360, 820, 0.1, 0.05),
+    // Fur brushed smooth: a sparkle.
+    shiny: () => [1318.5, 1568, 2093].forEach((frequency, index) => tone("sine", frequency, frequency, 0.18, 0.035, index * 0.07)),
     mew: (index, pitch = 1) => {
       if (playPetClip(`kitten-mew-${index + 1}`, { volume: 0.75 })) return;
       petVoice({ curve: [[0, 620 * pitch], [0.35, 1080 * pitch], [1, 720 * pitch]], duration: 0.42, volume: 0.3, formants: [[950 * pitch, 3, 1], [2500 * pitch, 5, 0.5]], vibrato: 6, depth: 18, attack: 0.03 });
@@ -2587,6 +2724,8 @@ const petSounds = {
     },
   },
 };
+// Each pet's game sounds the same.
+Object.values(petSounds).forEach((set) => Object.assign(set, petGameSounds));
 
 // ---------- Letter names ----------
 // The Words tab says each letter's name as it seats. The 26 recordings in

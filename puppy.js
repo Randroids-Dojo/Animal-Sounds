@@ -8,6 +8,14 @@
 //   back. A tap on the ball kicks it.
 // - Tap the grass or rest a finger on it: the puppy runs there.
 // - Feed: kibble pours into the bowl and the puppy eats it.
+// - It is cared for like the goldfish (pet-care.js, saved on the device):
+//   hungry twice a day (Feed), muddy every couple of days and after digging
+//   (Bath: into a tub of bubbles, stroked clean, then a shake), and keen to
+//   play every few hours (fetch, a belly rub or Bones). What it needs shows
+//   in a bubble over it; a tap on it says how it is (pet-talk.js); it grows
+//   over months while cared for.
+// - Bones (the stage's corner): a bone pokes out of the grass; tap it and the
+//   puppy dashes over and digs it up. Each one counts, and comes quicker.
 const Puppy = (() => {
   const { INK, TAU, MOTION_GAP, clamp, lerp, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
   const FUR = "#EDBB78";
@@ -32,6 +40,16 @@ const Puppy = (() => {
   const KIBBLE = 10;
   // Left alone this long with the ball lying about, it fetches it itself.
   const SELF_FETCH_AFTER = 9;
+  const MUD = "#8A5A35";
+  // A bath washes it clean in this long, sooner when it is scrubbed.
+  const BATH_FOR = 6;
+  const SHAKE_FOR = 0.9;
+  const DIG_FOR = 0.7;
+  // What each need shows in the bubble over the puppy.
+  const NEED_ICONS = { hunger: "kibble", mud: "bath", play: "bone" };
+  // Mud on its coat, in the order it comes: along the body (from the middle,
+  // in body lengths) and across it.
+  const MUD_SPOTS = [[-0.16, 0.06, 0.08], [0.12, 0.09, 0.065], [0.02, -0.04, 0.06], [-0.26, -0.03, 0.055], [0.22, -0.05, 0.05]];
 
   function capsule(ctx, points, width, fill, line) {
     ctx.beginPath();
@@ -254,6 +272,7 @@ const Puppy = (() => {
     ellipse(ctx, body.x - Math.cos(angle) * 0.1 + Math.sin(angle) * 0.1, body.y - Math.sin(angle) * 0.1 - Math.cos(angle) * 0.1, 0.12, 0.075, angle);
     ctx.fillStyle = SPOT;
     ctx.fill();
+    drawMud(ctx, p.mud, body, angle);
     ctx.restore();
 
     // Collar and tag.
@@ -271,10 +290,11 @@ const Puppy = (() => {
     // Near legs, then the head.
     const nearBack = back(feet(Math.PI, true));
     const nearFront = front(feet(0, true));
+    const pawColor = p.mud > 0.25 ? MUD : CREAM;
     capsule(ctx, nearBack, legWidth, FUR, line);
-    paw(ctx, nearBack[4], nearBack[5], CREAM, line);
+    paw(ctx, nearBack[4], nearBack[5], pawColor, line);
     capsule(ctx, nearFront, legWidth, FUR, line);
-    paw(ctx, nearFront[2], nearFront[3], CREAM, line);
+    paw(ctx, nearFront[2], nearFront[3], pawColor, line);
 
     ctx.save();
     ctx.translate(head.x, head.y);
@@ -317,6 +337,7 @@ const Puppy = (() => {
     ellipse(ctx, 0.01, -0.36 + wiggle, 0.28, 0.12);
     ctx.fillStyle = CREAM;
     ctx.fill();
+    drawMud(ctx, p.mud, { x: 0, y: -0.24 + wiggle }, 0);
     ctx.restore();
     // A pink tummy spot to rub.
     ellipse(ctx, 0.02, -0.34 + wiggle, 0.05, 0.025);
@@ -331,6 +352,97 @@ const Puppy = (() => {
     ctx.rotate(-0.55 + wiggle);
     drawHead(ctx, p, line);
     ctx.restore();
+  }
+
+  // Mud on its coat (inside the body's outline), a splotch at a time.
+  function drawMud(ctx, mud, body, angle) {
+    if (!(mud > 0.05)) return;
+    const shown = Math.ceil(mud * MUD_SPOTS.length);
+    ctx.fillStyle = MUD;
+    MUD_SPOTS.slice(0, shown).forEach(([along, across, r], index) => {
+      const grow = index === shown - 1 ? clamp(mud * MUD_SPOTS.length - index, 0.4, 1) : 1;
+      const x = body.x + Math.cos(angle) * along - Math.sin(angle) * across;
+      const y = body.y + Math.sin(angle) * along + Math.cos(angle) * across;
+      for (const [dx, dy, k] of [[0, 0, 1], [0.7, 0.3, 0.55], [-0.6, 0.4, 0.5]]) {
+        ellipse(ctx, x + dx * r * grow, y + dy * r * grow, r * k * grow, r * k * 0.75 * grow, angle);
+        ctx.fill();
+      }
+    });
+  }
+
+  // The tub, behind the puppy (its far rim and the water) or in front (its
+  // side, the near rim and the foam). w is its width; its foot is at y = 0.
+  function drawTub(ctx, w, front, foam, line) {
+    const h = w * 0.42;
+    const rim = { y: -h, rx: w * 0.5, ry: w * 0.12 };
+    if (!front) {
+      ellipse(ctx, 0, rim.y, rim.rx, rim.ry);
+      ink(ctx, "#A8DCF3", line);
+      ellipse(ctx, 0, rim.y + rim.ry * 0.2, rim.rx * 0.88, rim.ry * 0.7);
+      ctx.fillStyle = "#D8F0FB";
+      ctx.fill();
+      return;
+    }
+    ctx.beginPath();
+    ctx.moveTo(-rim.rx, rim.y);
+    ctx.lineTo(-rim.rx * 0.9, -h * 0.2);
+    ctx.quadraticCurveTo(-rim.rx * 0.85, 0, -rim.rx * 0.6, 0);
+    ctx.lineTo(rim.rx * 0.6, 0);
+    ctx.quadraticCurveTo(rim.rx * 0.85, 0, rim.rx * 0.9, -h * 0.2);
+    ctx.lineTo(rim.rx, rim.y);
+    ctx.ellipse(0, rim.y, rim.rx, rim.ry, 0, 0, Math.PI);
+    ctx.closePath();
+    ink(ctx, "#7FC3E8", line);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
+    ctx.beginPath();
+    ctx.moveTo(-rim.rx * 0.55, 0);
+    ctx.lineTo(-rim.rx * 0.65, h * 0.14);
+    ctx.moveTo(rim.rx * 0.55, 0);
+    ctx.lineTo(rim.rx * 0.65, h * 0.14);
+    ctx.stroke();
+    // Foam over the rim, more while it is scrubbed.
+    const puffs = 4 + Math.round(foam * 4);
+    for (let k = 0; k < puffs; k += 1) {
+      const x = -rim.rx * 0.82 + (k / (puffs - 1)) * rim.rx * 1.64;
+      const r = w * (0.07 + 0.035 * Math.sin(k * 2.3 + 1)) * (0.8 + foam * 0.4);
+      ellipse(ctx, x, rim.y + rim.ry * 0.5 - r * 0.3, r, r * 0.85);
+      ink(ctx, "#FFFFFF", line * 0.8);
+    }
+  }
+
+  // A bone half buried in a mound of earth (sink 0 to 1 pulls it under).
+  function drawBone(ctx, size, sink, line) {
+    ellipse(ctx, 0, 0, size * 0.42, size * 0.13);
+    ink(ctx, "#9C6236", line);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(-size, -size * 1.2, size * 2, size * 1.2);
+    ctx.clip();
+    ctx.translate(0, size * 0.42 * sink);
+    ctx.rotate(-0.55);
+    const end = size * 0.32;
+    const knob = size * 0.11;
+    for (const side of [-1, 1]) {
+      for (const k of [-1, 1]) {
+        ellipse(ctx, side * end, k * knob * 0.9 - size * 0.18, knob, knob);
+        ink(ctx, "#FFF3DC", line);
+      }
+    }
+    ctx.beginPath();
+    ctx.rect(-end, -size * 0.18 - knob * 0.75, end * 2, knob * 1.5);
+    ink(ctx, "#FFF3DC", line);
+    for (const side of [-1, 1]) {
+      for (const k of [-1, 1]) {
+        ellipse(ctx, side * end, k * knob * 0.9 - size * 0.18, knob - line * 0.6, knob - line * 0.6);
+        ctx.fillStyle = "#FFF3DC";
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    ellipse(ctx, 0, size * 0.02, size * 0.42, size * 0.1);
+    ctx.fillStyle = "#B07443";
+    ctx.fill();
   }
 
   function drawPuppy(ctx, p, unit) {
@@ -557,11 +669,11 @@ const Puppy = (() => {
   }
 
   // options as for PetKit.board, plus sound: { yip, bark, pant, whine,
-  // crunch, pour, boing, squeak } and feedButton.
+  // crunch, pour, boing, squeak, splash, bubble, shake, pop, dig, point, miss,
+  // best }.
   function create(options) {
     const sound = options.sound || {};
     const play = (name, ...args) => sound[name]?.(...args);
-    const feedButton = options.screen.querySelector('[data-pet-action="feed"]');
     let geo = null;
     let kit = null;
     let puppySprite;
@@ -569,8 +681,24 @@ const Puppy = (() => {
     let ballSprite;
     let ballShadowSprite;
     let bowlSprite;
-    let wantedTimer = null;
+    let tubBackSprite;
+    let tubFrontSprite;
+    let boneSprite;
+    // Feed glows a while after a sniff at an empty bowl.
+    let feedWantedUntil = 0;
     const random = Math.random;
+    // Its care (pet-care.js) and how it looks because of it.
+    let care = null;
+    let look = null;
+    let tendedAt = -Infinity;
+    let savedAt = -Infinity;
+    const talker = PetTalk.createTalker(random);
+    // The bath: a tub out on the grass, and how clean the bath has made it.
+    const tub = { shown: false, x: 0, y: 0, foam: 0 };
+    // The Bones game and its bone.
+    let game = null;
+    let resultsUntil = 0;
+    const bone = { shown: false, x: 0, y: 0, born: 0, limit: 0, claimed: false, hurry: false, sink: 0 };
 
     const pup = {
       x: 0, y: 0, face: 1, sit: 1, rolled: false, stride: 0, legPhase: 0,
@@ -580,6 +708,7 @@ const Puppy = (() => {
       state: "idle", since: 0, target: null, petting: 0, lastStroke: -10,
       nextHeart: 0, nextYip: 0, biteAt: 0, lickUntil: 0, quietSince: 0,
       hasBall: false, lead: null, pantedAt: -Infinity,
+      grow: 1, mud: 0, shake: 0,
     };
     const ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, held: null, lastBounce: 0 };
     const bowl = { x: 0, y: 0, kibble: 0 };
@@ -607,8 +736,13 @@ const Puppy = (() => {
       return lerp(0.84, 1, clamp((y - geo.top) / Math.max(1, geo.bottom - geo.top), 0, 1));
     }
 
+    // Its size on the stage: further back is smaller, and it grows up.
+    function scale() {
+      return depth(pup.y) * pup.grow;
+    }
+
     function mouthPoint() {
-      const s = depth(pup.y) * geo.unit;
+      const s = scale() * geo.unit;
       const sit = pup.sit;
       let hx = lerp(0.38, 0.22, sit);
       let hy = lerp(-0.74, -0.96, sit);
@@ -728,8 +862,165 @@ const Puppy = (() => {
       return ball.held === null && (ball.z > 0.5 || Math.hypot(ball.vx, ball.vy) > geo.unit * 0.2);
     }
 
+    // ---------- Care ----------
+
+    function tend(save = false) {
+      const now = kit.now();
+      PetCare.advance(care, now);
+      look = PetCare.looks(care, now);
+      pup.mud = look.levels.mud;
+      pup.grow = look.size;
+      tendedAt = kit.clock;
+      if (save) {
+        kit.save(care);
+        savedAt = kit.clock;
+      }
+    }
+
+    function showNeeds() {
+      if (!look) return;
+      const name = look.need;
+      const busyNow = game || ["toTub", "bath", "shake", "eat", "toBowl", "dig", "toBone"].includes(pup.state);
+      kit.think(name && !busyNow ? NEED_ICONS[name] : null);
+      const help = name && !game ? PetCare.help("puppy", name) : null;
+      const wanted = kit.clock < feedWantedUntil ? "feed" : help;
+      kit.want(wanted === "feed" || wanted === "bath" || wanted === "game" ? wanted : null);
+      kit.showButton("bath", look.shows.mud && !tub.shown);
+    }
+
+    function talk() {
+      if (!look || kit.talking()) return;
+      tend();
+      kit.say(PetTalk.next(talker, PetTalk.facts("puppy", look, PetCare.KINDS.puppy.order)));
+    }
+
+    // Play fills its wish to play.
+    function played(amount) {
+      PetCare.relieve(care, "play", amount, kit.now());
+    }
+
+    // ---------- Bath ----------
+
+    function startBath() {
+      if (tub.shown || game) return;
+      tend();
+      if (!look.shows.mud) return;
+      dropBall();
+      ball.held = null;
+      pup.rolled = false;
+      const L = geo.unit;
+      const spot = clampGround(geo.home.x, lerp(geo.top, geo.bottom, 0.5));
+      Object.assign(tub, { shown: true, x: spot.x, y: spot.y + L * 0.02, foam: 0 });
+      play("splash");
+      setState("toTub", spot);
+      showNeeds();
+    }
+
+    function endBath() {
+      tub.shown = false;
+      PetCare.relieve(care, "mud", 1, kit.now());
+      tend(true);
+    }
+
+    // ---------- Bones ----------
+
+    function startGame() {
+      if (game || !geo) return;
+      if (tub.shown) endBath();
+      resultsUntil = 0;
+      kit.gameDone();
+      dropBall();
+      ball.held = null;
+      pup.rolled = false;
+      game = { score: 0, nextAt: kit.clock + 0.6, first: true, hint: -1 };
+      kit.gameOn(0);
+      kit.say(PetTalk.game("puppy").start);
+      kit.note("game start");
+      if (!["idle", "go"].includes(pup.state)) setState("idle");
+      showNeeds();
+    }
+
+    function spawnBone() {
+      const L = geo.unit;
+      const area = { left: geo.left, right: geo.right, top: geo.top + L * 0.2, bottom: geo.bottom };
+      const spot = PetKit.spotIn(random, area, pup.x, pup.y, L * 1.1, geo.width + geo.height);
+      const travel = Math.hypot(spot.x - pup.x, spot.y - pup.y) / (L * 3) + DIG_FOR;
+      Object.assign(bone, { shown: true, x: spot.x, y: spot.y, born: kit.clock, limit: PetKit.gameTime(travel, game.score), claimed: false, hurry: false, sink: 0 });
+      play("pop");
+    }
+
+    function claimBone() {
+      bone.claimed = true;
+      bone.hurry = false;
+      const side = bone.x >= pup.x ? 1 : -1;
+      setState("toBone", clampGround(bone.x - side * geo.unit * 0.5, bone.y - geo.unit * 0.02));
+    }
+
+    function dugUp() {
+      game.score += 1;
+      game.first = false;
+      bone.shown = false;
+      game.nextAt = kit.clock + 0.35;
+      kit.gameScore(game.score);
+      play("point", game.score);
+      const counted = PetTalk.game("puppy").count[game.score - 1];
+      if (counted) kit.say(counted);
+      kit.float("pet-bone", bone.x, bone.y - geo.unit * 0.3, { drift: 0, rise: 80, size: 40 });
+      // Digging is muddy, and fun.
+      PetCare.add(care, "mud", 0.03);
+      played(0.15);
+      kit.played();
+      kit.note(`bone ${game.score}`);
+    }
+
+    function endGame(celebrate) {
+      const { score } = game;
+      game = null;
+      bone.shown = false;
+      const isBest = score > care.best;
+      if (isBest) care.best = score;
+      if (score > 0) played(0.5);
+      tend(true);
+      kit.showBest(care.best);
+      kit.gameOver({ score, best: care.best, isBest, celebrate });
+      kit.note(`game over ${score}`);
+      if (celebrate) {
+        resultsUntil = kit.clock + 2.8;
+        play("miss");
+        if (isBest && score > 0) {
+          play("best");
+          kit.say(PetTalk.game("puppy").best);
+        } else kit.say(PetTalk.game("puppy").end);
+      }
+      if (["toBone", "dig"].includes(pup.state)) setState("idle");
+      showNeeds();
+    }
+
+    function playGame(clock) {
+      if (!bone.shown) {
+        if (clock >= game.nextAt && ["idle", "go"].includes(pup.state)) spawnBone();
+        return;
+      }
+      if (bone.claimed) return;
+      const age = clock - bone.born;
+      // The first bone shows where to tap until the puppy is on its way.
+      if (game.first && Math.floor(age / 1.1) !== game.hint) {
+        game.hint = Math.floor(age / 1.1);
+        kit.float("pet-ring", bone.x, bone.y - geo.unit * 0.12, { rise: 0, ms: 900, size: geo.unit * 0.6 });
+      }
+      if (!bone.hurry && bone.limit - age < 1) bone.hurry = true;
+      bone.sink = bone.hurry ? clamp(1 - (bone.limit - age), 0, 1) : 0;
+      if (age >= bone.limit) endGame(true);
+    }
+
     function update(dt, clock) {
       if (!geo) return;
+      if (clock - tendedAt >= 1) tend(clock - savedAt >= 30);
+      if (game) playGame(clock);
+      if (resultsUntil && clock >= resultsUntil) {
+        resultsUntil = 0;
+        kit.gameDone();
+      }
       updateBall(dt);
       const L = geo.unit;
       const stroking = clock - pup.lastStroke < 0.25;
@@ -743,6 +1034,7 @@ const Puppy = (() => {
           }
           // The ball lying about for a while: it fetches it itself.
           const ballAway = ball.held === null && !ballMoving() && Math.hypot(ball.x - pup.x, ball.y - pup.y) > L * 0.9;
+          if (game) break;
           if (ballAway && clock - pup.quietSince > SELF_FETCH_AFTER && clock - pup.since > SELF_FETCH_AFTER) startChase();
           // Kibble poured while it was busy (a hand holding the ball, a
           // belly rub): dinner once it is free.
@@ -818,6 +1110,8 @@ const Puppy = (() => {
             play("bark");
             hop(0.45);
             happy(2.5);
+            played(0.35);
+            tend(true);
             pup.quietSince = clock;
             setState("idle");
           }
@@ -838,10 +1132,12 @@ const Puppy = (() => {
           if (clock >= pup.biteAt && pup.headDown > 0.9) {
             pup.biteAt = clock + BITE_EVERY;
             bowl.kibble -= 1;
+            PetCare.relieve(care, "hunger", 1 / KIBBLE, kit.now());
             play("crunch");
             if (bowl.kibble <= 0) {
               bowl.kibble = 0;
               pup.lickUntil = clock + 1.1;
+              tend(true);
               setState("idle");
               happy(2);
             }
@@ -874,6 +1170,7 @@ const Puppy = (() => {
         }
         case "rolled": {
           pup.legPhase += dt * (stroking ? 14 : 5);
+          if (stroking) played(dt * 0.12);
           if (clock - pup.lastStroke > UNROLL_AFTER) {
             pup.rolled = false;
             pup.petting = 0;
@@ -882,11 +1179,89 @@ const Puppy = (() => {
           }
           break;
         }
+        case "toTub": {
+          if (runTo(pup.target.x, pup.target.y, L * 2, dt)) {
+            pup.face = pup.x < geo.width / 2 ? 1 : -1;
+            play("splash");
+            setState("bath");
+          }
+          break;
+        }
+        case "bath": {
+          // Sitting in the tub as the bubbles wash it clean.
+          settle(dt, 1);
+          pup.x = tub.x;
+          pup.y = tub.y - L * 0.02;
+          tub.foam = approach(tub.foam, stroking ? 1 : 0.3, 3, dt);
+          PetCare.relieve(care, "mud", dt / BATH_FOR * (stroking ? 2.5 : 1), kit.now());
+          pup.mud = care.needs.mud;
+          happy(0.5);
+          if (random() < dt * (stroking ? 6 : 2)) {
+            const s = scale() * L;
+            kit.float("pet-bubble", tub.x + (random() - 0.5) * L * 0.9, tub.y - L * 0.45, { drift: (random() - 0.5) * 40, rise: 60 + random() * 40, ms: 1100, size: 10 + random() * 14 });
+            if (random() < 0.3) play("bubble");
+            if (stroking && random() < 0.4) kit.float("pet-heart", pup.x + (random() - 0.5) * s * 0.4, pup.y - s * 1.1, { drift: (random() - 0.5) * 30, rise: 60 });
+          }
+          if (care.needs.mud === 0) {
+            endBath();
+            hop(0.8);
+            play("shake");
+            setState("shake");
+          }
+          break;
+        }
+        case "shake": {
+          // Out of the tub, a shake that sprays the water off.
+          settle(dt, 0.2);
+          const t = clock - pup.since;
+          pup.shake = t < SHAKE_FOR ? 1 - t / SHAKE_FOR : 0;
+          if (random() < dt * 14 && t < SHAKE_FOR) {
+            const s = scale() * L;
+            const side = random() < 0.5 ? -1 : 1;
+            kit.float("pet-drop", pup.x + side * s * 0.4, pup.y - s * 0.6, { drift: side * (50 + random() * 40), rise: 20 + random() * 30, ms: 600, size: 10 });
+          }
+          if (t >= SHAKE_FOR) {
+            pup.shake = 0;
+            happy(2);
+            play("yip");
+            setState("idle");
+          }
+          break;
+        }
+        case "toBone": {
+          if (!bone.shown) {
+            setState("idle");
+            break;
+          }
+          if (runTo(pup.target.x, pup.target.y, L * 3, dt)) {
+            pup.face = bone.x >= pup.x ? 1 : -1;
+            play("dig");
+            setState("dig");
+          }
+          break;
+        }
+        case "dig": {
+          // Head down and paws going, earth flying out behind.
+          settle(dt, 0);
+          pup.headDown = toward(pup.headDown, 1, dt * 6);
+          pup.legPhase += dt * 30;
+          pup.stride = 0.35;
+          if (random() < dt * 18) {
+            kit.float("pet-dirt", pup.x - pup.face * scale() * L * 0.2, pup.y - scale() * L * 0.15, { drift: -pup.face * (40 + random() * 50), rise: 30 + random() * 30, ms: 550, size: 9 });
+          }
+          if (clock - pup.since >= DIG_FOR) {
+            pup.stride = 0;
+            if (game && bone.shown) dugUp();
+            happy(1.5);
+            setState("idle");
+          }
+          break;
+        }
         default:
           setState("idle");
       }
 
-      if (pup.state !== "eat" && pup.state !== "sniff") pup.headDown = toward(pup.headDown, 0, dt * 4);
+      if (pup.state !== "eat" && pup.state !== "sniff" && pup.state !== "dig") pup.headDown = toward(pup.headDown, 0, dt * 4);
       // Hop.
       if (pup.hopV || pup.hop > 0) {
         pup.hopV -= L * 9 * dt;
@@ -897,7 +1272,7 @@ const Puppy = (() => {
         }
       }
       // Tail: fast when happy, petted or excited.
-      const excited = (pup.wagUntil || 0) > clock || ["petted", "rolled", "watch", "chase", "bring", "follow"].includes(pup.state);
+      const excited = (pup.wagUntil || 0) > clock || ["petted", "rolled", "watch", "chase", "bring", "follow", "toBone", "dig"].includes(pup.state);
       pup.wagRate = approach(pup.wagRate, excited ? 15 : 5, 4, dt);
       pup.wagAmp = approach(pup.wagAmp, excited ? 0.45 : 0.2, 4, dt);
       pup.wagPhase += pup.wagRate * dt;
@@ -907,7 +1282,7 @@ const Puppy = (() => {
       const open = panting ? 0.55 + Math.sin(clock * 16) * 0.12 : 0.3;
       pup.mouth = pup.hasBall ? 0.55 : pup.state === "eat" ? 0.15 + Math.max(0, Math.sin(clock * 12)) * 0.4 : open;
       pup.tongue = !pup.hasBall && pup.state !== "eat";
-      if (pup.state === "petted" || pup.state === "rolled") pup.eyes = "happy";
+      if (pup.state === "petted" || pup.state === "rolled" || pup.state === "bath") pup.eyes = "happy";
       else if (clock < pup.blinkUntil) pup.eyes = "shut";
       else pup.eyes = "open";
       if (clock >= pup.nextBlink) {
@@ -928,11 +1303,11 @@ const Puppy = (() => {
     function render() {
       if (!geo) return;
       const L = geo.unit;
-      const s = depth(pup.y);
+      const s = scale();
       const p = {
         face: pup.face, sit: pup.sit, rolled: pup.rolled, stride: pup.stride, legPhase: pup.legPhase,
         wag: pup.wag, mouth: pup.mouth, tongue: pup.tongue, eyes: pup.eyes, tilt: pup.tilt,
-        headDown: pup.headDown, ear: pup.ear,
+        headDown: pup.headDown, ear: pup.ear, mud: pup.mud,
       };
       const moving = pup.stride > 0.02 || pup.rolled;
       // A turn, a blink, rolling over or the tongue is drawn at once; the
@@ -940,19 +1315,46 @@ const Puppy = (() => {
       const quick = [p.face, p.rolled ? 1 : 0, p.tongue ? 1 : 0, p.eyes].join();
       const key = [
         quick, q(s, 40), q(p.sit, 12), moving ? q(p.legPhase % TAU, 4) : 0, q(p.stride, 8),
-        q(p.wag, 14), q(p.mouth, 10), q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14),
+        q(p.wag, 14), q(p.mouth, 10), q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14), q(p.mud, 10),
       ].join();
       puppySprite.draw(key, (ctx) => {
         ctx.scale(s, s);
         drawPuppy(ctx, p, L);
       }, MOTION_GAP, quick);
       const z = Math.round(pup.y);
-      puppySprite.place(pup.x, pup.y - pup.hop, z + 2);
+      // A shake after the bath: side to side, quickly.
+      const shake = pup.shake > 0 ? Math.sin(kit.clock * 55) * pup.shake * L * s * 0.05 : 0;
+      puppySprite.place(pup.x + shake, pup.y - pup.hop, z + 2);
+      // The tub's back behind it and its front over its legs.
+      tubBackSprite.show(tub.shown);
+      tubFrontSprite.show(tub.shown);
+      if (tub.shown) {
+        // A tub the puppy's size.
+        const w = L * (0.55 + 0.5 * pup.grow);
+        const line = clamp(L * 0.011, 1.7, 3.2);
+        tubBackSprite.draw(String(q(w, 2)), (ctx) => drawTub(ctx, w, false, 0, line));
+        tubBackSprite.place(tub.x, tub.y, z + 1);
+        tubFrontSprite.draw(`${q(w, 2)}:${q(tub.foam, 4)}`, (ctx) => drawTub(ctx, w, true, tub.foam, line));
+        tubFrontSprite.place(tub.x, tub.y, z + 4);
+      }
+      boneSprite.show(bone.shown);
+      if (bone.shown) {
+        const size = L * 0.5;
+        boneSprite.draw(`${q(size, 2)}:${q(bone.sink, 10)}`, (ctx) => drawBone(ctx, size, bone.sink, clamp(L * 0.011, 1.7, 3.2)));
+        boneSprite.place(bone.x + (bone.hurry ? Math.sin(kit.clock * 30) * L * 0.02 : 0), bone.y, Math.round(bone.y) + 1);
+      }
+      showNeeds();
+      if (look?.need) {
+        const r = puppyRect();
+        const bubble = clamp(L * 0.3, 46, 66);
+        kit.thinkAt(clamp(r.x, bubble / 2 + 4, geo.width - bubble / 2 - 4), Math.max(bubble + 10, r.y - r.ry - 4), bubble);
+      }
       shadowSprite.draw(`${q(s, 40)}${pup.rolled ? "r" : ""}`, (ctx) => {
         ellipse(ctx, 0, 0, L * s * (pup.rolled ? 0.5 : 0.42), L * s * 0.07);
         ctx.fillStyle = SHADOW;
         ctx.fill();
       });
+      shadowSprite.show(!tub.shown);
       shadowSprite.place(pup.x + pup.face * L * s * 0.04, pup.y, z);
 
       // The ball: in the mouth, in a hand, or on the grass.
@@ -993,7 +1395,7 @@ const Puppy = (() => {
     }
 
     function puppyRect() {
-      const s = depth(pup.y) * geo.unit;
+      const s = scale() * geo.unit;
       if (pup.rolled) return { x: pup.x, y: pup.y - s * 0.32, rx: Math.max(s * 0.62, 44), ry: Math.max(s * 0.36, 40) };
       return {
         x: pup.x + pup.face * s * 0.1,
@@ -1016,8 +1418,17 @@ const Puppy = (() => {
       return { x: bowl.x, y: bowl.y - geo.unit * 0.09, rx: Math.max(geo.unit * 0.34, 40), ry: Math.max(geo.unit * 0.17, 32) };
     }
 
+    function boneRect() {
+      const reach = Math.max(geo.unit * 0.35, 44);
+      return { x: bone.x, y: bone.y - geo.unit * 0.12, rx: reach, ry: reach };
+    }
+
     function hit(x, y) {
       if (!geo) return null;
+      if (game && bone.shown && !bone.claimed) {
+        const r = boneRect();
+        if (insideEllipse(x, y, r.x, r.y, r.rx, r.ry)) return { id: "bone" };
+      }
       const b = ballRect();
       if (ball.held !== "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return { id: "ball", carry: true };
       const p = puppyRect();
@@ -1029,7 +1440,7 @@ const Puppy = (() => {
     }
 
     function busy() {
-      return ["eat", "toBowl", "sniff", "chase", "bring"].includes(pup.state);
+      return ["eat", "toBowl", "sniff", "chase", "bring", "toTub", "bath", "shake", "toBone", "dig"].includes(pup.state);
     }
 
     function goTo(x, y) {
@@ -1047,16 +1458,19 @@ const Puppy = (() => {
     }
 
     function showWanted() {
-      if (!feedButton) return;
-      feedButton.classList.add("wanted");
-      clearTimeout(wantedTimer);
-      wantedTimer = setTimeout(() => feedButton.classList.remove("wanted"), 3500);
+      feedWantedUntil = kit.clock + 3.5;
     }
 
     function tap(x, y, where) {
       pup.quietSince = kit.clock;
       const id = where?.id;
+      if (game) {
+        // In the game, only a bone counts.
+        if (id === "bone" && bone.shown && !bone.claimed) claimBone();
+        return;
+      }
       if (id === "puppy") {
+        talk();
         if (pup.state === "rolled") {
           pup.lastStroke = kit.clock;
           pant();
@@ -1099,6 +1513,8 @@ const Puppy = (() => {
       if (where?.id !== "puppy" || moved < 0.5) return;
       pup.lastStroke = kit.clock;
       pup.quietSince = kit.clock;
+      // In the tub, a stroke scrubs.
+      if (pup.state === "bath" || pup.state === "toTub") return;
       if (pup.state === "eat") {
         happy(1);
         return;
@@ -1111,7 +1527,7 @@ const Puppy = (() => {
     }
 
     function grab(id, x, y) {
-      if (pup.state === "eat" || pup.state === "toBowl") return false;
+      if (game || busy() && !["chase", "bring"].includes(pup.state)) return false;
       pup.hasBall = false;
       pup.rolled = false;
       ball.held = id;
@@ -1154,7 +1570,7 @@ const Puppy = (() => {
     }
 
     function lead(id, x, y) {
-      if (busy() && pup.state !== "follow") return;
+      if (game || busy() && pup.state !== "follow") return;
       if (pup.state === "rolled") return;
       pup.lead = { id, x, y };
       pup.quietSince = kit.clock;
@@ -1180,9 +1596,18 @@ const Puppy = (() => {
     }
 
     function action(name) {
-      if (name !== "feed" || !geo) return;
-      clearTimeout(wantedTimer);
-      feedButton?.classList.remove("wanted");
+      if (!geo) return;
+      if (name === "game") {
+        startGame();
+        return;
+      }
+      if (game) return;
+      if (name === "bath") {
+        startBath();
+        return;
+      }
+      if (name !== "feed" || tub.shown) return;
+      feedWantedUntil = 0;
       bowl.kibble = KIBBLE;
       play("pour");
       pup.quietSince = kit.clock;
@@ -1225,6 +1650,9 @@ const Puppy = (() => {
         ball.y = b.y;
       }
       puppySprite.size(unit * 1.5, unit * 1.32, unit * 0.75, unit * 1.22);
+      tubBackSprite.size(unit * 1.2, unit * 0.62, unit * 0.6, unit * 0.58);
+      tubFrontSprite.size(unit * 1.2, unit * 0.8, unit * 0.6, unit * 0.62);
+      boneSprite.size(unit * 0.62, unit * 0.62, unit * 0.31, unit * 0.48);
       shadowSprite.size(unit * 1.1, unit * 0.2);
       const r = geo.ballRadius;
       ballSprite.size(r * 2 + 8, r * 2 + 8);
@@ -1279,9 +1707,15 @@ const Puppy = (() => {
         kit = theKit;
         shadowSprite = kit.sprite("puppy-shadow");
         bowlSprite = kit.sprite("puppy-bowl");
+        boneSprite = kit.sprite("bone");
+        tubBackSprite = kit.sprite("tub-back");
         puppySprite = kit.sprite("puppy");
+        tubFrontSprite = kit.sprite("tub-front");
         ballShadowSprite = kit.sprite("ball-shadow");
         ballSprite = kit.sprite("ball");
+        [boneSprite, tubBackSprite, tubFrontSprite].forEach((one) => one.show(false));
+        care = PetCare.restore("puppy", kit.load(), kit.now());
+        kit.showBest(care.best);
       },
       layout,
       paint: (ctx, W, H) => paintYard(ctx, W, H, geo),
@@ -1305,6 +1739,8 @@ const Puppy = (() => {
           hop(0.7);
           happy(2);
           play("yip");
+          tend(true);
+          showNeeds();
         }
       },
       sleep() {
@@ -1320,13 +1756,29 @@ const Puppy = (() => {
         pup.headDown = 0;
         pup.lead = null;
         if (pup.state === "eat" || pup.state === "toBowl") bowl.kibble = 0;
+        // A bath finishes; a game ends quietly.
+        if (tub.shown) endBath();
+        if (game) endGame(false);
+        resultsUntil = 0;
+        kit.gameDone();
+        pup.shake = 0;
         pup.state = "idle";
-        clearTimeout(wantedTimer);
-        feedButton?.classList.remove("wanted");
+        feedWantedUntil = 0;
+        if (care) kit.save(care);
       },
-      check(name) {
+      check(name, ...args) {
         // As if left alone long enough to fetch the ball itself.
         if (name === "bored") pup.quietSince = pup.since = kit.clock - SELF_FETCH_AFTER - 1;
+        // Sets its care as checks need it ({ needs, goodMs, bornAt, best }).
+        if (name === "care") {
+          const [values] = args;
+          Object.assign(care.needs, values.needs || {});
+          ["goodMs", "bornAt", "best"].forEach((key) => { if (key in values) care[key] = values[key]; });
+          care.updatedAt = kit.now();
+          tend(true);
+          kit.showBest(care.best);
+          return { ...care };
+        }
         // Every pose drawn on a canvas the puppy's size: the ones that
         // reach its edge (and would be cut off).
         if (name === "poses") return posesCutOff();
@@ -1337,7 +1789,11 @@ const Puppy = (() => {
         puppy: { x: pup.x, y: pup.y, face: pup.face, sit: pup.sit, rolled: pup.rolled, hop: pup.hop, hasBall: pup.hasBall, petting: pup.petting },
         ball: { x: ball.x, y: ball.y, z: ball.z, held: ball.held, moving: ballMoving() },
         bowl: { x: bowl.x, y: bowl.y, kibble: bowl.kibble },
-        rects: { puppy: puppyRect(), ball: ballRect(), bowl: bowlRect() },
+        care: care && { needs: { ...care.needs }, best: care.best, goodMs: care.goodMs, bornAt: care.bornAt },
+        look: look && { need: look.need, stage: look.stage, size: look.size, shows: { ...look.shows } },
+        tub: { ...tub },
+        game: game && { score: game.score, bone: bone.shown ? { x: bone.x, y: bone.y, claimed: bone.claimed, hurry: bone.hurry } : null },
+        rects: { puppy: puppyRect(), ball: ballRect(), bowl: bowlRect(), bone: game && bone.shown ? boneRect() : null },
         geo: { ...geo },
       } : {}),
     });

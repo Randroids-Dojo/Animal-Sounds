@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A little bathtub full of bubbles. Original artwork. -->
+  <g stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="24" cy="30" r="8" fill="#FFFFFF"/>
+    <circle cx="36" cy="25" r="10" fill="#FFFFFF"/>
+    <circle cx="49" cy="30" r="8" fill="#FFFFFF"/>
+    <path d="M8 36h56v4c0 10-8 17-18 17H26C16 57 8 50 8 40Z" fill="#7FC3E8"/>
+    <path d="M17 56l-3 6M55 56l3 6" fill="none"/>
+    <path d="M10 36h52" fill="none"/>
+  </g>
+  <circle cx="33" cy="22" r="3" fill="#D8F0FB"/>
+  <circle cx="21" cy="28" r="2" fill="#D8F0FB"/>
+</svg>

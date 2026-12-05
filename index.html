@@ -26,6 +26,8 @@
   <script defer src="house-game.js"></script>
   <script defer src="house-art.js"></script>
   <script defer src="house-board.js"></script>
+  <script defer src="pet-care.js"></script>
+  <script defer src="pet-talk.js"></script>
   <script defer src="pet-kit.js"></script>
   <script defer src="puppy.js"></script>
   <script defer src="turtle.js"></script>
@@ -233,20 +235,37 @@
       </section>
       <!-- The play pets: each scene draws itself into its stage (pet-kit.js
            and puppy.js, turtle.js, kittens.js). -->
+      <!-- Each has a game on the stage's top-right corner (its badge is the
+           best score), Feed, and a button that shows only when needed. -->
       <section id="puppy-screen" class="app-screen pet-screen" aria-label="Pet puppy" hidden inert>
-        <div class="pet-stage" role="img" aria-label="A puppy in a back yard"></div>
+        <div class="pet-stage-wrap">
+          <div class="pet-stage" role="img" aria-label="A puppy in a back yard"></div>
+          <button type="button" class="pet-game" data-pet-action="game" aria-label="Bones game"><img src="images/pets/bone.svg" alt=""><span>Bones</span><span class="pet-game-best" hidden></span></button>
+        </div>
         <div class="pet-controls">
           <button type="button" class="pet-button" data-pet-action="feed"><img src="images/pets/kibble.svg" alt=""><span>Feed</span></button>
+          <button type="button" class="pet-button" data-pet-action="bath" hidden><img src="images/pets/bath.svg" alt=""><span>Bath</span></button>
         </div>
       </section>
       <section id="turtle-screen" class="app-screen pet-screen" aria-label="Pet turtle" hidden inert>
-        <div class="pet-stage" role="img" aria-label="A turtle by a pond"></div>
+        <div class="pet-stage-wrap">
+          <div class="pet-stage" role="img" aria-label="A turtle by a pond"></div>
+          <button type="button" class="pet-game" data-pet-action="game" aria-label="Flies game"><img src="images/pets/fly.svg" alt=""><span>Flies</span><span class="pet-game-best" hidden></span></button>
+        </div>
         <div class="pet-controls">
           <button type="button" class="pet-button" data-pet-action="feed"><img src="images/pets/lettuce.svg" alt=""><span>Feed</span></button>
+          <button type="button" class="pet-button" data-pet-action="sun" hidden><img src="images/pets/sun.svg" alt=""><span>Sun</span></button>
         </div>
       </section>
       <section id="kittens-screen" class="app-screen pet-screen" aria-label="Kittens with their mother" hidden inert>
-        <div class="pet-stage" role="img" aria-label="Three kittens drinking milk from their mother in a cat bed"></div>
+        <div class="pet-stage-wrap">
+          <div class="pet-stage" role="img" aria-label="Three kittens drinking milk from their mother in a cat bed"></div>
+          <button type="button" class="pet-game" data-pet-action="game" aria-label="Peekaboo game"><img src="images/pets/peekaboo.svg" alt=""><span>Peekaboo</span><span class="pet-game-best" hidden></span></button>
+        </div>
+        <div class="pet-controls">
+          <button type="button" class="pet-button" data-pet-action="feed"><img src="images/pets/catfood.svg" alt=""><span>Feed</span></button>
+          <button type="button" class="pet-button" data-pet-action="yarn" hidden><img src="images/pets/yarn.svg" alt=""><span>Yarn</span></button>
+        </div>
       </section>
       <section id="words-screen" class="app-screen" aria-label="Spell a word" hidden inert>
         <!-- word-board.js paints the wood and its etched word once per word,

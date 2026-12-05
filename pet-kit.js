@@ -17,6 +17,12 @@
 //   it, and letting go throws it;
 // - a finger resting or moving on the ground leads (the turtle walks to it).
 // Broad contacts (a palm, a belly) do nothing, as on the other tabs.
+//
+// Each pet is cared for like the goldfish (pet-care.js, pet-talk.js): what
+// it needs shows in a bubble over its head as the icon of what helps, and
+// that button breathes; a tap on it says how it is doing; and a game on the
+// stage's corner counts aloud and keeps its best score. The kit keeps those
+// pieces of page the same for every pet.
 const PetKit = (() => {
   const INK = "#3B3560";
   const TAU = Math.PI * 2;
@@ -192,7 +198,9 @@ const PetKit = (() => {
   //   sleep()               leaving: settle everything at once.
   //   wake()                coming back.
   //   debug()               extra facts for checks.
-  // options: screen, touchLimits, dragSlop, played(), reducedMotion().
+  // options: screen, touchLimits, dragSlop, played(), reducedMotion(), and
+  // for care: load() and save(state) (the pet's saved state), say(line) (a
+  // line in Randy's voice), talking() (a line is still playing) and now().
   function board(options, spec) {
     const { screen, touchLimits, dragSlop = 4, played = () => {}, reducedMotion = () => false } = options;
     const root = screen.querySelector(".pet-stage");
@@ -201,6 +209,30 @@ const PetKit = (() => {
     const layer = document.createElement("div");
     layer.className = "pet-layer";
     root.append(backdrop, layer);
+    // The buttons under the stage and the game's on its corner, by action.
+    const buttons = Object.fromEntries([...screen.querySelectorAll("[data-pet-action]")].map((button) => [button.dataset.petAction, button]));
+    // What the pet needs, in a bubble over its head.
+    const thought = document.createElement("div");
+    thought.className = "pet-thought";
+    thought.innerHTML = '<span><img alt=""></span>';
+    layer.append(thought);
+    const thoughtIcon = thought.querySelector("img");
+    let thinking = null;
+    // The game's score while it is on, and how it went.
+    const wrap = root.parentElement;
+    const scoreBoard = document.createElement("div");
+    scoreBoard.className = "pet-score";
+    scoreBoard.hidden = true;
+    scoreBoard.innerHTML = '<img alt=""><output>0</output>';
+    const results = document.createElement("div");
+    results.className = "pet-results";
+    results.hidden = true;
+    results.innerHTML = '<img alt=""><strong>0</strong><span class="pet-best">Best 0</span>';
+    wrap.append(scoreBoard, results);
+    const gameIcon = buttons.game?.querySelector("img")?.getAttribute("src") || "";
+    scoreBoard.querySelector("img").src = gameIcon;
+    results.querySelector("img").src = gameIcon;
+    const bestBadge = buttons.game?.querySelector(".pet-game-best");
 
     let active = false;
     let frame = null;
@@ -232,6 +264,88 @@ const PetKit = (() => {
       get clock() { return clock; },
       get width() { return width; },
       get height() { return height; },
+      // The pet's saved state, a line in Randy's voice, and the time.
+      load: () => {
+        try {
+          return options.load?.() ?? null;
+        } catch (_) {
+          return null;
+        }
+      },
+      save: (state) => {
+        try {
+          options.save?.(state);
+        } catch (_) {
+          // The pet still lives for this visit without storage.
+        }
+      },
+      say: (line) => options.say?.(line),
+      talking: () => Boolean(options.talking?.()),
+      now: () => (options.now ? options.now() : Date.now()),
+      // A bubble over the pet's head with the icon of what helps (an image
+      // in images/pets/), or none.
+      think(icon) {
+        const next = active && icon ? icon : null;
+        if (next === thinking) return;
+        thinking = next;
+        if (next) thoughtIcon.src = `images/pets/${next}.svg`;
+        thought.classList.toggle("showing", Boolean(next));
+      },
+      // The bubble's foot at (x, y) on the stage; size is its width.
+      thinkAt(x, y, size) {
+        thought.style.setProperty("--thought-size", `${Math.round(size)}px`);
+        thought.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+      },
+      // The button that helps breathes; the others are still.
+      want(name) {
+        Object.entries(buttons).forEach(([action, button]) => {
+          button.classList.toggle("wanted", active && action === name && !button.hidden);
+        });
+      },
+      // A button that is only there when needed (Bath, Sun, Yarn).
+      showButton(name, shown) {
+        const button = buttons[name];
+        if (!button || button.hidden === !shown) return;
+        button.hidden = !shown;
+        if (shown && !reducedMotion()) button.animate([
+          { opacity: 0, transform: "translateY(16px) scale(0.8)" },
+          { opacity: 1, transform: "none" },
+        ], { duration: 450, easing: "ease-out" });
+      },
+      button: (name) => buttons[name] || null,
+      // The game's best score, on its button.
+      showBest(best) {
+        if (!bestBadge) return;
+        bestBadge.hidden = !(best > 0);
+        bestBadge.textContent = String(best);
+      },
+      // A game: the care buttons and the game's own step aside while it is
+      // on, and its score shows on the stage.
+      gameOn(score = 0) {
+        results.hidden = true;
+        screen.classList.add("pet-game-on");
+        scoreBoard.querySelector("output").value = String(score);
+        scoreBoard.hidden = false;
+      },
+      gameScore(score) {
+        scoreBoard.querySelector("output").value = String(score);
+      },
+      // How it went (celebrate false: left mid-game, quietly).
+      gameOver({ score, best, isBest, celebrate = true }) {
+        scoreBoard.hidden = true;
+        if (!celebrate) {
+          screen.classList.remove("pet-game-on");
+          return;
+        }
+        results.querySelector("strong").textContent = String(score);
+        results.querySelector(".pet-best").textContent = `Best ${best}`;
+        results.classList.toggle("new-best", isBest && score > 0);
+        results.hidden = false;
+      },
+      gameDone() {
+        results.hidden = true;
+        screen.classList.remove("pet-game-on");
+      },
       // For checks: what happened, in order.
       note(what) {
         notes += 1;
@@ -313,6 +427,9 @@ const PetKit = (() => {
       cancelFingers();
       spec.sleep?.();
       layer.querySelectorAll(".pet-float").forEach((element) => element.remove());
+      // Nothing breathes or bobs while the tab is away or the app dims.
+      kit.think(null);
+      kit.want(null);
     }
 
     function resize() {
@@ -476,6 +593,9 @@ const PetKit = (() => {
         fingers: [...fingers.values()].map((finger) => ({ id: finger.id, mode: finger.mode, hit: finger.hit?.id || null })),
         redraws: Object.fromEntries(sprites.map((one) => [one.canvas.className.replace("pet-sprite ", ""), one.redraws])),
         floats: layer.querySelectorAll(".pet-float").length,
+        thought: thinking,
+        wanted: Object.keys(buttons).filter((name) => buttons[name].classList.contains("wanted")),
+        shownButtons: Object.keys(buttons).filter((name) => !buttons[name].hidden),
         log: log.slice(),
         notes,
         ...spec.debug?.(),
@@ -487,9 +607,30 @@ const PetKit = (() => {
     };
   }
 
+  // A game's target waits for the pet to get there plus time to react,
+  // generous at first and quicker as the score climbs (as the rings do).
+  const REACT_START = 3.2;
+  const REACT_STEP = 0.12;
+  const REACT_FLOOR = 1.4;
+  function gameTime(travel, score) {
+    return travel + Math.max(REACT_FLOOR, REACT_START - REACT_STEP * score);
+  }
+
+  // Somewhere in area ({ left, top, right, bottom }) at least near and at
+  // most far from (x, y).
+  function spotIn(random, area, x, y, near, far) {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const px = area.left + random() * (area.right - area.left);
+      const py = area.top + random() * (area.bottom - area.top);
+      const distance = Math.hypot(px - x, py - y);
+      if (distance >= near && distance <= far) return { x: px, y: py };
+    }
+    return { x: x < (area.left + area.right) / 2 ? area.right : area.left, y: (area.top + area.bottom) / 2 };
+  }
+
   return {
-    INK, TAU, HOLD_MS, MOTION_GAP, clamp, lerp, smooth, easeOut, easeInOut, approach, toward, q,
-    seeded, ellipse, ink, insideEllipse, sprite, board,
+    INK, TAU, HOLD_MS, MOTION_GAP, REACT_START, REACT_STEP, REACT_FLOOR, clamp, lerp, smooth, easeOut, easeInOut, approach, toward, q,
+    seeded, ellipse, ink, insideEllipse, sprite, board, gameTime, spotIn,
   };
 })();
 if (typeof module !== "undefined") module.exports = PetKit;

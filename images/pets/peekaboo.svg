@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A kitten peeking out of a basket. Original artwork. -->
+  <g stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M22 30l2-14 9 9M50 30l-2-14-9 9" fill="#F3B562"/>
+    <ellipse cx="36" cy="34" rx="16" ry="13" fill="#F3B562"/>
+    <path d="M8 42h56l-6 18a5 5 0 0 1-5 3H19a5 5 0 0 1-5-3Z" fill="#D8A15B"/>
+    <path d="M14 50h44M17 57h38M24 42l-3 21M36 42v21M48 42l3 21" fill="none" stroke="#9C6236" stroke-width="2"/>
+    <path d="M8 42h56" fill="none"/>
+  </g>
+  <circle cx="30" cy="33" r="2.4" fill="#3B3560"/>
+  <circle cx="42" cy="33" r="2.4" fill="#3B3560"/>
+  <path d="M34 38q2 2 4 0" fill="none" stroke="#3B3560" stroke-width="2" stroke-linecap="round"/>
+  <path d="M33.5 36h5l-2.5 2Z" fill="#F2899A"/>
+</svg>

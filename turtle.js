@@ -6,6 +6,16 @@
 // - Stroke its shell: it stretches its neck up, eyes shut, happy.
 // - Tap the grass or rest a finger on it: it walks there, slowly.
 // - Feed: a lettuce leaf drops down and the turtle munches it, bite by bite.
+// - A little frog sits on the lily pads. Tap it: it puffs its throat with a
+//   "ribbit", then hops to another pad. Left alone, it hops now and then.
+// - It is cared for like the goldfish (pet-care.js, saved on the device):
+//   hungry once a day (Feed), chilly when the sun goes behind a cloud (Sun:
+//   the cloud moves off and it basks on the warm stone), and mossy over a
+//   few days (stroking its shell scrubs the moss off). What it needs shows
+//   in a bubble over it; a tap on it says how it is (pet-talk.js); it grows
+//   over months while cared for.
+// - Flies (the stage's corner): a fly buzzes over the pond; tap it and the
+//   frog's tongue snaps it up. Each one counts, and comes quicker.
 const Turtle = (() => {
   const { INK, TAU, MOTION_GAP, clamp, lerp, smooth, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
   const SHELL = "#7DB55A";
@@ -28,6 +38,42 @@ const Turtle = (() => {
   const BITE_EVERY = 0.75;
   const UNHAPPY_AFTER = 0.8;
   const WANDER_AFTER = 9;
+  const FROG = "#6CC04A";
+  const FROG_FAR = "#56A23C";
+  const FROG_BELLY = "#E3F2B0";
+  const FROG_SPOTS = "rgba(62, 120, 44, 0.55)";
+  const FROG_SAC = "#F6EDB8";
+  // A croak: the throat swells with "rib", then "bit", in time with the
+  // recording (frog-ribbit.mp3), then the frog hops.
+  const CROAK_FOR = 0.6;
+  // A hop: crouch, fly, land and settle.
+  const HOP_FOR = 0.62;
+  const HOP_UP = 0.12;
+  const HOP_DOWN = 0.5;
+  // Left alone, it hops to another pad about this often.
+  const FROG_IDLE = [12, 20];
+  // Basking on the warm stone after Sun takes the chill away in this long.
+  const BASK_FOR = 5;
+  const MOSS = "#6E9F3E";
+  // Moss patches on the shell, in the order they grow.
+  const MOSS_SPOTS = [[-0.24, -0.44, 0.1], [0.12, -0.56, 0.085], [0.3, -0.34, 0.08], [-0.06, -0.33, 0.07], [-0.38, -0.27, 0.07], [0.2, -0.44, 0.06]];
+  // What each need shows in the bubble over the turtle.
+  const NEED_ICONS = { hunger: "lettuce", chill: "sun", moss: "brush" };
+
+  // The lily pads, as shares of the pond's half-width and half-height, and
+  // a radius as a share of its half-width. The first has the flower.
+  const PADS = [[0.3, 0.1, 0.16], [-0.15, 0.25, 0.12], [-0.5, -0.05, 0.1]];
+
+  function lilyPads(pond) {
+    return PADS.map(([dx, dy, r]) => ({ x: pond.x + dx * pond.rx, y: pond.y + dy * pond.ry, r: r * pond.rx }));
+  }
+
+  // The frog's throat in a croak, t seconds in: "rib", a breath, "bit".
+  function croakSac(t) {
+    if (t < 0.22) return Math.sin((Math.PI * t) / 0.22);
+    if (t >= 0.27 && t < 0.39) return 0.85 * Math.sin((Math.PI * (t - 0.27)) / 0.12);
+    return 0;
+  }
 
   function hexagon(ctx, x, y, r, squash = 0.75) {
     ctx.beginPath();
@@ -173,6 +219,18 @@ const Turtle = (() => {
       hexagon(ctx, x, y + sy, r);
       ink(ctx, SCUTE);
     }
+    // Moss, a patch at a time; the newest one still growing.
+    if (t.moss > 0.02) {
+      const shown = Math.ceil(t.moss * MOSS_SPOTS.length);
+      ctx.fillStyle = MOSS;
+      MOSS_SPOTS.slice(0, shown).forEach(([x, y, r], index) => {
+        const grow = index === shown - 1 ? clamp(t.moss * MOSS_SPOTS.length - index, 0.4, 1) : 1;
+        for (const [dx, dy, k] of [[0, 0, 1], [-0.6, 0.2, 0.7], [0.6, 0.1, 0.75], [0.1, -0.5, 0.6]]) {
+          ellipse(ctx, x + dx * r * grow, y + sy + dy * r * grow, r * k * grow, r * k * 0.8 * grow);
+          ctx.fill();
+        }
+      });
+    }
     // A shine.
     ctx.beginPath();
     ctx.ellipse(-0.18, -0.55 + sy, 0.12, 0.035, -0.35, 0, TAU);
@@ -268,6 +326,221 @@ const Turtle = (() => {
     ctx.globalCompositeOperation = "source-over";
   }
 
+  function frogEye(ctx, x, y, r, eyes, line, far) {
+    ellipse(ctx, x, y, r, r * 0.92);
+    ink(ctx, far ? FROG_FAR : FROG, line);
+    ctx.lineWidth = line;
+    ctx.strokeStyle = INK;
+    if (eyes === "happy") {
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.55, y + r * 0.1);
+      ctx.quadraticCurveTo(x, y - r * 0.6, x + r * 0.55, y + r * 0.1);
+      ctx.stroke();
+    } else if (eyes === "shut") {
+      ctx.beginPath();
+      ctx.moveTo(x - r * 0.6, y);
+      ctx.lineTo(x + r * 0.6, y);
+      ctx.stroke();
+    } else {
+      ellipse(ctx, x + r * 0.08, y - r * 0.05, r * 0.66, r * 0.62);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ellipse(ctx, x + r * 0.18, y - r * 0.02, r * 0.42, r * 0.34);
+      ctx.fillStyle = INK;
+      ctx.fill();
+      ellipse(ctx, x + r * 0.3, y - r * 0.16, r * 0.13, r * 0.13);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+    }
+  }
+
+  // A little frog facing right, its feet on y = 0; one unit is its length.
+  // pose: "sit" (crouch 0 to 1 lowers it, ready to hop or just landed; sac
+  // 0 to 1 swells its throat) or "leap" (stretched out in the air).
+  function drawFrog(ctx, f, line) {
+    if (f.pose === "leap") {
+      // Back legs stretched out behind, front legs reaching ahead.
+      ctx.lineCap = "round";
+      for (const [color, dy] of [[FROG_FAR, -0.05], [FROG, 0]]) {
+        ctx.beginPath();
+        ctx.moveTo(-0.22, -0.32 + dy);
+        ctx.lineTo(-0.5, -0.27 + dy);
+        ctx.lineTo(-0.76, -0.3 + dy);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 0.12 + line * 2;
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.12;
+        ctx.stroke();
+        ellipse(ctx, -0.82, -0.3 + dy, 0.09, 0.05, -0.2);
+        ink(ctx, color, line);
+      }
+      ctx.beginPath();
+      ctx.moveTo(0.3, -0.28);
+      ctx.lineTo(0.52, -0.13);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.08 + line * 2;
+      ctx.stroke();
+      ctx.strokeStyle = FROG;
+      ctx.lineWidth = 0.08;
+      ctx.stroke();
+      ellipse(ctx, 0, -0.33, 0.44, 0.18, -0.08);
+      ink(ctx, FROG, line);
+      ellipse(ctx, 0.08, -0.25, 0.26, 0.08, -0.08);
+      ctx.fillStyle = FROG_BELLY;
+      ctx.fill();
+      ctx.fillStyle = FROG_SPOTS;
+      for (const [x, y, r] of [[-0.18, -0.4, 0.04], [-0.02, -0.44, 0.035], [-0.3, -0.33, 0.03]]) {
+        ellipse(ctx, x, y, r, r * 0.8);
+        ctx.fill();
+      }
+      ellipse(ctx, 0.4, -0.4, 0.2, 0.14, -0.1);
+      ink(ctx, FROG, line);
+      frogEye(ctx, 0.3, -0.52, 0.075, f.eyes, line, true);
+      frogEye(ctx, 0.44, -0.53, 0.085, f.eyes, line, false);
+      ctx.beginPath();
+      ctx.moveTo(0.58, -0.38);
+      ctx.quadraticCurveTo(0.48, -0.33, 0.3, -0.36);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = line;
+      ctx.stroke();
+      return;
+    }
+    const low = 0.08 * f.crouch;
+    const squash = 1 - 0.14 * f.crouch;
+    const wide = 1 + 0.08 * f.crouch;
+    // Far legs, darker, half hidden.
+    ellipse(ctx, -0.2, -0.2 * squash, 0.23 * wide, 0.15 * squash, -0.25);
+    ink(ctx, FROG_FAR, line);
+    ctx.beginPath();
+    ctx.moveTo(0.2, -0.3 + low);
+    ctx.lineTo(0.27, -0.02);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.07 + line * 2;
+    ctx.stroke();
+    ctx.strokeStyle = FROG_FAR;
+    ctx.lineWidth = 0.07;
+    ctx.stroke();
+    // The body, leaning up toward the head.
+    ellipse(ctx, -0.02, -0.3 * squash, 0.4 * wide, 0.26 * squash, -0.32);
+    ink(ctx, FROG, line);
+    ctx.fillStyle = FROG_SPOTS;
+    for (const [x, y, r] of [[-0.16, -0.42, 0.04], [-0.3, -0.28, 0.035], [0, -0.48, 0.03]]) {
+      ellipse(ctx, x, y * squash, r, r * 0.8);
+      ctx.fill();
+    }
+    // The near back leg, folded, its long foot forward on the pad.
+    ellipse(ctx, -0.16, -0.17 * squash, 0.26 * wide, 0.16 * squash, -0.2);
+    ink(ctx, FROG, line);
+    ellipse(ctx, 0.07, -0.035, 0.22, 0.05);
+    ink(ctx, FROG, line);
+    ellipse(ctx, 0.15, -0.22 + low, 0.17, 0.12 * squash);
+    ctx.fillStyle = FROG_BELLY;
+    ctx.fill();
+    // The throat, swelling under the chin.
+    if (f.sac > 0.02) {
+      const r = 0.05 + 0.2 * f.sac;
+      ellipse(ctx, 0.36, -0.36 + low + r * 0.55, r * 1.05, r);
+      ink(ctx, FROG_SAC, line);
+      ellipse(ctx, 0.36 - r * 0.35, -0.36 + low + r * 0.25, r * 0.3, r * 0.2, -0.4);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+      ctx.fill();
+    }
+    // The head, two eyes on top and a long smile.
+    const hy = -0.5 + low;
+    ellipse(ctx, 0.3, hy, 0.25, 0.16);
+    ink(ctx, FROG, line);
+    frogEye(ctx, 0.2, hy - 0.13, 0.08, f.eyes, line, true);
+    frogEye(ctx, 0.36, hy - 0.14, 0.095, f.eyes, line, false);
+    ctx.beginPath();
+    ctx.moveTo(0.53, hy + 0.03);
+    ctx.quadraticCurveTo(0.42, hy + 0.1, 0.2, hy + 0.05);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
+    ctx.stroke();
+    ellipse(ctx, 0.49, hy - 0.05, 0.01, 0.008);
+    ctx.fillStyle = INK;
+    ctx.fill();
+    ellipse(ctx, 0.33, hy + 0.06, 0.04, 0.022);
+    ctx.fillStyle = "rgba(242, 137, 154, 0.45)";
+    ctx.fill();
+    // The near front leg.
+    ctx.beginPath();
+    ctx.moveTo(0.24, -0.28 + low);
+    ctx.lineTo(0.32, -0.025);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.075 + line * 2;
+    ctx.stroke();
+    ctx.strokeStyle = FROG;
+    ctx.lineWidth = 0.075;
+    ctx.stroke();
+    ellipse(ctx, 0.35, -0.02, 0.06, 0.025);
+    ink(ctx, FROG, line);
+  }
+
+  // A smiling sun of radius r, with rays.
+  function drawSun(ctx, r, line) {
+    ctx.strokeStyle = "#E7A72A";
+    ctx.lineWidth = Math.max(2, r * 0.16);
+    for (let k = 0; k < 8; k += 1) {
+      const a = (k / 8) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r * 1.28, Math.sin(a) * r * 1.28);
+      ctx.lineTo(Math.cos(a) * r * 1.62, Math.sin(a) * r * 1.62);
+      ctx.stroke();
+    }
+    ellipse(ctx, 0, 0, r, r);
+    ink(ctx, "#FFD24D", line);
+    ctx.fillStyle = INK;
+    for (const x of [-0.33, 0.33]) {
+      ellipse(ctx, x * r, -0.15 * r, r * 0.1, r * 0.12);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-0.38 * r, 0.18 * r);
+    ctx.quadraticCurveTo(0, 0.52 * r, 0.38 * r, 0.18 * r);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
+    ctx.stroke();
+  }
+
+  // A puffy cloud w wide, centred on the origin.
+  function drawCloud(ctx, w, line) {
+    const puffs = [[-0.3, 0.04, 0.2], [-0.08, -0.1, 0.27], [0.2, -0.04, 0.24], [0.36, 0.08, 0.16]];
+    const outline = (grow, color) => {
+      ctx.fillStyle = color;
+      puffs.forEach(([x, y, r]) => {
+        ellipse(ctx, x * w, y * w, r * w + grow, r * w + grow);
+        ctx.fill();
+      });
+      ctx.fillRect(-0.32 * w - grow, 0.04 * w, 0.68 * w + grow * 2, 0.14 * w + grow);
+    };
+    outline(line, INK);
+    outline(0, "#FFFFFF");
+  }
+
+  // A little fly, its wings up or down (flap 0 or 1), facing right.
+  function drawFly(ctx, size, flap, line) {
+    const r = size * 0.22;
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    for (const side of [-1, 1]) {
+      ellipse(ctx, side * r * 0.75, -r * (flap ? 0.9 : 0.5), r * 0.75, r * 0.45, side * (flap ? 0.9 : 0.4));
+      ink(ctx, "#DDF3FF", line);
+    }
+    ctx.restore();
+    ellipse(ctx, 0, 0, r * 0.95, r * 0.8);
+    ink(ctx, "#5C6B7A", line);
+    for (const side of [-1, 1]) {
+      ellipse(ctx, r * 0.55 + side * r * 0.22, -r * 0.25, r * 0.22, r * 0.22);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fill();
+      ellipse(ctx, r * 0.6 + side * r * 0.22, -r * 0.25, r * 0.11, r * 0.11);
+      ctx.fillStyle = INK;
+      ctx.fill();
+    }
+  }
+
   function paintGarden(ctx, W, H, geo) {
     const { horizon: hz, unit: S, pond } = geo;
     const rng = seeded(17);
@@ -327,10 +600,7 @@ const Turtle = (() => {
       ctx.ellipse(pond.x + dx * pond.rx, pond.y + dy * pond.ry, r * pond.rx, r * pond.ry * 0.5, 0, Math.PI * 1.1, Math.PI * 1.9);
       ctx.stroke();
     }
-    for (const [dx, dy, r] of [[0.3, 0.1, 0.16], [-0.15, 0.25, 0.12], [-0.5, -0.05, 0.1]]) {
-      const x = pond.x + dx * pond.rx;
-      const y = pond.y + dy * pond.ry;
-      const radius = r * pond.rx;
+    for (const { x, y, r: radius } of lilyPads(pond)) {
       ctx.beginPath();
       ctx.ellipse(x, y, radius, radius * 0.45, 0, 0.35, TAU - 0.35);
       ctx.lineTo(x, y);
@@ -338,8 +608,8 @@ const Turtle = (() => {
       ink(ctx, "#6FB25A", line * 0.8);
     }
     {
-      const x = pond.x + 0.3 * pond.rx;
-      const y = pond.y + 0.1 * pond.ry - pond.ry * 0.12;
+      const x = lilyPads(pond)[0].x;
+      const y = lilyPads(pond)[0].y - pond.ry * 0.12;
       const r = Math.max(4, pond.rx * 0.045);
       ctx.fillStyle = "#FFD7DB";
       for (let k = 0; k < 6; k += 1) {
@@ -367,13 +637,33 @@ const Turtle = (() => {
         ink(ctx, "#9C6236", line * 0.7);
       }
     }
+    // The warm stone, for basking when the sun comes out.
+    {
+      const { stone } = geo;
+      const thick = stone.ry * 0.7;
+      ellipse(ctx, stone.x, stone.y + thick + stone.ry * 0.2, stone.rx * 1.06, stone.ry * 0.8);
+      ctx.fillStyle = SHADOW;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(stone.x, stone.y + thick, stone.rx, stone.ry, 0, 0, Math.PI);
+      ctx.lineTo(stone.x - stone.rx, stone.y);
+      ctx.ellipse(stone.x, stone.y, stone.rx, stone.ry, 0, Math.PI, 0, true);
+      ctx.closePath();
+      ink(ctx, "#B3A797", line);
+      ellipse(ctx, stone.x, stone.y, stone.rx, stone.ry);
+      ink(ctx, "#D9CFC2", line);
+      ellipse(ctx, stone.x - stone.rx * 0.25, stone.y - stone.ry * 0.2, stone.rx * 0.45, stone.ry * 0.38);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+      ctx.fill();
+    }
+    const offStone = (x, y) => !insideEllipse(x, y, geo.stone.x, geo.stone.y, geo.stone.rx * 1.25, geo.stone.ry * 2.6);
     // Clover, daisies and tufts on the grass.
     ctx.strokeStyle = "rgba(59, 110, 60, 0.45)";
     ctx.lineWidth = line * 0.8;
     for (let k = 0; k < 24; k += 1) {
       const x = rng() * W;
       const y = hz + 12 + rng() * (H - hz - 16);
-      if (insideEllipse(x, y, pond.x, pond.y, pond.rx * 1.2, pond.ry * 1.4)) continue;
+      if (insideEllipse(x, y, pond.x, pond.y, pond.rx * 1.2, pond.ry * 1.4) || !offStone(x, y)) continue;
       const size = 4 + rng() * 5;
       ctx.beginPath();
       ctx.moveTo(x - size, y - size);
@@ -386,7 +676,7 @@ const Turtle = (() => {
     for (let k = 0; k < 7; k += 1) {
       const x = rng() * W;
       const y = hz + 16 + rng() * (H - hz - 24);
-      if (insideEllipse(x, y, pond.x, pond.y, pond.rx * 1.25, pond.ry * 1.5)) continue;
+      if (insideEllipse(x, y, pond.x, pond.y, pond.rx * 1.25, pond.ry * 1.5) || !offStone(x, y)) continue;
       const r = Math.max(3.5, S * 0.025);
       ctx.fillStyle = "#FFFFFF";
       for (let p = 0; p < 6; p += 1) {
@@ -401,7 +691,8 @@ const Turtle = (() => {
   }
 
   // options as for PetKit.board, plus sound: { hide, peek, knock, munch,
-  // drop, happy, step }.
+  // drop, happy, step, rustle, ribbit, plip, sun, buzz, snap, shiny, point,
+  // miss, best }.
   function create(options) {
     const sound = options.sound || {};
     const play = (name, ...args) => sound[name]?.(...args);
@@ -411,7 +702,25 @@ const Turtle = (() => {
     let shadowSprite;
     let leafSprite;
     let leafShadowSprite;
+    let frogSprite;
+    let sunSprite;
+    let cloudSprite;
+    let flySprite;
     const random = Math.random;
+    // Its care (pet-care.js) and how it looks because of it.
+    let care = null;
+    let look = null;
+    let tendedAt = -Infinity;
+    let savedAt = -Infinity;
+    const talker = PetTalk.createTalker(random);
+    // The cloud over the sun: 1 covers it, 0 has moved off. The sun stays
+    // out from a Sun until the turtle is warm again.
+    const sky = { cover: 0 };
+    let sunOut = false;
+    // The Flies game, and its fly.
+    let game = null;
+    let resultsUntil = 0;
+    const fly = { shown: false, x: 0, y: 0, baseX: 0, baseY: 0, born: 0, limit: 0, hurry: false, phase: 0, leaving: 0 };
 
     const turtle = {
       x: 0, y: 0, face: 1, out: 1, neck: 0, phase: 0, stride: 0, eyes: "open", tilt: 0, nod: 0,
@@ -419,9 +728,16 @@ const Turtle = (() => {
       state: "idle", since: 0, target: null, hiddenAt: 0, hideUntil: 0,
       blinkUntil: 0, nextBlink: 2, lastStroke: -10, nextHeart: 0, quietSince: 0,
       biteAt: 0, lead: null, nextStep: 0, placed: false,
+      moss: 0, chilly: false, grow: 1, nextShiver: 0,
     };
     // The leaf: falling (y above ground), lying or gone.
     const leaf = { shown: false, x: 0, y: 0, drop: 0, sway: 0, bites: 0, side: 1 };
+    // The frog: sitting on a pad, croaking, or hopping from one pad to
+    // another (from and to are pad numbers).
+    const frog = {
+      pad: 1, x: 0, y: 0, face: -1, state: "sit", since: 0, from: 1, to: 1,
+      pose: "sit", crouch: 0, sac: 0, eyes: "open", blinkUntil: 0, nextBlink: 1.5, nextHop: 10, quietSince: 0,
+    };
 
     function setState(state, target = null) {
       turtle.state = state;
@@ -439,7 +755,7 @@ const Turtle = (() => {
     }
 
     function size() {
-      return geo.unit * depth(turtle.y);
+      return geo.unit * depth(turtle.y) * turtle.grow;
     }
 
     function headPoint() {
@@ -490,15 +806,288 @@ const Turtle = (() => {
 
     // Where the turtle stands to bite the leaf.
     function eatingSpot() {
-      const S = geo.unit * depth(leaf.y);
+      const S = geo.unit * depth(leaf.y) * turtle.grow;
       const side = turtle.x <= leaf.x ? -1 : 1;
       let spot = clampGround(leaf.x + side * S * 0.88, leaf.y - S * 0.02);
       if (Math.abs(spot.x - leaf.x) < S * 0.6) spot = clampGround(leaf.x - side * S * 0.88, leaf.y - S * 0.02);
       return spot;
     }
 
+    // Where the frog sits on a pad: beside the flower on the first one.
+    function seat(pad) {
+      const one = geo.pads[pad];
+      return { x: one.x - (pad === 0 ? one.r * 0.85 : 0), y: one.y + one.r * 0.1 };
+    }
+
+    function setFrog(state) {
+      frog.state = state;
+      frog.since = kit.clock;
+      kit.note(`frog ${state}`);
+    }
+
+    function hopFrog() {
+      const others = [0, 1, 2].filter((pad) => pad !== frog.pad);
+      frog.from = frog.pad;
+      frog.to = others[Math.floor(random() * others.length)];
+      frog.face = seat(frog.to).x >= frog.x ? 1 : -1;
+      setFrog("hop");
+    }
+
+    // Rings spreading on the water where the frog lands (round: a ring in
+    // the air, showing where to tap).
+    function ripple(x, y, round = false) {
+      if (kit.reducedMotion()) return;
+      const width = geo.frog * 1.6;
+      const height = round ? width : width * 0.34;
+      const ring = document.createElement("span");
+      ring.className = "pet-ripple";
+      Object.assign(ring.style, {
+        left: `${(x - width / 2).toFixed(1)}px`,
+        top: `${(y - height / 2).toFixed(1)}px`,
+        width: `${width.toFixed(1)}px`,
+        height: `${height.toFixed(1)}px`,
+        zIndex: String(Math.round(y)),
+      });
+      kit.layer.append(ring);
+      const animation = ring.animate([
+        { opacity: 0.9, transform: "scale(0.4)" },
+        { opacity: 0, transform: "scale(1.3)" },
+      ], { duration: 700, easing: "ease-out" });
+      animation.onfinish = () => ring.remove();
+      animation.oncancel = () => ring.remove();
+    }
+
+    function updateFrog(dt, clock) {
+      const t = clock - frog.since;
+      if (frog.state === "croak") {
+        frog.sac = croakSac(t);
+        frog.crouch = approach(frog.crouch, 0, 10, dt);
+        if (t >= CROAK_FOR) hopFrog();
+      } else if (frog.state === "hop") {
+        const from = seat(frog.from);
+        const to = seat(frog.to);
+        frog.sac = 0;
+        if (t < HOP_UP) {
+          frog.pose = "sit";
+          frog.crouch = t / HOP_UP;
+          frog.x = from.x;
+          frog.y = from.y;
+        } else if (t < HOP_DOWN) {
+          const u = (t - HOP_UP) / (HOP_DOWN - HOP_UP);
+          const high = geo.frog * 1.1 + Math.hypot(to.x - from.x, to.y - from.y) * 0.25;
+          frog.pose = u > 0.08 && u < 0.92 ? "leap" : "sit";
+          frog.crouch = 1;
+          frog.x = lerp(from.x, to.x, u);
+          frog.y = lerp(from.y, to.y, u) - high * 4 * u * (1 - u);
+        } else {
+          if (frog.pose === "leap" || frog.pad !== frog.to) {
+            frog.pad = frog.to;
+            play("plip");
+            ripple(to.x, to.y);
+            // On the flower's pad it turns its back to the flower.
+            if (frog.pad === 0) frog.face = -1;
+          }
+          frog.pose = "sit";
+          frog.x = to.x;
+          frog.y = to.y;
+          frog.crouch = clamp(1 - (t - HOP_DOWN) / (HOP_FOR - HOP_DOWN), 0, 1);
+          if (t >= HOP_FOR) {
+            frog.crouch = 0;
+            frog.nextHop = clock + FROG_IDLE[0] + random() * (FROG_IDLE[1] - FROG_IDLE[0]);
+            setFrog("sit");
+          }
+        }
+      } else {
+        // Sitting, it breathes: the throat rises and falls a little.
+        frog.pose = "sit";
+        frog.crouch = approach(frog.crouch, 0, 10, dt);
+        frog.sac = 0.12 * (0.5 + 0.5 * Math.sin(clock * 3.2));
+        if (clock >= frog.nextHop && clock - frog.quietSince > FROG_IDLE[0] / 2) hopFrog();
+      }
+      if (frog.state === "croak") frog.eyes = "happy";
+      else if (clock < frog.blinkUntil) frog.eyes = "shut";
+      else frog.eyes = "open";
+      if (clock >= frog.nextBlink) {
+        frog.blinkUntil = clock + 0.15;
+        frog.nextBlink = clock + 2.5 + random() * 3.5;
+      }
+    }
+
+    // ---------- Care ----------
+
+    // Real time catches up, and its looks follow.
+    function tend(save = false) {
+      const now = kit.now();
+      PetCare.advance(care, now);
+      look = PetCare.looks(care, now);
+      turtle.moss = look.levels.moss;
+      turtle.grow = look.size;
+      // Warm again: the sun can go back behind a cloud one day.
+      if (sunOut && care.needs.chill === 0) sunOut = false;
+      turtle.chilly = look.shows.chill && !sunOut;
+      tendedAt = kit.clock;
+      if (save) {
+        kit.save(care);
+        savedAt = kit.clock;
+      }
+    }
+
+    // What it needs, over its head and on the button that helps.
+    function showNeeds() {
+      if (!look) return;
+      const name = look.need;
+      const busy = game || ["hide", "peek", "toStone", "bask", "eat"].includes(turtle.state);
+      kit.think(name && !busy ? NEED_ICONS[name] : null);
+      const help = name && !game ? PetCare.help("turtle", name) : null;
+      kit.want(help === "feed" || (help === "sun" && !sunOut) ? help : null);
+      kit.showButton("sun", look.shows.chill && !sunOut);
+    }
+
+    // A tap on the turtle: Randy says how it is, unless still talking.
+    function talk() {
+      if (!look || kit.talking()) return;
+      tend();
+      kit.say(PetTalk.next(talker, PetTalk.facts("turtle", look, PetCare.KINDS.turtle.order)));
+    }
+
+    // Where it lies on the warm stone.
+    function stoneSpot() {
+      return { x: geo.stone.x, y: geo.stone.y + geo.stone.ry * 0.25 };
+    }
+
+    // ---------- Flies ----------
+
+    function startGame() {
+      if (game || !geo) return;
+      resultsUntil = 0;
+      kit.gameDone();
+      game = { score: 0, nextAt: kit.clock + 0.6, first: true, hint: -1 };
+      kit.gameOn(0);
+      kit.say(PetTalk.game("turtle").start);
+      kit.note("game start");
+      showNeeds();
+    }
+
+    function spawnFly() {
+      const { pond } = geo;
+      const F = geo.frog;
+      const area = {
+        left: pond.x - pond.rx * 0.85,
+        right: pond.x + pond.rx * 0.85,
+        top: Math.max(F * 1.4, pond.y - pond.ry - F * 2.4),
+        bottom: pond.y + pond.ry * 0.3,
+      };
+      const spot = PetKit.spotIn(random, area, frog.x, frog.y - F * 0.5, F * 1.4, geo.width);
+      Object.assign(fly, {
+        shown: true, baseX: spot.x, baseY: spot.y, x: spot.x, y: spot.y, born: kit.clock,
+        limit: PetKit.gameTime(0.3, game.score), hurry: false, phase: random() * TAU, leaving: 0,
+      });
+      play("buzz");
+    }
+
+    // The frog's tongue, out to the fly and back.
+    function tongue(x, y) {
+      const F = geo.frog;
+      const from = { x: frog.x + frog.face * F * 0.5, y: frog.y - F * 0.46 };
+      if (kit.reducedMotion()) return;
+      const length = Math.hypot(x - from.x, y - from.y);
+      const angle = Math.atan2(y - from.y, x - from.x);
+      const element = document.createElement("span");
+      element.className = "pet-tongue";
+      Object.assign(element.style, { left: `${from.x.toFixed(1)}px`, top: `${(from.y - 4).toFixed(1)}px`, width: `${length.toFixed(1)}px`, zIndex: "955" });
+      kit.layer.append(element);
+      const turn = `rotate(${angle.toFixed(3)}rad)`;
+      const animation = element.animate([
+        { transform: `${turn} scaleX(0.05)` },
+        { transform: `${turn} scaleX(1)`, offset: 0.45 },
+        { transform: `${turn} scaleX(0.05)` },
+      ], { duration: 280, easing: "ease-out" });
+      animation.onfinish = () => element.remove();
+      animation.oncancel = () => element.remove();
+    }
+
+    function catchFly() {
+      game.score += 1;
+      game.first = false;
+      frog.face = fly.x >= frog.x ? 1 : -1;
+      tongue(fly.x, fly.y);
+      fly.shown = false;
+      game.nextAt = kit.clock + 0.45;
+      kit.gameScore(game.score);
+      play("snap");
+      play("point", game.score);
+      const counted = PetTalk.game("turtle").count[game.score - 1];
+      if (counted) kit.say(counted);
+      kit.played();
+      kit.note(`fly ${game.score}`);
+    }
+
+    // celebrate is false when the game is cut short by leaving the tab.
+    function endGame(celebrate) {
+      const { score } = game;
+      game = null;
+      fly.shown = false;
+      const isBest = score > care.best;
+      if (isBest) care.best = score;
+      kit.save(care);
+      kit.showBest(care.best);
+      kit.gameOver({ score, best: care.best, isBest, celebrate });
+      kit.note(`game over ${score}`);
+      if (celebrate) {
+        resultsUntil = kit.clock + 2.8;
+        play("miss");
+        if (isBest && score > 0) {
+          play("best");
+          kit.say(PetTalk.game("turtle").best);
+        } else kit.say(PetTalk.game("turtle").end);
+      }
+      frog.nextHop = Math.max(frog.nextHop, kit.clock + 6);
+      showNeeds();
+    }
+
+    function playGame(clock) {
+      if (!fly.shown) {
+        if (clock >= game.nextAt) spawnFly();
+        return;
+      }
+      const F = geo.frog;
+      const age = clock - fly.born;
+      if (fly.leaving) {
+        // Off it buzzes, up and away.
+        const t = clock - fly.leaving;
+        fly.y -= F * 6 * (1 / 60);
+        fly.x += Math.sin(clock * 9) * F * 0.08;
+        if (t > 0.6) endGame(true);
+        return;
+      }
+      const wobble = F * (fly.hurry ? 0.75 : 0.5);
+      fly.x = fly.baseX + Math.sin(clock * (fly.hurry ? 8 : 5) + fly.phase) * wobble;
+      fly.y = fly.baseY + Math.sin(clock * (fly.hurry ? 13 : 8.3) + fly.phase) * wobble * 0.5;
+      // The first fly shows where to tap until it is caught.
+      if (game.first && Math.floor(age / 1.1) !== game.hint) {
+        game.hint = Math.floor(age / 1.1);
+        ripple(fly.x, fly.y, true);
+      }
+      if (!fly.hurry && fly.limit - age < 1) fly.hurry = true;
+      if (age >= fly.limit) {
+        fly.leaving = clock;
+        play("buzz");
+      }
+    }
+
     function update(dt, clock) {
       if (!geo) return;
+      if (clock - tendedAt >= 1) tend(clock - savedAt >= 30);
+      if (game) playGame(clock);
+      if (resultsUntil && clock >= resultsUntil) {
+        resultsUntil = 0;
+        kit.gameDone();
+      }
+      // The cloud drifts over the sun, or off it.
+      const coverGoal = turtle.chilly ? 1 : 0;
+      sky.cover = toward(sky.cover, coverGoal, dt * 0.7);
+      if (game) frog.nextHop = Math.max(frog.nextHop, clock + 4);
+      updateFrog(dt, clock);
       const S = geo.unit;
       const stroking = clock - turtle.lastStroke < 0.3;
       // The leaf falls with a sway, then lies still.
@@ -516,6 +1105,16 @@ const Turtle = (() => {
           rest(dt);
           turtle.out = toward(turtle.out, 1, dt * 3);
           turtle.neck = approach(turtle.neck, Math.max(0, Math.sin(clock * 0.7)) * 0.25, 2, dt);
+          // The sun is out and it is still chilly: back to the stone.
+          if (sunOut && care.needs.chill > 0.02 && !leaf.shown) {
+            setState("toStone", stoneSpot());
+            break;
+          }
+          // Chilly, it shivers now and then.
+          if (turtle.chilly && clock >= turtle.nextShiver) {
+            turtle.nextShiver = clock + 3 + random() * 2;
+            turtle.wobble = 0.6;
+          }
           if (clock - turtle.quietSince > WANDER_AFTER && clock - turtle.since > WANDER_AFTER * 0.6) {
             const angle = random() * TAU;
             const distance = S * (0.5 + random() * 0.7);
@@ -577,6 +1176,7 @@ const Turtle = (() => {
           turtle.munch = u < 0.45 ? Math.abs(Math.sin(u * 28)) * 0.6 : u > 0.75 ? ((u - 0.75) / 0.25) * 0.8 : 0;
           if (clock >= turtle.biteAt) {
             leaf.bites += 1;
+            PetCare.relieve(care, "hunger", 1 / BITES, kit.now());
             play("munch");
             turtle.biteAt = clock + BITE_EVERY;
             if (leaf.bites >= BITES) {
@@ -586,6 +1186,7 @@ const Turtle = (() => {
               play("happy");
               const head = headPoint();
               kit.float("pet-heart", head.x, head.y - size() * 0.2, { drift: 12, rise: 60 });
+              tend(true);
               setState("happy");
             }
           }
@@ -604,6 +1205,35 @@ const Turtle = (() => {
           const fed = clock - turtle.since < 1.6;
           if (!stroking && !fed && clock - turtle.lastStroke > UNHAPPY_AFTER) {
             turtle.nod = 0;
+            setState(leaf.shown && leaf.drop === 0 ? "toLeaf" : "idle", leaf.shown ? eatingSpot() : null);
+          }
+          break;
+        }
+        case "toStone": {
+          turtle.out = toward(turtle.out, 1, dt * 3);
+          turtle.neck = approach(turtle.neck, 0.2, 4, dt);
+          if (walkTo(turtle.target.x, turtle.target.y, S * 0.75, dt)) {
+            turtle.face = turtle.x > geo.width / 2 ? -1 : 1;
+            setState("bask");
+          }
+          break;
+        }
+        case "bask": {
+          // On the warm stone in the sun: eyes shut, neck up, warming.
+          rest(dt);
+          turtle.out = toward(turtle.out, 1, dt * 3);
+          turtle.neck = approach(turtle.neck, 1, 3, dt);
+          PetCare.relieve(care, "chill", dt / BASK_FOR, kit.now());
+          if (clock >= turtle.nextHeart) {
+            turtle.nextHeart = clock + 1.4;
+            const head = headPoint();
+            kit.float("pet-heart", head.x, head.y - size() * 0.2, { drift: (random() - 0.5) * 30, rise: 50 });
+          }
+          if (care.needs.chill === 0) {
+            // Warm: the sunny spell is over until it is chilly again.
+            sunOut = false;
+            play("happy");
+            tend(true);
             setState(leaf.shown && leaf.drop === 0 ? "toLeaf" : "idle", leaf.shown ? eatingSpot() : null);
           }
           break;
@@ -645,7 +1275,7 @@ const Turtle = (() => {
       }
       if (turtle.state !== "happy") turtle.nod = approach(turtle.nod, 0, 6, dt);
       turtle.wobble = approach(turtle.wobble, 0, 5, dt);
-      if (turtle.state === "happy") turtle.eyes = "happy";
+      if (turtle.state === "happy" || turtle.state === "bask") turtle.eyes = "happy";
       else if (clock < turtle.blinkUntil) turtle.eyes = "shut";
       else turtle.eyes = "open";
       if (clock >= turtle.nextBlink) {
@@ -658,24 +1288,51 @@ const Turtle = (() => {
 
     function render() {
       if (!geo) return;
-      const s = depth(turtle.y);
+      const s = depth(turtle.y) * turtle.grow;
       const S = geo.unit * s;
       const t = turtle;
+      // The sun, and the cloud that covers it when the turtle is chilly.
+      const { sun } = geo;
+      sunSprite.draw(String(q(sun.r, 2)), (ctx) => drawSun(ctx, sun.r, clamp(sun.r * 0.06, 1.5, 2.6)));
+      sunSprite.place(sun.x, sun.y, 1);
+      cloudSprite.draw(String(q(sun.r, 2)), (ctx) => drawCloud(ctx, sun.r * 3.4, clamp(sun.r * 0.06, 1.5, 2.6)));
+      cloudSprite.place(sun.x + (1 - sky.cover) * Math.max(geo.width * 0.4, sun.r * 4), sun.y + sun.r * 0.15, 2);
+      flySprite.show(fly.shown);
+      if (fly.shown) {
+        const flap = Math.floor(kit.clock * 20) % 2;
+        flySprite.draw(`${flap},${q(geo.frog, 2)}`, (ctx) => drawFly(ctx, geo.frog * 1.1, flap, clamp(geo.frog * 0.045, 1.2, 2)));
+        flySprite.place(fly.x, fly.y, 960);
+      }
+      showNeeds();
+      if (look?.need) {
+        const bubble = clamp(geo.unit * 0.3, 46, 66);
+        kit.thinkAt(clamp(t.x + t.face * S * 0.15, bubble / 2 + 4, geo.width - bubble / 2 - 4), Math.max(bubble + 10, t.y - S * 0.82), bubble);
+      }
       const moving = t.stride > 0.02;
       // A turn or a blink is drawn at once; walking, munching and the head
       // going in and out about twenty times a second.
       const quick = `${t.face},${t.eyes}`;
       const key = [
         quick, q(s, 40), q(t.out, 24), q(t.neck, 20), moving ? q(t.phase % TAU, 4) : 0, q(t.stride, 8),
-        q(t.tilt, 30), q(t.nod, 200), q(t.lunge, 16), q(t.munch, 10), q(t.peek, 8),
+        q(t.tilt, 30), q(t.nod, 200), q(t.lunge, 16), q(t.munch, 10), q(t.peek, 8), q(t.moss, 12),
       ].join();
       turtleSprite.draw(key, (ctx) => {
         ctx.scale(S * t.face, S);
         drawTurtle(ctx, t, clamp(S * 0.012, 1.6, 3) / S);
       }, MOTION_GAP, quick);
+      const F = geo.frog;
+      // Its breathing a few times a second; a croak, a hop or a blink as
+      // they come.
+      const frogQuick = `${frog.pose},${frog.face},${frog.eyes}`;
+      frogSprite.draw(`${frogQuick},${q(frog.crouch, 6)},${q(frog.sac, frog.state === "croak" ? 12 : 30)}`, (ctx) => {
+        ctx.scale(F * frog.face, F);
+        drawFrog(ctx, frog, clamp(F * 0.045, 1.2, 2.2) / F);
+      }, MOTION_GAP, frogQuick);
+      frogSprite.place(frog.x, frog.y, Math.round(geo.pond.y + geo.pond.ry) + 1);
       const wobble = Math.sin(kit.clock * 40) * t.wobble * S * 0.025;
       const z = Math.round(t.y);
       turtleSprite.place(t.x + wobble, t.y, z + 2);
+      shadowSprite.show(t.state !== "bask");
       shadowSprite.draw(String(q(s, 40)), (ctx) => {
         ellipse(ctx, 0, 0, S * 0.6, S * 0.08);
         ctx.fillStyle = SHADOW;
@@ -685,7 +1342,7 @@ const Turtle = (() => {
       leafSprite.show(leaf.shown);
       leafShadowSprite.show(leaf.shown);
       if (leaf.shown) {
-        const ls = geo.unit * depth(leaf.y) * 0.55;
+        const ls = geo.unit * depth(leaf.y) * 0.55 * Math.max(0.8, turtle.grow);
         leafSprite.draw(`${q(ls, 2)}:${leaf.bites}:${leaf.side}`, (ctx) => drawLeaf(ctx, ls, leaf.bites, leaf.side));
         leafSprite.place(leaf.x + leaf.sway, leaf.y - leaf.drop, leaf.drop > 0 ? 960 : Math.round(leaf.y) + 1);
         const shrink = clamp(1 - leaf.drop / (geo.unit * 3), 0.3, 1);
@@ -708,9 +1365,26 @@ const Turtle = (() => {
       return { x: leaf.x, y: leaf.y - leaf.drop - ls * 0.3, rx: Math.max(ls * 0.6, 36), ry: Math.max(ls * 0.4, 30) };
     }
 
+    function frogRect() {
+      const F = geo.frog;
+      return { x: frog.x, y: frog.y - F * 0.4, rx: Math.max(F * 0.6, 40), ry: Math.max(F * 0.5, 36) };
+    }
+
+    // How far inside an ellipse a point is: under 1 inside.
+    const within = (x, y, r) => ((x - r.x) / r.rx) ** 2 + ((y - r.y) / r.ry) ** 2;
+
+    function flyRect() {
+      const reach = Math.max(geo.frog * 0.9, 42);
+      return { x: fly.x, y: fly.y, rx: reach, ry: reach };
+    }
+
     function hit(x, y) {
       if (!geo) return null;
+      if (game && fly.shown && !fly.leaving && within(x, y, flyRect()) < 1) return { id: "fly" };
       const r = turtleRect();
+      const f = frogRect();
+      // Where the frog's and the turtle's reach meet, the nearer one.
+      if (within(x, y, f) < 1 && within(x, y, f) <= within(x, y, r)) return { id: "frog" };
       if (insideEllipse(x, y, r.x, r.y, r.rx, r.ry)) return { id: "turtle", stroke: true };
       if (leaf.shown) {
         const l = leafRect();
@@ -720,9 +1394,25 @@ const Turtle = (() => {
     }
 
     function tap(x, y, where) {
+      if (game) {
+        // In the game, only the fly counts.
+        if (where?.id === "fly" && fly.shown && !fly.leaving) catchFly();
+        return;
+      }
+      if (where?.id === "frog") {
+        frog.quietSince = kit.clock;
+        // In the air or mid-croak, it carries on.
+        if (frog.state === "sit") {
+          frog.face = frog.x >= geo.pond.x ? -1 : 1;
+          play("ribbit");
+          setFrog("croak");
+        }
+        return;
+      }
       turtle.quietSince = kit.clock;
       if (where?.id === "turtle") {
         if (turtle.state === "peek" || turtle.state === "hide" || turtle.out > 0.4) hide();
+        talk();
         return;
       }
       if (turtle.state === "hide" || turtle.state === "peek") return;
@@ -739,6 +1429,18 @@ const Turtle = (() => {
       if (where?.id !== "turtle" || moved < 0.5) return;
       turtle.lastStroke = kit.clock;
       turtle.quietSince = kit.clock;
+      // A stroke scrubs the moss off its shell.
+      if (care.needs.moss > 0) {
+        const before = care.needs.moss;
+        PetCare.relieve(care, "moss", moved / (geo.unit * 3), kit.now());
+        turtle.moss = care.needs.moss;
+        if (random() < moved / 60) kit.float("pet-moss", x + (random() - 0.5) * 20, y, { drift: (random() - 0.5) * 50, rise: 30, ms: 700, size: 12 });
+        if (care.needs.moss === 0 && before > 0) {
+          play("shiny");
+          kit.float("pet-heart", x, y - 20, { drift: 0, rise: 70 });
+          tend(true);
+        }
+      }
       if (turtle.state === "hide") {
         // A gentle stroke brings it out sooner.
         turtle.hideUntil = Math.min(turtle.hideUntil, kit.clock + 0.4);
@@ -778,7 +1480,24 @@ const Turtle = (() => {
     }
 
     function action(name) {
-      if (name !== "feed" || !geo) return;
+      if (!geo) return;
+      if (name === "game") {
+        startGame();
+        return;
+      }
+      if (game) return;
+      if (name === "sun") {
+        tend();
+        if (!look.shows.chill || sunOut) return;
+        sunOut = true;
+        turtle.chilly = false;
+        turtle.quietSince = kit.clock;
+        play("sun");
+        if (!["hide", "peek", "eat", "toLeaf"].includes(turtle.state)) setState("toStone", stoneSpot());
+        showNeeds();
+        return;
+      }
+      if (name !== "feed") return;
       turtle.quietSince = kit.clock;
       if (leaf.shown) return;
       const S = size();
@@ -806,6 +1525,11 @@ const Turtle = (() => {
         horizon,
         unit,
         pond,
+        pads: lilyPads(pond),
+        // The frog's length.
+        frog: clamp(pond.rx * 0.24, 24, 50),
+        // The sun, clear of the game button on the stage's other corner.
+        sun: { x: Math.max(W * 0.14, 50), y: horizon * 0.42, r: clamp(Math.min(horizon * 0.17, unit * 0.2), 16, 44) },
         top: Math.min(pond.y + pond.ry + unit * 0.5, H - unit * 0.3),
         bottom: H - unit * 0.12,
         left: unit * 0.95,
@@ -813,6 +1537,8 @@ const Turtle = (() => {
       };
       if (geo.right < geo.left) geo.left = geo.right = W / 2;
       if (geo.top > geo.bottom) geo.top = geo.bottom;
+      // The warm stone, on the grass to the right.
+      geo.stone = { x: geo.right - unit * 0.1, y: lerp(geo.top, geo.bottom, 0.22), rx: unit * 0.55, ry: unit * 0.14 };
       if (!turtle.placed) {
         turtle.placed = true;
         turtle.x = W * 0.5;
@@ -826,10 +1552,63 @@ const Turtle = (() => {
           leaf.y = clamp(leaf.y, geo.top, geo.bottom);
         }
       }
+      // The frog stays on its pad (or lands on the one it was hopping to).
+      if (frog.state === "hop") {
+        frog.pad = frog.to;
+        frog.state = "sit";
+      }
+      Object.assign(frog, seat(frog.pad), { pose: "sit", crouch: 0 });
+      if (!frog.placed) {
+        // Looking into the pond.
+        frog.placed = true;
+        frog.face = frog.x >= pond.x ? -1 : 1;
+      }
+      frogSprite.size(geo.frog * 1.95, geo.frog * 1.05, geo.frog * 0.975, geo.frog * 0.88);
+      // The rays reach 1.62 radii, plus their width and a margin.
+      sunSprite.size(geo.sun.r * 3.5 + 10, geo.sun.r * 3.5 + 10);
+      // drawCloud reaches about half its width each side, 0.37 up and 0.25 down.
+      const cloud = geo.sun.r * 3.4;
+      cloudSprite.size(cloud * 1.12 + 10, cloud * 0.74 + 8, cloud * 0.56 + 5, cloud * 0.42 + 4);
+      flySprite.size(geo.frog * 1.1, geo.frog * 1.1);
       turtleSprite.size(unit * 2.1, unit * 0.92, unit * 1.05, unit * 0.8);
       shadowSprite.size(unit * 1.3, unit * 0.22);
       leafSprite.size(unit * 0.62, unit * 0.42, unit * 0.31, unit * 0.36);
       leafShadowSprite.size(unit * 0.6, unit * 0.14);
+    }
+
+    // For checks: every look of the frog, drawn in its canvas, and any that
+    // reach the canvas's edge.
+    function frogPosesCutOff() {
+      const { width, height, ox, oy, density } = frogSprite;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * density);
+      canvas.height = Math.round(height * density);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const F = geo.frog;
+      const poses = [];
+      for (const face of [-1, 1]) {
+        for (const eyes of ["open", "shut", "happy"]) {
+          poses.push({ face, eyes, pose: "leap", crouch: 1, sac: 0 });
+          for (const crouch of [0, 0.5, 1]) for (const sac of [0, 0.12, 0.5, 1]) poses.push({ face, eyes, pose: "sit", crouch, sac });
+        }
+      }
+      const cut = [];
+      for (const pose of poses) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(density, 0, 0, density, ox * density, oy * density);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.scale(F * pose.face, F);
+        drawFrog(ctx, pose, clamp(F * 0.045, 1.2, 2.2) / F);
+        const edges = [
+          ctx.getImageData(0, 0, canvas.width, 1), ctx.getImageData(0, canvas.height - 1, canvas.width, 1),
+          ctx.getImageData(0, 0, 1, canvas.height), ctx.getImageData(canvas.width - 1, 0, 1, canvas.height),
+        ];
+        const sides = ["top", "bottom", "left", "right"].filter((side, index) => edges[index].data.some((value, at) => at % 4 === 3 && value > 24));
+        if (sides.length) cut.push({ sides: sides.join(" "), ...pose });
+      }
+      return { poses: poses.length, cut };
     }
 
     return PetKit.board(options, {
@@ -838,7 +1617,14 @@ const Turtle = (() => {
         shadowSprite = kit.sprite("turtle-shadow");
         leafShadowSprite = kit.sprite("leaf-shadow");
         leafSprite = kit.sprite("leaf");
+        sunSprite = kit.sprite("sun");
+        cloudSprite = kit.sprite("cloud");
         turtleSprite = kit.sprite("turtle");
+        frogSprite = kit.sprite("frog");
+        flySprite = kit.sprite("fly");
+        flySprite.show(false);
+        care = PetCare.restore("turtle", kit.load(), kit.now());
+        kit.showBest(care.best);
         leafSprite.show(false);
         leafShadowSprite.show(false);
       },
@@ -861,6 +1647,11 @@ const Turtle = (() => {
         turtle.hiddenAt = kit.clock;
         turtle.hideUntil = kit.clock + 0.5;
         setState("hide");
+        frog.nextHop = Math.max(frog.nextHop, kit.clock + 8 + random() * 6);
+        tend(true);
+        // The sky as it is, not drifting into place.
+        sky.cover = turtle.chilly ? 1 : 0;
+        showNeeds();
       },
       sleep() {
         turtle.lead = null;
@@ -871,22 +1662,52 @@ const Turtle = (() => {
         turtle.peeked = false;
         if (leaf.shown && leaf.drop > 0) leaf.drop = 0;
         turtle.state = "idle";
+        if (game) endGame(false);
+        resultsUntil = 0;
+        kit.gameDone();
+        if (care) kit.save(care);
+        // A frog in the air lands; a croak ends.
+        if (geo) {
+          if (frog.state === "hop") frog.pad = frog.to;
+          Object.assign(frog, seat(frog.pad), { state: "sit", pose: "sit", crouch: 0, sac: 0 });
+        }
       },
-      check(name) {
+      check(name, ...args) {
         // As if left alone long enough to wander.
         if (name === "bored") turtle.quietSince = turtle.since = kit.clock - WANDER_AFTER - 1;
+        // As if the frog were left alone long enough to hop.
+        if (name === "frog bored") frog.nextHop = frog.quietSince = kit.clock - FROG_IDLE[1];
+        if (name === "frog poses") return frogPosesCutOff();
+        // Sets its care as checks need it ({ needs, goodMs, bornAt, best }).
+        if (name === "care") {
+          const [values] = args;
+          Object.assign(care.needs, values.needs || {});
+          ["goodMs", "bornAt", "best"].forEach((key) => { if (key in values) care[key] = values[key]; });
+          care.updatedAt = kit.now();
+          tend(true);
+          kit.showBest(care.best);
+          sky.cover = turtle.chilly ? 1 : 0;
+          return { ...care };
+        }
+        return null;
       },
       debug: () => (geo ? {
         state: turtle.state,
         turtle: { x: turtle.x, y: turtle.y, face: turtle.face, out: turtle.out, neck: turtle.neck, eyes: turtle.eyes },
         head: headPoint(),
         leaf: { ...leaf },
-        rects: { turtle: turtleRect(), leaf: leaf.shown ? leafRect() : null },
+        frog: { state: frog.state, pad: frog.pad, to: frog.to, x: frog.x, y: frog.y, face: frog.face, pose: frog.pose, sac: frog.sac, eyes: frog.eyes },
+        seats: [0, 1, 2].map(seat),
+        care: care && { needs: { ...care.needs }, best: care.best, goodMs: care.goodMs, bornAt: care.bornAt },
+        look: look && { need: look.need, stage: look.stage, size: look.size, shows: { ...look.shows } },
+        sky: { cover: sky.cover, sunOut },
+        game: game && { score: game.score, fly: fly.shown ? { x: fly.x, y: fly.y, hurry: fly.hurry, leaving: Boolean(fly.leaving) } : null },
+        rects: { turtle: turtleRect(), leaf: leaf.shown ? leafRect() : null, frog: frogRect(), fly: game && fly.shown ? flyRect() : null },
         geo: { ...geo, pond: { ...geo.pond } },
       } : {}),
     });
   }
 
-  return { create, HIDE_FOR, HIDE_AT_MOST, PEEK_FOR, BITES, BITE_EVERY };
+  return { create, HIDE_FOR, HIDE_AT_MOST, PEEK_FOR, BITES, BITE_EVERY, CROAK_FOR, HOP_FOR, FROG_IDLE };
 })();
 if (typeof module !== "undefined") module.exports = Turtle;

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A soft brush, tipped as if brushing. Original artwork. -->
+  <g transform="rotate(-30 36 36)" stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="16" y="22" width="40" height="16" rx="7" fill="#C98A4B"/>
+    <path d="M20 38v12M27 38v13M34 38v13M41 38v13M48 38v12" fill="none" stroke="#9C6236"/>
+    <path d="M18 50h34" fill="none" stroke-width="0"/>
+  </g>
+  <circle cx="22" cy="20" r="3" fill="#FFFFFF" stroke="#3B3560" stroke-width="2"/>
+  <circle cx="14" cy="30" r="2" fill="#FFFFFF" stroke="#3B3560" stroke-width="2"/>
+</svg>

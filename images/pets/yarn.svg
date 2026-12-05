@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A ball of yarn with a loose end. Original artwork. -->
+  <g stroke="#3B3560" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M52 52c6 4 10 8 12 14" fill="none" stroke="#E86A9A"/>
+    <circle cx="34" cy="36" r="22" fill="#F48FB6"/>
+    <path d="M16 26c10 4 22 14 28 28M22 18c10 6 20 18 24 30M34 14c6 8 12 20 14 30M14 40c8 0 20 6 26 14" fill="none" stroke="#C9507F" stroke-width="2.5"/>
+  </g>
+</svg>

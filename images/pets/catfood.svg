@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A cat's bowl of food with a fish on its side. Original artwork. -->
+  <g stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <ellipse cx="27" cy="33" rx="5" ry="4" fill="#E0896B"/>
+    <ellipse cx="37" cy="30" rx="5" ry="4" fill="#C9705A"/>
+    <ellipse cx="46" cy="33" rx="5" ry="4" fill="#E0896B"/>
+    <path d="M10 38h52l-5 18a6 6 0 0 1-6 4H21a6 6 0 0 1-6-4Z" fill="#F48FB6"/>
+    <ellipse cx="36" cy="38" rx="26" ry="7" fill="#F7B5CF"/>
+    <path d="M27 49c5-4 11-4 16 0-5 4-11 4-16 0Zm16 0 5-3v6Z" fill="#FFFFFF" stroke-width="2.2"/>
+  </g>
+</svg>

@@ -4,7 +4,10 @@
 // three groups, Learn, Games and Pets, and the shelf of pages under them: real CDP
 // taps move between pages and groups, a group's button reopens the page
 // last shown in it, and on every screen size each row fits without
-// clipping and the header keeps its height whichever group shows.
+// clipping and the header keeps its height whichever group shows. A tab also
+// works while another finger is already down elsewhere (a thumb on the grip
+// band, a finger on a tile, carrying a piece or a letter, scrolling), which
+// browsers make no click for; a palm or a long press on a tab does nothing.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 
@@ -181,6 +184,156 @@ async function checkNavigation(browser) {
   }
 }
 
+// Fingers by id, as CDP wants them: a start or a move lists every finger
+// down, and an end lists the fingers that lift.
+function hands(cdp) {
+  const down = new Map();
+  const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+  return {
+    async down(id, point, radius = 10) {
+      down.set(id, { x: point.x, y: point.y, id, radiusX: radius, radiusY: radius * 0.8, force: 1 });
+      await send("touchStart", [...down.values()]);
+    },
+    async move(id, point) {
+      Object.assign(down.get(id), { x: point.x, y: point.y });
+      await send("touchMove", [...down.values()]);
+    },
+    async up(id) {
+      const lifted = down.get(id);
+      down.delete(id);
+      await send("touchEnd", [lifted]);
+    },
+  };
+}
+
+// A tab tapped while another finger is already down somewhere else.
+async function checkBusyHands(browser) {
+  const viewport = VIEWPORTS[3];
+  const { context, page, errors, tap } = await open(browser, viewport);
+  const cdp = await context.newCDPSession(page);
+  const finger = hands(cdp);
+  const wait = (ms) => page.waitForTimeout(ms);
+  const centre = async (selector) => {
+    const box = await page.locator(selector).first().boundingBox();
+    assert.ok(box, `${selector} is showing`);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  // The second finger's quick tap on a tab.
+  const tapWith = async (id, selector, { radius = 10, holdMs = 60 } = {}) => {
+    await finger.down(id, await centre(selector), radius);
+    await wait(holdMs);
+    await finger.up(id);
+    await wait(250);
+  };
+  const shown = () => page.evaluate(() => document.body.dataset.page);
+  try {
+    // A thumb resting on the grip band at the side.
+    await page.evaluate(() => {
+      window.fingersDown = new Set();
+      document.addEventListener("pointerdown", (event) => window.fingersDown.add(event.pointerId), { capture: true });
+      ["pointerup", "pointercancel"].forEach((type) => document.addEventListener(type, (event) => window.fingersDown.delete(event.pointerId), { capture: true }));
+    });
+    await finger.down(1, { x: 12, y: viewport.height / 2 });
+    await wait(150);
+    await tapWith(2, '[data-group-target="games"]');
+    assert.equal(await shown(), "puzzle", "Games opens with a thumb on the grip band");
+    await tapWith(3, '[data-page-target="house"]');
+    assert.equal(await shown(), "house", "House opens with the thumb still there");
+    await tapWith(4, '[data-group-target="learn"]');
+    assert.equal(await shown(), "animals", "Learn opens with the thumb still there");
+    assert.equal(await page.evaluate(() => window.fingersDown.size), 1, "the thumb was down throughout");
+    await finger.up(1);
+    await wait(200);
+
+    // A finger resting on a tile: Words opens, and the tile plays nothing
+    // when that finger lifts on the new page.
+    await page.evaluate(() => { window.played = 0; const real = play; play = (...args) => { window.played += 1; return real(...args); }; });
+    await finger.down(1, await centre("#animal-screen .tile"));
+    await wait(150);
+    await tapWith(2, '[data-page-target="words"]');
+    assert.equal(await shown(), "words", "Words opens with a finger on a tile");
+    await finger.up(1);
+    await wait(300);
+    assert.equal(await page.evaluate(() => window.played), 0, "the resting finger plays nothing");
+
+    // Carrying a letter on Words: Lessons opens and the letter is put down.
+    await page.waitForFunction(() => wordBoard.debug().word && !wordBoard.debug().running);
+    const letter = await page.evaluate(() => {
+      const { letters, origin } = wordBoard.debug();
+      const free = letters.find((entry) => entry.slot === null);
+      return { x: origin.left + free.x, y: origin.top + free.y };
+    });
+    await finger.down(1, letter);
+    for (let step = 1; step <= 6; step += 1) {
+      await finger.move(1, { x: letter.x + step * 6, y: letter.y - step * 4 });
+      await wait(16);
+    }
+    assert.equal(await page.evaluate(() => wordBoard.debug().drags), 1, "a letter is carried");
+    await tapWith(2, '[data-page-target="lessons"]');
+    assert.equal(await shown(), "lessons", "Lessons opens while a letter is carried");
+    assert.equal(await page.evaluate(() => wordBoard.debug().drags), 0, "the letter is put down");
+    await finger.up(1);
+    await wait(200);
+
+    // Carrying a puzzle piece: Learn opens and the piece goes back.
+    await tap('[data-group-target="games"]');
+    await tap('[data-page-target="puzzle"]');
+    await page.evaluate(() => puzzleArtReady);
+    const piece = await centre("#puzzle-tray .puzzle-piece");
+    await finger.down(1, piece);
+    for (let step = 1; step <= 8; step += 1) {
+      await finger.move(1, { x: piece.x, y: piece.y - step * 12 });
+      await wait(16);
+    }
+    assert.equal(await page.evaluate(() => puzzleDrags.size), 1, "a piece is carried");
+    await tapWith(2, '[data-group-target="learn"]');
+    assert.equal(await shown(), "lessons", "Learn (back to Lessons) opens while a piece is carried");
+    assert.equal(await page.evaluate(() => puzzleDrags.size), 0, "the piece is let go");
+    await finger.up(1);
+    await wait(200);
+    await tap('[data-page-target="animals"]');
+
+    // Scrolling the grid with one finger, still down (the browser sends a
+    // new finger no pointer events then). The page scrolls a little, so
+    // the tab is found where it is now.
+    const tile = await centre("#animal-screen .tile:nth-child(5)");
+    await finger.down(1, tile);
+    for (let step = 1; step <= 6; step += 1) {
+      await finger.move(1, { x: tile.x, y: tile.y - step * 10 });
+      await wait(16);
+    }
+    await wait(100);
+    assert.ok(await page.evaluate(() => scrollY > 0), "the grid scrolls");
+    await tapWith(2, '[data-page-target="dinosaurs"]');
+    assert.equal(await shown(), "dinosaurs", "Dinosaurs opens while a finger scrolls");
+    await finger.up(1);
+    await wait(200);
+
+    // A palm on a tab, or a press held too long, does nothing; a plain tap
+    // still switches once.
+    await tapWith(1, '[data-page-target="foods"]', { radius: 45 });
+    assert.equal(await shown(), "dinosaurs", "a palm on Foods does nothing");
+    await tapWith(1, '[data-page-target="foods"]', { holdMs: 900 });
+    assert.equal(await shown(), "dinosaurs", "a long press on Foods does nothing");
+    await page.evaluate(() => { window.opened = []; const real = showPage; showPage = (name) => { window.opened.push(name); return real(name); }; });
+    await tapWith(1, '[data-page-target="foods"]');
+    assert.equal(await shown(), "foods", "a plain tap on Foods opens it");
+    assert.deepEqual(await page.evaluate(() => window.opened), ["foods"], "one tap switches once");
+
+    // A mouse click and the keyboard still work.
+    await page.mouse.click(...Object.values(await centre('[data-page-target="alphabet"]')));
+    await wait(200);
+    assert.equal(await shown(), "alphabet", "a mouse click opens Alphabet");
+    await page.locator('[data-page-target="lessons"]').focus();
+    await page.keyboard.press("Enter");
+    await wait(200);
+    assert.equal(await shown(), "lessons", "Enter opens Lessons");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 // Games or Puzzle tapped on the puzzle itself while it celebrates: the
 // celebration and its name carry on, and the new puzzle comes when it ends.
 async function checkCelebration(browser) {
@@ -288,6 +441,8 @@ async function checkLayout(browser) {
     console.log("navigation: ok");
     await checkCelebration(browser);
     console.log("celebration: ok");
+    await checkBusyHands(browser);
+    console.log("busy hands: ok");
     await checkEarlyRows(browser);
     console.log("early rows: ok");
     for (const line of await checkLayout(browser)) console.log(line);

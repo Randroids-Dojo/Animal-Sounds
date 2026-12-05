@@ -33,6 +33,13 @@ The videos come from this YouTube playlist:
   sideways, the groups and the shelf share one row (`data-tab-rows` on
   `<body>`, set in `positionPages()`). The title and **Today** timer sit in
   the top grip band, where they take no room from the pages.
+  A tab or group button answers its own finger's tap even while another
+  finger is down: a thumb on the grip band, a hand resting on a tile, a piece
+  or a letter being carried, or a finger scrolling the page (whatever that
+  finger was doing stops, as on any page change). Browsers make no click for
+  such a tap, so the buttons read the touch itself (`bindTabInput`). A palm,
+  a slide or a press longer than 0.7 s opens nothing, as on the tiles; a
+  mouse, the keyboard and screen readers still use clicks.
 - The **Dinosaurs** tab has 26 illustrated dinosaurs with unabbreviated names.
   Tapping one speaks its name in Randy's voice without opening a video.
   Images and voice recordings are local assets; repeated taps restart the name
@@ -165,28 +172,78 @@ The videos come from this YouTube playlist:
     checks each with Whisper, and keeps the right one closest to the pitch of
     the other names. The fish and its icons are original artwork.
 - **Turtle**, **Puppy** and **Kittens**, under **Pets**, are play scenes: one
-  drawn scene each, with something to do the moment it opens. Unlike the fish,
-  nothing is saved and nothing happens while the app is closed; each opens
-  fresh. Tapping the grass, or resting a finger on it, sends the puppy or the
-  turtle there, and a moving finger leads it.
+  drawn scene each, with something to do the moment it opens. Tapping the
+  grass, or resting a finger on it, sends the puppy or the turtle there, and a
+  moving finger leads it.
+- They are cared for like the goldfish, each in its own way. The care rules
+  are in `pet-care.js` (node-tested): each pet lives in real time, saved on
+  the device (`animal-sounds-<pet>-v1`), so its needs build up while the app
+  is closed; a clock set back waits until it catches up. None of them is ever
+  ill or gone, care always undoes a need, and each grows over months, but only
+  while it is fed (and the puppy kept clean, the turtle warm).
+  - What a pet needs shows in a bubble over it, one thing at a time, as the
+    icon of what helps, and that button breathes. A new pet is a little
+    hungry, so Feed is the first thing to do. Bath, Sun and Yarn appear only
+    when they are needed, like the fish's Change water.
+  - Tap the puppy, the turtle or the mother cat and Randy says how it is
+    (`pet-talk.js`, as `fish-talk.js` does for the fish): a need, something
+    just done for it, its age, its size or a hello, each line used before
+    any repeats, and never cut short by another tap.
+  - Each has a game on the stage's top-right corner, with its best score as a
+    badge, played like the fish's Rings: Randy says how to play, each catch
+    counts aloud ("One!" to "Twenty!") with a chime that climbs a scale, the
+    next target comes quicker (`PetKit.gameTime`), and a miss shows the score
+    and the best (a star and "New high score!" for a new best). The care
+    buttons step aside during a game, and leaving the tab ends it quietly.
+  - The pets' 151 lines are recorded in Randy's voice in `audio/puppy/`,
+    `audio/turtle/` and `audio/kittens/`. Change or add a line in
+    `pet-talk.js`, then run
+    `../ChannelKnowledgeBase/.venv/bin/python scripts/build-pet-voice.py` to
+    record the missing ones (or pass `puppy`, or `puppy/hungry-1`, to redo
+    some). Like the fish's, each take is checked with Whisper; a line Whisper
+    cannot confirm (a made-up word like "wag, wag") is reported, not kept.
   - **Puppy** (`puppy.js`): a puppy in a back yard with a ball and a bowl.
     Tap it and it hops and yips; stroke it and it shuts its eyes and wags,
     and keeps on and it rolls over for a belly rub. Drag the ball and let go
     to throw it: the puppy chases it and brings it back (a tap kicks the
     ball, and a ball left lying is fetched after a while). **Feed** pours
     kibble into the bowl and the puppy eats it; it sniffs an empty bowl,
-    whines, and the Feed button glows.
+    whines, and the Feed button glows. It is hungry twice a day, muddy every
+    couple of days (and a little after each bone it digs): mud splotches on
+    its coat, muddy paws and **Bath**, which brings a tub of bubbles; it sits
+    in it until it is clean (sooner when stroked), hops out and shakes the
+    water off. Every few hours it wants to play: a fetch, a belly rub or
+    **Bones**, where a bone pokes out of the grass and a tap sends the puppy
+    to dig it up.
   - **Turtle** (`turtle.js`): a turtle in a garden by a pond. It peeks out
     when the tab opens. Tap it and it pulls into its shell, then peeks out
     again (however much it is tapped, out within 3.5 s); stroke its shell and
     it stretches its neck up, happy. **Feed** drops a lettuce leaf, and the
     turtle walks to it and munches it in five bites. Left alone, it wanders.
+    It is hungry once a day. A few hours out of the sun and a cloud covers
+    the sun: it shivers now and then, and **Sun** moves the cloud off so it
+    walks to the warm stone and basks, eyes shut, until it is warm. Moss
+    creeps over its shell in a few days, patch by patch; stroking the shell
+    scrubs it off. In **Flies**, a fly buzzes over the pond and a tap on it
+    sends the frog's tongue out to snap it up.
+    A little frog sits on the pond's lily pads, breathing and blinking. Tap
+    it and it puffs its throat with a "ribbit" (a real recording), then hops
+    to another pad with a plip and rings on the water; a tap while it is in
+    the air does nothing more. Left alone, it hops to another pad every 12
+    to 20 seconds, without a ribbit.
   - **Kittens** (`kittens.js`): three kittens drinking milk from their mother
     in a round cat bed. Stroke the mother and she purrs; tap her for a little
     "mrrp" and a slow blink. Tap a kitten and it lets go, looks up and mews,
     then goes back to its milk. Each kitten drinks until full, yawns and
     curls up asleep with drifting "z"s, and wakes on its own later (or when
-    tapped) for more. With all three asleep the mother dozes too.
+    tapped) for more. With all three asleep the mother dozes too. The mother
+    is hungry twice a day: **Feed** sets a bowl of cat food by her head and
+    she eats it. The kittens want to play every few hours: **Yarn** rolls the
+    ball of yarn out in front of the bed, and they come to the rim to bat it
+    to each other. Her fur gets fluffy in a day or two, tufts along her back,
+    and stroking her (she purrs) brushes them off. In **Peekaboo**, the
+    kittens hide in three baskets and pop up one at a time; tap the one that
+    is up before it ducks. The kittens grow into young cats.
   - The scenes share `pet-kit.js`: the gestures (tap, stroke, carry, lead,
     with the same palm and grip-band rules as the rest of the app), floating
     hearts, and the drawing rules. Each backdrop is painted once per size;
@@ -204,7 +261,8 @@ The videos come from this YouTube playlist:
     sounds, kibble, the ball, the kitten yawn, the mother's trill) are made
     in Web Audio, as is any recording still loading. A recording dropped into
     `audio/pets/` and named in `PET_CLIPS` replaces its made-up sound. The
-    pets, the kibble, lettuce and heart pictures are original artwork.
+    pets and all their pictures (kibble, lettuce, heart, bath, bone, sun,
+    brush, yarn, cat food, fly and the peekaboo basket) are original artwork.
 - The **Words** tab is a wooden board with a picture and its name etched into
   the wood, one letter-shaped recess per letter, and plastic letters loose on
   the table below in scrambled rows: the name's own letters and a few extra
@@ -908,7 +966,13 @@ care rules
 time per ring, ring size, placement and passing through), and what it says
 (`tests/fish-talk.test.js`: every
 line recorded, age wording, lines that follow its state, no line twice in a
-row over 3000 random taps). It also includes the cut geometry: shared cuts, flat
+row over 3000 random taps), the play pets' care (`tests/pet-care.test.js`:
+a new pet hungry first, each need at its own pace, one shown at a time in
+order with what helps, growth only with care and about 90% by its time, a
+clock set back, a year's catch-up at most, saves coming back exactly and bad
+ones starting afresh) and what they say (`tests/pet-talk.test.js`: every line
+recorded, age wording, needs every other tap, no line twice in a row over
+3000 random taps per pet). It also includes the cut geometry: shared cuts, flat
 borders, knob size, and that every knob's head is wider than its neck. It also
 sweeps the layout solver across screen sizes, and checks the puzzle deck and
 that every puzzle picture has its art and name recording.
@@ -938,7 +1002,11 @@ tab, each group's word sits in the middle of its button, and the header is
 the same height for all three groups (and no taller than 106 px on a sideways
 phone, where the House map's tiles are at their 48 px minimum). Tapping
 Games or Puzzle on a finished puzzle leaves its celebration and name be, and
-a sideways phone has its one row before the pictures load.
+a sideways phone has its one row before the pictures load. With a second real
+finger it also taps tabs while another finger rests on the grip band, rests
+on a tile (which then plays nothing), carries a letter or a piece (put down),
+or scrolls the grid, and checks that a palm or a long press on a tab does
+nothing, one tap switches once, and a mouse click and Enter still work.
 Run `node tests/browser-safe-area.cjs` with the same setup to check the grip
 band on every page, the pets' included: edge taps, swipes, drags, and wake taps do nothing, while
 tiles just inside it, a second hand's taps and scrolls, and puzzle drags still
@@ -947,7 +1015,10 @@ Run `node tests/browser-puzzle-paint.cjs` with the same setup to check how much
 drawing the puzzle asks of Chrome, counted in a trace rather than timed: a
 carried bitmap's layer is at most 1.5 times the piece, it only translates,
 has no live SVG or filters, is not repeatedly rasterized while carried, and a
-seat redraws at most one screen of the board. Each check is first shown the
+seat redraws at most two screens' worth of tiles (the board and the tray, at
+the drop and as it settles; a screen's worth is measured by repainting the
+whole page, since Chrome's GPU raster tiles in screen-wide strips, not 256 px
+squares). Each check is first shown the
 fault it guards against (the whole picture under every piece, a scaled
 carried layer, live SVG artwork, repeated board painting, a composited shadow)
 and must flag it.
@@ -994,7 +1065,10 @@ fetches a thrown ball, eats its kibble, sniffs an empty bowl and whines
 again after a Feed pressed mid-sniff, and goes to kibble poured while a hand
 held the ball; a slow (400 ms) tap on the grass takes the puppy or the
 turtle all the way there; the turtle hides and peeks, stretches when stroked
-and eats a leaf in five bites; the kittens mew, fall asleep when full and
+and eats a leaf in five bites; the frog croaks and hops to another pad when
+tapped (once, however often it is tapped in the air, and without moving the
+turtle), hops alone without a croak, lands at once when the tab is left, and
+none of its looks is cut off on any screen; the kittens mew, fall asleep when full and
 wake again (a kitten dimmed mid-yawn sleeps a whole nap, one dimmed
 mid-wake drinks), and their mother purrs, dozes and trills. It also checks
 that a palm, resting or moving, and the grip band do nothing, that the
@@ -1005,7 +1079,7 @@ nothing drawn is cut off by its canvas in any pose, that the still parts are
 drawn once, that resting cats are drawn about eight times a second at
 most, and that a busy puppy (fetching its ball) and turtle (eating a leaf)
 move every frame but are drawn about twenty times a second at most (shown
-first that the same scenes break the limit with it taken out). `ONLY=layout,puppy,turtle,kittens,fingers,life,recordings,paint` runs
+first that the same scenes break the limit with it taken out). `ONLY=layout,puppy,turtle,frog,kittens,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

@@ -15,23 +15,41 @@
 //   however much it is tapped; a stroke on its shell makes it stretch up
 //   happily; Feed drops a leaf it walks to and eats in five bites; a tap on
 //   the grass and a resting finger lead it; left alone, it wanders.
+// - frog: a little frog sits on a lily pad in the turtle's pond; a tap makes
+//   it puff its throat with a ribbit and hop to another pad (a tap in the
+//   air does nothing more, and the turtle stays put); left alone, it hops by
+//   itself without a ribbit; leaving the tab mid-hop lands it.
 // - kittens: three kittens drink; a tap makes one mew and go back; a full
 //   kitten yawns and curls up asleep with "z"s, and wakes when tapped or on
 //   its own; stroking the mother purrs until the hand stops; with all three
 //   asleep she dozes, and a tap wakes her with a trill.
+// - care: like the goldfish, each pet's needs show in a bubble with the
+//   button that helps breathing: a new pet is hungry and Feed fills it;
+//   the puppy's mud brings Bath (a tub, then a shake), the turtle's chill
+//   brings Sun (it basks on the stone), the kittens' wish to play brings Yarn;
+//   stroking scrubs the turtle's moss and brushes the mother's fluff; the
+//   puppy's wish to play lights Bones and a fetch eases it. A tap says how it
+//   is in Randy's voice, and a tap while it talks says nothing more. Each is
+//   saved: a reload brings it back with its best score, hours away make it
+//   hungrier, and it grows bigger with care.
+// - games: Bones, Flies and Peekaboo start with their line, hide the care
+//   buttons and show the score; a catch counts aloud; a miss ends with the
+//   score, the best and its star, saved and on the game's badge; leaving
+//   mid-game ends it quietly.
 // - fingers: a palm on an animal does nothing; the grip band does nothing.
 // - life: leaving the tab or dimming stops the loop and the purr; coming
 //   back starts it again.
-// - recordings: every clip in audio/pets/ loads; a yip, a mew and the purr
-//   play the recordings, the purr loops and stops when the tab is left.
+// - recordings: every clip in audio/pets/ loads; a yip, a mew, the ribbit
+//   and the purr play the recordings, the purr loops and stops when the tab
+//   is left.
 // - art: nothing drawn is cut off by its canvas, in any pose (the puppy's
-//   poses are all drawn in a sweep on each screen).
+//   and the frog's poses are all drawn in a sweep on each screen).
 // - paint: the still parts are drawn once, and the animals only when they
 //   change. A busy puppy (fetching its ball by itself) and turtle (going to
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,kittens,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,frog,kittens,care,games,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -80,6 +98,18 @@ async function openPets(browser, viewport = TABLET, pet = "puppy", setup = null)
       });
     });
   });
+
+  // Every line said in Randy's voice, by its recording.
+  const spySpeech = () => page.evaluate(() => {
+    window.spokenLog = [];
+    const real = speak;
+    speak = (text, options = {}) => {
+      window.spokenLog.push(options.audioPath || text);
+      return real(text, options);
+    };
+  });
+  await spySpeech();
+  const spoken = () => page.evaluate(() => window.spokenLog.slice());
 
   const down = new Map();
   const send = (type, points) => cdp.send("Input.dispatchTouchEvent", {
@@ -178,7 +208,7 @@ async function openPets(browser, viewport = TABLET, pet = "puppy", setup = null)
     const cut = await art(label);
     assert.equal(cut, null, `nothing cut off: ${cut}`);
   };
-  return { context, page, errors, press, shift, lift, glide, line, tap, tapButton, debug, until, sounds, clearSounds, at, open, wake, assertArt };
+  return { context, page, errors, press, shift, lift, glide, line, tap, tapButton, debug, until, sounds, clearSounds, at, open, wake, assertArt, spoken, spySpeech };
 }
 
 function center(rect) {
@@ -229,6 +259,14 @@ async function checkLayout(browser) {
       } else if (pet === "turtle") {
         inside(state.rects.turtle, "turtle");
         assert.ok(state.geo.top <= state.geo.bottom, `${label}: the turtle has room to walk`);
+        inside(state.rects.frog, "frog");
+        state.seats.forEach((seat, index) => assert.ok(
+          seat.x > state.geo.pond.x - state.geo.pond.rx && seat.x < state.geo.pond.x + state.geo.pond.rx,
+          `${label}: lily pad ${index} is in the pond`,
+        ));
+        const frogSweep = await t.page.evaluate(() => petBoards.turtle.check("frog poses"));
+        assert.ok(frogSweep.poses > 60, `${label}: the sweep drew the frog's looks`);
+        assert.deepEqual(frogSweep.cut.slice(0, 5), [], `${label}: no look of the frog is cut off (${frogSweep.cut.length} of ${frogSweep.poses})`);
       } else {
         state.kittens.forEach((kitten, index) => inside(kitten.hit, `kitten ${index}`));
         inside(state.rects.head, "mother's head");
@@ -334,7 +372,7 @@ async function checkPuppy(browser) {
   // Feed: kibble in the bowl, eaten bite by bite.
   {
     await t.clearSounds();
-    await t.page.locator('#puppy-screen [data-pet-action="feed"]').tap();
+    await t.tapButton('#puppy-screen [data-pet-action="feed"]');
     state = await t.until("the bowl fills", (value) => value.bowl.kibble === 10, 1000);
     assert.ok((await t.sounds()).includes("puppy.pour"), "kibble pours");
     state = await t.until("it eats", (value) => value.state === "eat", 4000);
@@ -527,7 +565,7 @@ async function checkTurtle(browser) {
   // Feed: a leaf drops, and it is eaten in five bites.
   {
     await t.clearSounds();
-    await t.page.locator('#turtle-screen [data-pet-action="feed"]').tap();
+    await t.tapButton('#turtle-screen [data-pet-action="feed"]');
     state = await t.until("a leaf falls", (value) => value.leaf.shown, 1000);
     await t.until("it lands and the turtle goes to it", (value) => value.state === "toLeaf", 3000);
     await t.until("it eats", (value) => value.state === "eat", 8000);
@@ -538,8 +576,8 @@ async function checkTurtle(browser) {
     assert.equal(munches, 5, "five bites");
     // A second Feed while a leaf is out adds no second leaf.
     await t.until("happy, then idle", (value) => value.state === "idle", 4000);
-    await t.page.locator('#turtle-screen [data-pet-action="feed"]').tap();
-    await t.page.locator('#turtle-screen [data-pet-action="feed"]').tap();
+    await t.tapButton('#turtle-screen [data-pet-action="feed"]');
+    await t.tapButton('#turtle-screen [data-pet-action="feed"]');
     state = await t.until("one leaf", (value) => value.leaf.shown, 1000);
     assert.equal(state.leaf.bites, 0);
     await t.until("eaten too", (value) => !value.leaf.shown, 14000);
@@ -592,6 +630,246 @@ async function checkTurtle(browser) {
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("turtle: hello, hide and peek, knocks, happy stretch, leaf, walk, follow, wander");
+}
+
+async function checkFrog(browser) {
+  const t = await openPets(browser, TABLET, "turtle");
+  let state = await t.until("the turtle peeks out", (value) => value.state === "idle" && value.turtle.out === 1, 3000);
+  const onPad = (value) => value.seats.some((seat) => Math.hypot(seat.x - value.frog.x, seat.y - value.frog.y) < 1);
+  assert.equal(state.frog.state, "sit", "the frog sits");
+  assert.ok(onPad(state), "on a lily pad");
+
+  // A tap: its throat puffs with a ribbit, then it hops to another pad.
+  {
+    await t.clearSounds();
+    const pad = state.frog.pad;
+    const mark = state.notes;
+    await t.tap(t.at(state, state.rects.frog.x, state.rects.frog.y));
+    state = await t.until("it croaks", (value) => value.frog.state === "croak" && value.frog.sac > 0.5, 800);
+    assert.equal(state.frog.eyes, "happy", "eyes shut happily as it croaks");
+    await t.assertArt("frog croaking");
+    assert.deepEqual((await t.sounds()).filter((entry) => entry.startsWith("turtle.")), ["turtle.ribbit"], "a ribbit");
+    state = await t.until("it hops", (value) => value.frog.state === "hop" && value.frog.pose === "leap", 1500);
+    await t.assertArt("frog in the air");
+    // A tap on it in the air does nothing more.
+    await t.tap(t.at(state, state.rects.frog.x, state.rects.frog.y));
+    state = await t.until("it lands on another pad", (value) => value.frog.state === "sit", 1500);
+    assert.notEqual(state.frog.pad, pad, "another pad");
+    assert.ok(onPad(state), "and sits on it");
+    assert.ok(await t.page.locator("#turtle-screen .pet-ripple").count() > 0, "rings on the water where it lands");
+    const sounds = await t.sounds();
+    assert.equal(sounds.filter((entry) => entry === "turtle.ribbit").length, 1, `one ribbit, none for the tap in the air: ${sounds}`);
+    assert.ok(sounds.includes("turtle.plip"), "a plip as it lands");
+    const notes = since(state, mark);
+    assert.ok(notes.includes("tap frog"), `the taps were the frog's: ${notes}`);
+    assert.ok(!notes.includes("turtle walk") && !notes.includes("lead"), `the turtle stays put: ${notes}`);
+  }
+
+  // Left alone, it hops by itself, without a ribbit.
+  {
+    await t.clearSounds();
+    const pad = state.frog.pad;
+    await t.page.evaluate(() => petBoards.turtle.check("frog bored"));
+    await t.until("it hops by itself", (value) => value.frog.state === "hop", 1500);
+    state = await t.until("and sits again", (value) => value.frog.state === "sit", 1500);
+    assert.notEqual(state.frog.pad, pad, "on another pad");
+    assert.ok(!(await t.sounds()).includes("turtle.ribbit"), "no ribbit unasked");
+  }
+
+  // Leaving the tab mid-hop lands it on its pad at once.
+  {
+    await t.tap(t.at(state, state.rects.frog.x, state.rects.frog.y));
+    state = await t.until("it hops again", (value) => value.frog.state === "hop", 1500);
+    const { to } = state.frog;
+    await t.open("puppy");
+    await t.open("turtle");
+    state = await t.debug();
+    assert.equal(state.frog.state, "sit", "sitting when the tab comes back");
+    assert.ok(onPad(state), "on a pad, not in the air");
+    assert.equal(state.frog.pad, to, "the pad it was hopping to");
+  }
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("frog: on a pad, ribbit and hop, no second croak in the air, hops alone, lands when left");
+}
+
+// Where to tap or stroke each pet to talk to it, from its debug().
+const TALK_TO = {
+  puppy: (state) => state.rects.puppy,
+  turtle: (state) => state.rects.turtle,
+  kittens: (state) => state.rects.head,
+};
+const FOOD = { puppy: "kibble", turtle: "lettuce", kittens: "catfood" };
+// Each pet's own need: [need, the button that helps, the bubble's icon].
+const OWN_NEED = { puppy: ["mud", "bath", "bath"], turtle: ["chill", "sun", "sun"], kittens: ["play", "yarn", "yarn"] };
+
+async function checkCare(browser) {
+  for (const pet of PETS) {
+    const t = await openPets(browser, TABLET, pet);
+    const key = `animal-sounds-${pet}-v1`;
+    const saved = () => t.page.evaluate((name) => JSON.parse(localStorage.getItem(name)), key);
+    let state = await t.until(`${pet}: care starts`, (value) => value.look?.need && (pet !== "turtle" || value.state === "idle"), 4000);
+
+    // A new pet is hungry: its food in the bubble, and Feed breathing.
+    assert.equal(state.look.need, "hunger", `${pet}: a new pet is hungry`);
+    assert.equal(state.thought, FOOD[pet], `${pet}: the bubble shows its food`);
+    assert.deepEqual(state.wanted, ["feed"], `${pet}: Feed breathes`);
+
+    // A tap: how it is, in Randy's voice; a tap while it talks says nothing more.
+    const target = TALK_TO[pet](state);
+    await t.tap(t.at(state, target.x, target.y));
+    await t.page.waitForFunction(() => window.spokenLog.length > 0, null, { timeout: 2000 });
+    await t.tap(t.at(state, target.x, target.y));
+    await wait(300);
+    const said = await t.spoken();
+    assert.equal(said.length, 1, `${pet}: one line, not cut short: ${said}`);
+    assert.ok(said[0].startsWith(`audio/${pet}/hungry-`), `${pet}: it says it is hungry: ${said[0]}`);
+
+    // Feed: it eats, and the bubble and the glow go.
+    await wait(pet === "turtle" ? 3200 : 500);
+    await t.tapButton(`#${pet}-screen [data-pet-action="feed"]`);
+    state = await t.until(`${pet}: it is fed`, (value) => value.care.needs.hunger < 0.05, 15000);
+    state = await t.until(`${pet}: nothing to ask for`, (value) => value.thought === null && value.wanted.length === 0, 4000);
+    // Saved once the meal is over.
+    await t.page.waitForFunction((name) => JSON.parse(localStorage.getItem(name))?.needs.hunger < 0.05, key, { timeout: 8000 });
+
+    // Its own need: the bubble shows what helps, its button comes and breathes.
+    const [need, button, icon] = OWN_NEED[pet];
+    await t.page.evaluate(([name, values]) => petBoards[name].check("care", values), [pet, { needs: { [need]: 0.9 } }]);
+    state = await t.until(`${pet}: ${need} shows`, (value) => value.thought === icon, 2000);
+    assert.ok(state.shownButtons.includes(button), `${pet}: ${button} is there`);
+    assert.deepEqual(state.wanted, [button], `${pet}: ${button} breathes`);
+    await t.tapButton(`#${pet}-screen [data-pet-action="${button}"]`);
+    state = await t.until(`${pet}: ${button} starts`, (value) => !value.shownButtons.includes(button), 2000);
+    await wait(2500);
+    await t.assertArt(`${pet} ${button}`);
+    state = await t.until(`${pet}: ${button} helps`, (value) => value.care.needs[need] < 0.05, 20000);
+    state = await t.until(`${pet}: and the bubble goes`, (value) => value.thought === null, 4000);
+
+    // Stroking: the turtle's moss is scrubbed off, the mother's fur brushed.
+    if (pet !== "puppy") {
+      const furry = pet === "turtle" ? "moss" : "fluff";
+      await t.page.evaluate(([name, values]) => petBoards[name].check("care", values), [pet, { needs: { [furry]: 0.9 } }]);
+      state = await t.until(`${pet}: ${furry} shows`, (value) => value.thought === "brush", 2000);
+      assert.deepEqual(state.wanted, [], `${pet}: no button for a stroke`);
+      await t.assertArt(`${pet} ${furry}`);
+      const r = pet === "turtle" ? state.rects.turtle : state.rects.body;
+      const a = t.at(state, r.x - r.rx * 0.35, r.y - r.ry * 0.3);
+      const b = t.at(state, r.x + r.rx * 0.25, r.y - r.ry * 0.3);
+      await t.press(1, a);
+      for (let i = 0; i < 14 && (await t.debug()).care.needs[furry] > 0.005; i += 1) {
+        await t.glide(1, t.line(a, b, 6), 20);
+        await t.glide(1, t.line(b, a, 6), 20);
+      }
+      await t.lift(1);
+      // Gone (it starts creeping back at once, a hair at a time).
+      state = await t.until(`${pet}: ${furry} is gone`, (value) => value.care.needs[furry] < 0.005 && value.thought === null, 3000);
+    } else {
+      // A puppy that wants to play: Bones breathes, and a fetch eases it.
+      await t.page.evaluate(() => petBoards.puppy.check("care", { needs: { play: 0.9 } }));
+      state = await t.until("puppy: it wants to play", (value) => value.thought === "bone", 2000);
+      assert.deepEqual(state.wanted, ["game"], "puppy: Bones breathes");
+      const ball = t.at(state, state.rects.ball.x, state.rects.ball.y);
+      const to = { x: ball.x - 160, y: ball.y - 120 };
+      await t.press(2, ball);
+      await t.glide(2, t.line(ball, to, 6), 16);
+      await t.lift(2);
+      state = await t.until("puppy: a fetch eases it", (value) => value.care.needs.play < 0.6 && value.thought === null, 12000);
+    }
+
+    // Saved: a reload brings it back with its best, and hours away make it
+    // hungrier.
+    await t.page.evaluate(([name, values]) => petBoards[name].check("care", values), [pet, { best: 4, needs: { hunger: 0 } }]);
+    // The page saves its pet as it goes, so the six hours are taken off as
+    // the next page starts, before the app reads it.
+    await t.context.addInitScript((name) => {
+      if (sessionStorage.getItem("aged")) return;
+      sessionStorage.setItem("aged", "1");
+      const pet = JSON.parse(localStorage.getItem(name));
+      // Born before then too: a save cannot be older than its pet.
+      pet.updatedAt -= 6 * 3600 * 1000;
+      pet.bornAt -= 6 * 3600 * 1000;
+      localStorage.setItem(name, JSON.stringify(pet));
+    }, key);
+    await t.page.reload();
+    await t.page.locator(".tile").first().waitFor();
+    await t.wake();
+    await t.open(pet);
+    state = await t.debug();
+    assert.equal(state.care.best, 4, `${pet}: its best comes back`);
+    assert.equal(await t.page.locator(`#${pet}-screen .pet-game-best`).textContent(), "4", `${pet}: on the game's badge`);
+    const perHour = { puppy: 1 / 10, turtle: 1 / 24, kittens: 1 / 10 }[pet];
+    assert.ok(Math.abs(state.care.needs.hunger - 6 * perHour) < 0.02, `${pet}: six hours hungrier (${state.care.needs.hunger})`);
+
+    // It grows with care.
+    const before = pet === "kittens" ? state.kittens[0].hit.r : TALK_TO[pet](state).rx;
+    await t.page.evaluate((name) => petBoards[name].check("care", { goodMs: 400 * 24 * 3600 * 1000 }), pet);
+    await wait(1500);
+    state = await t.debug();
+    const after = pet === "kittens" ? state.kittens[0].hit.r : TALK_TO[pet](state).rx;
+    assert.equal(state.look.stage, "grown", `${pet}: grown up`);
+    assert.ok(after > before * 1.1, `${pet}: bigger (${Math.round(before)} to ${Math.round(after)})`);
+    await t.assertArt(`${pet} grown`);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("care: hungry and fed, Bath, Sun and Yarn, scrubbing and brushing, fetch for play, talk, saved and restored, growing");
+}
+
+// Each game's target: where to tap it, or null while there is none.
+const TARGET = {
+  puppy: (state) => state.game?.bone && !state.game.bone.claimed ? { x: state.game.bone.x, y: state.game.bone.y - 20 } : null,
+  turtle: (state) => state.game?.fly && !state.game.fly.leaving ? state.game.fly : null,
+  kittens: (state) => {
+    const up = state.game?.up;
+    if (!up || up.tapped || up.missed || state.kittens[up.index].pop < 0.9) return null;
+    return state.kittens[up.index].hit;
+  },
+};
+
+async function checkGames(browser) {
+  for (const pet of PETS) {
+    const t = await openPets(browser, TABLET, pet);
+    await wait(pet === "turtle" ? 2500 : 600);
+    const visibility = (selector) => t.page.locator(selector).evaluate((element) => getComputedStyle(element).visibility);
+    await t.tapButton(`#${pet}-screen [data-pet-action="game"]`);
+    let state = await t.until(`${pet}: a target comes`, (value) => Boolean(TARGET[pet](value)), 4000);
+    assert.ok((await t.spoken()).includes(`audio/${pet}/game-start.mp3`), `${pet}: how to play`);
+    assert.equal(await visibility(`#${pet}-screen [data-pet-action="feed"]`), "hidden", `${pet}: Feed steps aside`);
+    assert.equal(await visibility(`#${pet}-screen [data-pet-action="game"]`), "hidden", `${pet}: the game's button steps aside`);
+    assert.ok(await t.page.locator(`#${pet}-screen .pet-score`).isVisible(), `${pet}: the score shows`);
+    await t.assertArt(`${pet} game`);
+    // A catch counts aloud.
+    const spot = TARGET[pet](state);
+    await t.tap(t.at(state, spot.x, spot.y));
+    state = await t.until(`${pet}: one`, (value) => value.game?.score === 1, 5000);
+    assert.ok((await t.spoken()).includes("audio/fish/count-1.mp3"), `${pet}: "One!"`);
+    assert.equal(await t.page.locator(`#${pet}-screen .pet-score output`).textContent(), "1");
+    // The next one is left: the game ends with the score and a new best.
+    state = await t.until(`${pet}: the game ends`, (value) => !value.game, 15000);
+    const results = t.page.locator(`#${pet}-screen .pet-results`);
+    assert.ok(await results.isVisible(), `${pet}: the results show`);
+    assert.equal(await results.locator("strong").textContent(), "1");
+    assert.equal(await results.locator(".pet-best").textContent(), "Best 1");
+    assert.ok(await results.evaluate((element) => element.classList.contains("new-best")), `${pet}: a star for a new best`);
+    assert.ok((await t.spoken()).includes("audio/fish/rings-best.mp3"), `${pet}: "New high score!"`);
+    assert.equal(await t.page.locator(`#${pet}-screen .pet-game-best`).textContent(), "1", `${pet}: the best on the badge`);
+    assert.equal((await t.page.evaluate((name) => JSON.parse(localStorage.getItem(`animal-sounds-${name}-v1`)), pet)).best, 1, `${pet}: the best is saved`);
+    await t.page.waitForFunction((name) => !document.getElementById(`${name}-screen`).classList.contains("pet-game-on"), pet, { timeout: 4000 });
+    assert.equal(await visibility(`#${pet}-screen [data-pet-action="feed"]`), "visible", `${pet}: Feed comes back`);
+    // Left mid-game: it ends quietly.
+    await t.tapButton(`#${pet}-screen [data-pet-action="game"]`);
+    await t.until(`${pet}: a target comes again`, (value) => Boolean(TARGET[pet](value)), 4000);
+    await t.open(pet === "puppy" ? "kittens" : "puppy");
+    await t.open(pet);
+    state = await t.debug();
+    assert.equal(state.game, null, `${pet}: the game ended`);
+    assert.ok(!(await results.isVisible()), `${pet}: no results after leaving`);
+    assert.ok(!(await t.page.locator(`#${pet}-screen`).evaluate((element) => element.classList.contains("pet-game-on"))), `${pet}: the buttons are back`);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("games: Bones, Flies and Peekaboo start, count, end with the best, save it, and end quietly when left");
 }
 
 async function checkKittens(browser) {
@@ -875,6 +1153,12 @@ async function checkRecordings(browser) {
   await wait(600);
   assert.equal((await purr())[0].ended, true, "the purr stops when the tab is left");
   await t.lift(1);
+  // The frog's ribbit is its recording.
+  await t.open("turtle");
+  state = await t.until("the frog sits", (value) => value.frog?.state === "sit", 3000);
+  await t.tap(t.at(state, state.rects.frog.x, state.rects.frog.y));
+  await t.until("it croaks", (value) => value.frog.state === "croak", 800);
+  assert.ok((await clips()).some((entry) => entry.name === "frog-ribbit"), "the ribbit is the recording");
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("recordings:", JSON.stringify(lengths));
@@ -899,6 +1183,8 @@ async function checkPaint(browser) {
     ["puppy-bowl", "puppy-shadow", "turtle-shadow", "bed-rim", "ball", "ball-shadow"].forEach((name) => {
       if (name in redraws) assert.ok(redraws[name] <= 1, `${pet}: ${name} stays drawn (${redraws[name]})`);
     });
+    // The sitting frog breathes and blinks: a few drawings a second.
+    if ("frog" in redraws) assert.ok(redraws.frog <= 27, `the sitting frog is drawn about eight times a second at most (${redraws.frog} in 3 s)`);
   }
   // Resting kittens and their mother are drawn about eight times a second
   // at most (3 s here).
@@ -971,6 +1257,9 @@ async function busyRedraws(browser, uncapped) {
     if (runs("layout")) await checkLayout(browser);
     if (runs("puppy")) await checkPuppy(browser);
     if (runs("turtle")) await checkTurtle(browser);
+    if (runs("frog")) await checkFrog(browser);
+    if (runs("care")) await checkCare(browser);
+    if (runs("games")) await checkGames(browser);
     if (runs("kittens")) await checkKittens(browser);
     if (runs("fingers")) await checkFingers(browser);
     if (runs("life")) await checkLife(browser);
