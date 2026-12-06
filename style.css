@@ -1616,7 +1616,16 @@ body[data-page="kittens"] #pages { height: 100%; }
   height: 100%;
   padding: 8px var(--safe-edge) var(--safe-edge);
   touch-action: none;
+  /* Each animal's canvas stacks by how far down it stands, hundreds high;
+     isolation keeps them all under the dimming and break screens. */
+  isolation: isolate;
 }
+
+/* The pets never scroll, so the band can be clear, as for the house: water
+   and yarn that reach into it still show (it still stops touches). */
+body[data-page="puppy"] #safe-area > div,
+body[data-page="turtle"] #safe-area > div,
+body[data-page="kittens"] #safe-area > div { background: none; }
 
 .pet-screen[hidden],
 .pet-screen[inert] { display: none; }

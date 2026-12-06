@@ -953,6 +953,13 @@ drag, puzzle completion, return navigation, and the touch-input checks.
 Run `node tests/browser-wake.cjs` with the same setup to check that dim-screen
 taps, multi-touch, swipes, and delayed clicks only wake the app, while the next
 gesture works normally.
+Run `node tests/browser-covers.cjs` with the same setup to check that the break
+screen and the dim cover every page, on a tablet and a sideways phone. Each
+page is photographed under each cover twice, once with the page hidden: under
+the break screen nothing may change, and under the dim only what shows through
+its 18%. The pets' drawn animals once showed over the break screen, as their
+canvases stack hundreds high; without `isolation: isolate` on `.pet-screen`
+the check fails on the turtle, puppy and kittens.
 Run `node tests/browser-jigsaw.cjs` with the same setup to check that only a
 piece's shape can be grabbed, that a piece carried by a knob seats by its
 center and slides home, and that a finished puzzle shows no backdrop through
