@@ -16,6 +16,8 @@
     ["learn", "words", null],
     ["games", "puzzle", null],
     ["games", "house", null],
+    // A round: the fists shake to the count and open.
+    ["games", "rps", () => rpsBoard.choose("rock")],
     ["pets", "fish", () => { fishTank.feed(); setTimeout(() => fishTank.feed(), 1500); }],
     ["pets", "turtle", () => petBoards.turtle.action("feed")],
     ["pets", "puppy", () => petBoards.puppy.action("feed")],

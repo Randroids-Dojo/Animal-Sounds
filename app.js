@@ -80,14 +80,16 @@ const pageTabRows = document.querySelectorAll(".page-tab-row");
 const PAGE_GROUPS = Object.fromEntries([...pageTabs].map((tab) => [tab.dataset.pageTarget, tab.closest(".page-tab-row").dataset.group]));
 // A group's button opens the page last shown in it, at first its first page.
 const groupPages = Object.fromEntries([...pageTabRows].map((row) => [row.dataset.group, row.querySelector("[data-page-target]").dataset.pageTarget]));
-const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen", puppy: "puppy-screen", turtle: "turtle-screen", kittens: "kittens-screen" };
+const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen", rps: "rps-screen", puppy: "puppy-screen", turtle: "turtle-screen", kittens: "kittens-screen" };
 const fishTankElement = document.getElementById("fish-tank");
 const wordsScreen = document.getElementById("words-screen");
 const houseScreen = document.getElementById("house-screen");
+const rpsScreen = document.getElementById("rps-screen");
 const petScreens = [...document.querySelectorAll(".pet-screen")];
 // The pages that keep their sounds going: the others suspend the audio.
-const LIVE_SOUND_PAGES = ["fish", "words", "house", "puppy", "turtle", "kittens"];
+const LIVE_SOUND_PAGES = ["fish", "words", "house", "rps", "puppy", "turtle", "kittens"];
 const HOUSE_KEY = "animal-sounds-house-v1";
+const RPS_KEY = "animal-sounds-rps-v1";
 let playViewport = { width: 0, height: 0, rotation: 0 };
 
 // Reuse the player for consecutive Sounds taps; release its iframe and
@@ -167,6 +169,7 @@ let petTalkTimer = null;
 const fishSoundNodes = new Set();
 let wordBoard = null;
 let houseBoard = null;
+let rpsBoard = null;
 // The play pets' boards, by page.
 let petBoards = {};
 
@@ -547,6 +550,7 @@ async function init() {
   createFishTank();
   createWordBoard();
   createHouseBoard();
+  createRpsBoard();
   createPetBoards();
   // The header's height, which the puzzle layout uses, settles with the font.
   document.fonts?.ready.then(positionPages);
@@ -625,7 +629,7 @@ function commitBestTileTap() {
     !candidates.length
     || !overlay.hidden
     || !timeLimit.hidden
-    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "puppy", "turtle", "kittens"].includes(document.body.dataset.page)
+    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "rps", "puppy", "turtle", "kittens"].includes(document.body.dataset.page)
   ) return;
 
   const winner = candidates.sort(TouchIntent.compareTapCandidates)[0];
@@ -1438,6 +1442,7 @@ function positionPages() {
   if (puzzle && currentPuzzle) layoutPuzzle(document.querySelector(".topbar").offsetHeight);
   if (document.body.dataset.page === "words") wordBoard?.resize();
   if (document.body.dataset.page === "house") houseBoard?.resize();
+  if (document.body.dataset.page === "rps") rpsBoard?.resize();
   petBoards[document.body.dataset.page]?.resize();
 }
 
@@ -1676,6 +1681,10 @@ async function play(animal, point = null) {
   }
   if (animal.kind === "pet") {
     petBoards[animal.page]?.action(animal.action);
+    return;
+  }
+  if (animal.kind === "rps") {
+    rpsBoard?.choose(animal.shape);
     return;
   }
   if (animal.kind === "lesson") {
@@ -2227,6 +2236,7 @@ function syncLiveTabs() {
   syncFishTank();
   syncWordBoard();
   syncHouseBoard();
+  syncRpsBoard();
   syncPetBoards();
 }
 
@@ -2364,6 +2374,176 @@ const houseSounds = {
   },
   step: () => tone("sine", 440, 520, 0.05, 0.03),
 };
+
+// ---------- Rock, Paper, Scissors ----------
+
+function createRpsBoard() {
+  rpsBoard = RpsBoard.create({
+    screen: rpsScreen,
+    sound: rpsSounds,
+    // The games won are saved on this device; without storage they last
+    // the visit.
+    load: () => JSON.parse(localStorage.getItem(RPS_KEY)),
+    save: (state) => localStorage.setItem(RPS_KEY, JSON.stringify(state)),
+    reducedMotion,
+  });
+  // A choice is tapped as a tile is: a palm, a slide or a long press
+  // chooses nothing.
+  rpsScreen.querySelectorAll("[data-rps-shape]").forEach((button) => {
+    bindTileInput(button, { kind: "rps", shape: button.dataset.rpsShape });
+  });
+}
+
+// The hands move only while the page is on screen and awake; leaving calls
+// off a round whose hands have not opened yet.
+function syncRpsBoard() {
+  if (!rpsBoard) return;
+  const showing = document.body.dataset.page === "rps" && idleDim.hidden && timeLimit.hidden
+    && overlay.hidden && !document.hidden;
+  if (showing) {
+    if (!rpsBoard.active) {
+      loadRpsClips();
+      // Wake the audio now, so it is running by the first tap.
+      puzzleAudio();
+    }
+    rpsBoard.activate();
+  } else rpsBoard.deactivate();
+}
+
+// The lines in Randy's voice (audio/rps/), decoded once each and played
+// through Web Audio at the moment the round sets, so the count keeps to the
+// beat. A line still loading is left out; one that failed is tried again
+// the next time the page opens.
+const rpsClipBuffers = new Map();
+// Everything scheduled for the round being played, so leaving can stop it.
+const rpsNodes = new Set();
+// The last lines played, for checks: when each is heard and ends (page
+// time), and whether leaving cut it off.
+const rpsVoices = [];
+// Sounds waiting for the audio to wake.
+const rpsWaiting = [];
+
+// Sets a sound `delay` seconds from now: `play(delay, lag)` sets it on the
+// audio clock. The sound is set early by the time the device takes to play
+// it out loud (`lag`), so it is heard when the hands move. The audio clock
+// stands still while the audio sleeps (other pages, a dim, a hidden page)
+// and takes a moment to start again, so a sound set while it wakes waits for
+// it and is then set for the moment it was meant for; one whose moment has
+// passed is left out.
+function rpsAt(delay, play) {
+  const context = puzzleAudio();
+  if (!context) return;
+  if (context.state === "running") {
+    const lag = rpsLag(context);
+    play(Math.max(0, delay - lag), lag);
+    return;
+  }
+  rpsWaiting.push({ due: performance.now() + delay * 1000, play });
+  context.resume?.().then(playWaitingRps).catch(() => {});
+}
+
+function rpsLag(context) {
+  return Math.min(0.2, Math.max(0, context.outputLatency || context.baseLatency || 0));
+}
+
+function playWaitingRps() {
+  const context = audioContext;
+  if (!context || context.state !== "running") return;
+  const lag = rpsLag(context);
+  rpsWaiting.splice(0).forEach(({ due, play }) => {
+    const left = (due - performance.now()) / 1000 - lag;
+    if (left > -0.03) play(Math.max(0, left), lag);
+  });
+}
+
+function loadRpsClips() {
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContext) return;
+  audioContext ||= new AudioContext();
+  const context = audioContext;
+  RpsGame.LINES.forEach((line) => {
+    if (rpsClipBuffers.has(line.id)) return;
+    rpsClipBuffers.set(line.id, null);
+    fetch(line.audio)
+      .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`No recording of ${line.id}`))))
+      .then((data) => context.decodeAudioData(data))
+      .then((buffer) => rpsClipBuffers.set(line.id, buffer))
+      .catch(() => rpsClipBuffers.delete(line.id));
+  });
+}
+
+function trackRps(node) {
+  if (!node) return;
+  rpsNodes.add(node);
+  node.addEventListener("ended", () => rpsNodes.delete(node));
+}
+
+const rpsSounds = {
+  // A line `delay` seconds from now. `most` (seconds) fades it out by then,
+  // so a word of the count is done when the next one starts (the
+  // recordings are made short enough, so this is only a guard).
+  line: (id, delay, most = 0) => {
+    const buffer = rpsClipBuffers.get(id);
+    if (buffer) rpsAt(delay, (wait, lag) => rpsVoice(id, buffer, wait, lag, most));
+  },
+  // The fists landing on each word.
+  thump: (delay) => rpsAt(delay, (wait) => {
+    trackRps(tone("sine", 190, 70, 0.13, 0.16, wait));
+    trackRps(noise(0.06, 0.05, { delay: wait, filter: "lowpass", frequency: 420 }));
+  }),
+  // The hands opening.
+  open: (delay) => rpsAt(delay, (wait) => trackRps(tone("triangle", 520, 980, 0.1, 0.06, wait))),
+  // A star won, a step higher for the second.
+  star: (count, delay) => rpsAt(delay, (wait) => {
+    const frequency = [659.25, 783.99, 987.77][Math.max(0, count - 1)] || 987.77;
+    trackRps(tone("sine", frequency, frequency * 1.01, 0.24, 0.09, wait));
+    trackRps(tone("sine", frequency * 2, frequency * 2.02, 0.16, 0.035, wait + 0.05));
+  }),
+  // My round or my game: soft, not sad.
+  lose: (delay) => rpsAt(delay, (wait) => trackRps(tone("triangle", 392, 294, 0.3, 0.06, wait))),
+  // The same shape: two even notes.
+  same: (delay) => rpsAt(delay, (wait) => [0, 0.16].forEach((step) => trackRps(tone("sine", 523.25, 523.25, 0.12, 0.05, wait + step)))),
+  // The child's game.
+  cheer: (delay) => rpsAt(delay, (wait) => [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => trackRps(tone("sine", frequency, frequency, 0.3, 0.08, wait + index * 0.12)))),
+  stop: () => {
+    rpsWaiting.length = 0;
+    rpsNodes.forEach((node) => {
+      try { node.stop(); } catch (_) { /* Already ended. */ }
+    });
+    rpsNodes.clear();
+  },
+};
+
+// Plays a line `wait` seconds from now, heard `lag` seconds after that.
+function rpsVoice(id, buffer, wait, lag, most) {
+  const context = audioContext;
+  const start = context.currentTime + wait;
+  const length = most ? Math.min(buffer.duration, most) : buffer.duration;
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  const gain = context.createGain();
+  if (length < buffer.duration) {
+    gain.gain.setValueAtTime(1, start + length - 0.04);
+    gain.gain.linearRampToValueAtTime(0.0001, start + length);
+  }
+  source.connect(gain).connect(context.destination);
+  source.start(start);
+  source.stop(start + length);
+  // When it is heard, and when it is over (page time).
+  const startsAt = performance.now() + (wait + lag) * 1000;
+  const voice = { id, startsAt, endsAt: startsAt + length * 1000, lag, length, full: buffer.duration, cut: false };
+  source.addEventListener("ended", () => { voice.endedAt = performance.now(); });
+  voice.stop = () => {
+    const now = performance.now();
+    voice.cut = now >= voice.startsAt && now < voice.endsAt - 20;
+    voice.called = now < voice.startsAt;
+    try { source.stop(); } catch (_) { /* Already ended. */ }
+  };
+  rpsNodes.add(voice);
+  source.addEventListener("ended", () => rpsNodes.delete(voice));
+  rpsVoices.push(voice);
+  if (rpsVoices.length > 40) rpsVoices.shift();
+}
 
 // ---------- Pets ----------
 

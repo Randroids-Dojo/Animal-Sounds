@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 
 const W = 800;
 const H = 1340;
-const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", "puzzle", "house", "fish", "turtle", "puppy", "kittens"];
+const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", "puzzle", "house", "rps", "fish", "turtle", "puppy", "kittens"];
 
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -90,7 +90,9 @@ const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", 
     assert.equal((await state()).dimmed, false, "a tap inside the band wakes the screen");
 
     for (const target of PAGES) {
-      await page.evaluate(() => window.scrollTo(0, 0));
+      // Tabs are not play, so a walk through every page would reach the
+      // 45 s dim; a child would be playing in between.
+      await page.evaluate(() => { window.scrollTo(0, 0); recordInteraction(); });
       await openTab(target);
       assert.equal((await state()).page, target, `${target}: its tab works`);
 

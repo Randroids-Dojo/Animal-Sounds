@@ -26,6 +26,9 @@
   <script defer src="house-game.js"></script>
   <script defer src="house-art.js"></script>
   <script defer src="house-board.js"></script>
+  <script defer src="rps-game.js"></script>
+  <script defer src="rps-art.js"></script>
+  <script defer src="rps-board.js"></script>
   <script defer src="pet-care.js"></script>
   <script defer src="pet-talk.js"></script>
   <script defer src="pet-kit.js"></script>
@@ -65,6 +68,7 @@
       <div class="page-tab-row" data-group="games" role="group" aria-label="Games" hidden>
         <button type="button" data-page-target="puzzle" aria-pressed="false"><span class="tab-face">🧩 <span class="tab-label">Puzzle</span></span></button>
         <button type="button" data-page-target="house" aria-pressed="false"><span class="tab-face">🏠 <span class="tab-label">House</span></span></button>
+        <button type="button" data-page-target="rps" aria-pressed="false" aria-label="RPS: Rock, Paper, Scissors"><span class="tab-face">✊ <span class="tab-label">RPS</span></span></button>
       </div>
       <div class="page-tab-row" data-group="pets" role="group" aria-label="Pets" hidden>
         <button type="button" data-page-target="fish" aria-pressed="false"><span class="tab-face">🐠 <span class="tab-label">Fish</span></span></button>
@@ -302,6 +306,24 @@
             <button type="button" class="house-tile" data-room="playroom"><span class="house-tile-picture"></span><span class="house-tile-check" hidden></span><span class="house-tile-badges"></span></button>
           </div>
           <button type="button" class="house-reset" aria-label="Hold for three seconds to start the house over" hidden><span>Hold</span></button>
+        </div>
+      </section>
+      <!-- Rock, Paper, Scissors: rps-board.js puts the two hands on the
+           table (rps-art.js draws them) and plays each round. Stars are this
+           match's rounds won, two to win; the cups count matches won. -->
+      <section id="rps-screen" class="app-screen rps-screen" aria-label="Rock, Paper, Scissors" hidden inert>
+        <div class="rps-stage">
+          <div class="rps-score" data-side="me" role="img" aria-label="My stars"><span class="rps-star"></span><span class="rps-star"></span></div>
+          <div class="rps-score" data-side="you" role="img" aria-label="Your stars"><span class="rps-star"></span><span class="rps-star"></span></div>
+          <div class="rps-total" data-side="me"><span class="rps-cup" aria-hidden="true"></span><output aria-label="Games I won">0</output></div>
+          <div class="rps-total" data-side="you"><span class="rps-cup" aria-hidden="true"></span><output aria-label="Games you won">0</output></div>
+          <div class="rps-word" aria-live="polite" hidden></div>
+          <div class="rps-cheer" aria-live="polite" hidden><span class="rps-cup" aria-hidden="true"></span><span class="rps-cheer-text"></span></div>
+        </div>
+        <div class="rps-choices">
+          <button type="button" class="rps-choice" data-rps-shape="rock"><span class="rps-choice-art"></span><span>Rock</span></button>
+          <button type="button" class="rps-choice" data-rps-shape="paper"><span class="rps-choice-art"></span><span>Paper</span></button>
+          <button type="button" class="rps-choice" data-rps-shape="scissors"><span class="rps-choice-art"></span><span>Scissors</span></button>
         </div>
       </section>
     </div>

@@ -2431,3 +2431,315 @@ body[data-page="house"] #safe-area > div { background: none; }
   .house-home.pulsing { animation: none; box-shadow: 0 0 0 8px rgba(255, 214, 90, 0.75); }
   .house-thing.selected .house-thing-art { transform: none; }
 }
+
+/* ---------- Rock, Paper, Scissors ---------- */
+
+/* A table with the two hands on it (rps-board.js places them) and the three
+   choices under it, or beside it on a sideways phone, as for the pets. The
+   table's halves take their hand's sleeve colour: mine orange, the child's
+   blue. A fixed play surface, as the pets' are: nothing scrolls. */
+body[data-page="rps"] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: var(--play-height);
+  overflow: hidden;
+}
+
+body[data-page="rps"] #page-viewport { min-height: 0; }
+body[data-page="rps"] #pages { height: 100%; }
+
+.rps-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  padding: 8px var(--safe-edge) var(--safe-edge);
+  touch-action: none;
+}
+
+.rps-screen[hidden],
+.rps-screen[inert] { display: none; }
+
+@media (orientation: landscape) and (max-height: 600px) {
+  .rps-screen { flex-direction: row; }
+}
+
+.rps-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 6px solid #FFF6DA;
+  border-radius: 24px;
+  background: linear-gradient(#FBE2D5 50%, #D9EAF8 50%);
+  box-shadow: 0 7px 0 rgba(59, 53, 96, 0.12);
+  container-type: size;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.rps-stage[data-layout="across"] { background: linear-gradient(to right, #FBE2D5 50%, #D9EAF8 50%); }
+
+/* Each hand is its own layer and only ever moves (rps-board.js); the arm is
+   turned to face the middle inside it, so turning is drawn once. */
+.rps-hand {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.rps-turn,
+.rps-arm-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.rps-hand .rps-shape { display: none; }
+.rps-hand[data-shape="rock"] .rps-shape[data-shape="rock"],
+.rps-hand[data-shape="paper"] .rps-shape[data-shape="paper"],
+.rps-hand[data-shape="scissors"] .rps-shape[data-shape="scissors"] { display: inline; }
+
+/* Each side's stars for this match's rounds won, and its cup with the games
+   won, in the corners beside its own arm. */
+.rps-score,
+.rps-total {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  font-size: clamp(0.95rem, 6cqmin, 1.9rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.rps-score[data-side="you"],
+.rps-total[data-side="you"] { background: #EEF6FD; }
+.rps-score[data-side="me"],
+.rps-total[data-side="me"] { background: #FDF0E9; }
+
+.rps-total { padding-right: 12px; }
+
+/* Room for two figures, so the cup's badge does not grow toward the hands
+   at the tenth game won. */
+.rps-total output {
+  min-width: 2ch;
+  text-align: center;
+}
+
+.rps-star,
+.rps-cup {
+  flex: none;
+  /* Down to 18 px on the smallest tables, so the hands clear them. */
+  width: clamp(18px, 8cqmin, 42px);
+  height: clamp(18px, 8cqmin, 42px);
+  background: center / contain no-repeat;
+}
+
+.rps-star { background-image: url("images/rps/star-empty.svg"); }
+.rps-star.on { background-image: url("images/rps/star.svg"); }
+.rps-cup { background-image: url("images/rps/cup.svg"); }
+.rps-star.new,
+.rps-total.new { animation: rps-pop 0.5s ease-out; }
+
+@keyframes rps-pop {
+  0% { transform: scale(0.6); }
+  55% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+
+.rps-stage[data-layout="upright"] .rps-score[data-side="me"] { top: 8px; left: 8px; }
+.rps-stage[data-layout="upright"] .rps-total[data-side="me"] { top: 8px; right: 8px; }
+.rps-stage[data-layout="upright"] .rps-score[data-side="you"] { bottom: 8px; left: 8px; }
+.rps-stage[data-layout="upright"] .rps-total[data-side="you"] { bottom: 8px; right: 8px; }
+.rps-stage[data-layout="across"] .rps-score[data-side="me"] { top: 8px; left: 8px; }
+.rps-stage[data-layout="across"] .rps-total[data-side="me"] { bottom: 8px; left: 8px; }
+.rps-stage[data-layout="across"] .rps-score[data-side="you"] { top: 8px; right: 8px; }
+.rps-stage[data-layout="across"] .rps-total[data-side="you"] { bottom: 8px; right: 8px; }
+
+/* The round's word, between the hands (above them on a wide stage). */
+.rps-word {
+  position: absolute;
+  z-index: 3;
+  padding: 4px 16px;
+  border: 3px solid var(--ink);
+  border-radius: 999px;
+  background: #FFF;
+  font-size: clamp(1.15rem, 6.5cqmin, 2.2rem);
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: rps-word-in 0.3s ease-out;
+  pointer-events: none;
+}
+
+.rps-word[hidden],
+.rps-cheer[hidden] { display: none; }
+.rps-word[data-side="you"] { background: #D9EAF8; }
+.rps-word[data-side="me"] { background: #FBE2D5; }
+
+@keyframes rps-word-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+
+/* A won match: a cup and who won, in the middle of the table. */
+.rps-cheer {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  padding: 10px 22px 14px;
+  border: 4px solid var(--ink);
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 0 rgba(59, 53, 96, 0.18);
+  font-size: clamp(1.1rem, 7cqmin, 2.4rem);
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  animation: results-in 0.35s ease-out;
+  pointer-events: none;
+}
+
+.rps-cheer .rps-cup {
+  width: clamp(40px, 22cqmin, 120px);
+  height: clamp(40px, 22cqmin, 120px);
+}
+
+.rps-cheer[data-side="me"] { background: rgba(253, 240, 233, 0.96); }
+
+/* Rock, Paper and Scissors: each a picture of the hand over its word. */
+.rps-choices {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  gap: 12px;
+  /* Room for the breath, so a button never grows into the grip band. */
+  padding: 0 4px 4px;
+}
+
+.rps-choice {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  max-width: 190px;
+  min-height: 100px;
+  padding: 6px 6px 8px;
+  border: 3px solid transparent;
+  border-radius: 24px;
+  background: var(--butter);
+  box-shadow: 0 4px 0 var(--ink-shadow);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.05;
+  appearance: none;
+  cursor: pointer;
+  /* Their own layers, so the breath and the press never redraw the page. */
+  will-change: transform;
+}
+
+.rps-choice-art {
+  display: block;
+  flex: none;
+  width: 56px;
+  height: 66px;
+  pointer-events: none;
+}
+
+.rps-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rps-choice:active { transform: scale(0.95); }
+
+.rps-choice:focus-visible {
+  outline: 4px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* While a round is played: the chosen shape stands out, white and
+   outlined; the other two wait. */
+.rps-choice.chosen {
+  border-color: var(--ink);
+  background: #FFF;
+}
+
+.rps-choice.waiting { opacity: 0.45; }
+
+.rps-choice.wanted { animation: fish-button-wanted 1.5s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rps-choice.wanted,
+  .rps-star.new,
+  .rps-total.new,
+  .rps-word,
+  .rps-cheer { animation: none; }
+  .rps-choice:active { transform: none; }
+}
+
+/* A phone: smaller pictures. */
+@media (max-width: 460px) {
+  .rps-choices { gap: 8px; }
+  .rps-choice {
+    min-height: 84px;
+    font-size: 1.05rem;
+    border-radius: 20px;
+  }
+  .rps-choice-art { width: 44px; height: 52px; }
+}
+
+/* The narrowest phones: "Scissors" still fits inside its button. */
+@media (max-width: 340px) {
+  .rps-choice {
+    padding-inline: 2px;
+    font-size: 0.85rem;
+  }
+}
+
+/* A sideways phone: the choices stack beside the table, each a picture
+   beside its word. */
+@media (orientation: landscape) and (max-height: 600px) {
+  .rps-choices {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .rps-choice {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 128px;
+    max-width: none;
+    min-height: 48px;
+    padding: 2px 12px 2px 8px;
+    font-size: 1.05rem;
+    border-radius: 18px;
+  }
+  .rps-choice-art { width: 32px; height: 38px; }
+}
+

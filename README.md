@@ -19,7 +19,7 @@ The videos come from this YouTube playlist:
   are the lowercased name with spaces as dashes).
 - The pages come in three groups, picked with three big buttons under the
   title: **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons),
-  **Games** (Puzzle, House) and **Pets** (Fish, Turtle, Puppy, Kittens).
+  **Games** (Puzzle, House, RPS) and **Pets** (Fish, Turtle, Puppy, Kittens).
   The group buttons stand like folder tabs on a shelf that holds the chosen
   group's page tabs. The chosen group's tab is taller, outlined and in the
   shelf's colour (green for Learn, yellow for Games, pink for Pets), and runs
@@ -491,6 +491,45 @@ The videos come from this YouTube playlist:
     drawn in code, so there are no room packs to load; and, at the owner's
     request, the timer and stars that the design left out, and several
     fingers at once where the design ignored extra fingers.
+- The **RPS** tab is Rock, Paper, Scissors against the app. Two cartoon arms
+  face each other across a table: the child's (blue sleeve) from the bottom
+  and the app's (orange) from the top, or from the right and the left on a
+  wide table. The child taps Rock, Paper or Scissors, three big buttons with
+  a picture of the hand, tapped as tiles are (a palm, a slide or a long press
+  does nothing); the app's shape is picked at random at that moment. Both
+  fists shake down onto each word of "Rock! Paper! Scissors! Shoot!" in
+  Randy's voice, a beat every 0.6 s with a soft thump on each, and on
+  "Shoot!" each hand opens into its shape, the child's into the one they
+  tapped.
+  - The round's word follows ("You win!", "I win!" or "Same!", said as
+    "Same! Go again!"); the winner's hand hops, the loser's draws back, and
+    the winner gets a star. Two stars win the game (best of three; a round
+    with the same shape on both hands is played again, not counted). The
+    game's winner gets a card ("You won the game!" or "I won the game!"), and
+    a cup beside each arm counts the games that side has won.
+  - While a round plays, the chosen button is white and the other two fade,
+    and taps start nothing; before the first go of a visit the buttons
+    breathe. Leaving the tab, a dim or a break before the hands open calls
+    the round off, silently; after they open, the round counts.
+  - Saved on the device (`animal-sounds-rps-v1`): the games won by each
+    side. A game half played starts over after a reload, and a muddled save
+    starts at nothing.
+  - The rules are in `rps-game.js` (node-tested), the hands in `rps-art.js`
+    (SVG, drawn once, every shape in it) and the table in `rps-board.js`.
+    Each hand is its own layer and only ever moves, and nothing runs between
+    rounds. Every sound of a round is scheduled on the audio clock when the
+    shape is tapped, so the count keeps to the beat; it is set early by the
+    device's reported output delay, and a sound set while the audio is still
+    waking (it sleeps on the other pages and in a dim) waits for it and is
+    then set for the moment it was meant for. On small tables the hands are
+    sized to stay clear of the stars and cups in every pose a round puts them
+    in. The lines are recorded with
+    `../ChannelKnowledgeBase/.venv/bin/python scripts/build-rps-voice.py`
+    (into `audio/rps/`; each take is checked with Whisper). Each word of the
+    count must be over before the next, so the script speeds up a word that
+    runs on (pitch kept, at most 1.3 times) and ends it by 0.54 s; `--fit`
+    does this to the recordings already made ("Rock!" and "Scissors!" were
+    sped up).
 - The Puzzle tab stays in portrait when the device turns. It requests a native
   orientation lock where supported, and counter-rotates its play surface in
   kiosk WebViews that reject the lock. Piece sizes and completed slots stay
@@ -956,6 +995,45 @@ small with the CPU slowed six times. Each check is first shown its fault
 (the carried thing redrawn every frame, a scaled carry, part of the room
 redrawn every frame, slow motion) and must flag it. CSS-animated faults are
 not used: in headless Chrome they did not repaint every frame.
+Run `node tests/browser-rps.cjs` to play the RPS tab with real touches. On
+nine screens, from a 320 px phone to a sideways tablet, nothing scrolls, the
+table and the three buttons are clear of the grip band and big enough to
+touch, and in every pose a round puts the hands in (fists from rest to the
+top of a shake; every pair of shapes pushed forward, hopping, at rest, drawn
+back and shaking side to side) both hands stay on the table, apart, and
+clear of the stars, the cups and the round's word; the hands are measured as
+the capsules and box they are drawn from, mapped onto the screen, and a
+rendered check shows every inked pixel is inside them; a cup or star caught
+mid-pop does not change the hands' size. It plays a tie, rounds
+each side wins, a game the child wins (cup counted and saved) and one the
+app wins, and sees the app's hand show all three shapes; follows each frame
+of five rounds to check the fists land on each beat and are up between,
+the first word is heard a beat less the lead after the tap and each one a
+beat after the one before, each word's recording fits its beat (so none is
+trimmed), every line ends when it was set to (the last round is tapped with
+the audio asleep and slow to wake, as after another page), the shapes
+change only as the hands open, and the hands only move; taps during a round or the cheer start nothing; a palm, a
+slide and a long press choose nothing while a thumb on the grip band does
+not block a tap; leaving or dimming before the hands open calls the round
+off and silences it, after it counts and shows its star, and during the
+cheer the next game is ready on return, with nothing popping again; the
+games won survive a reload, and a save with bad numbers or one that is not a
+save starts at nothing; reduced motion keeps the hands still and stops the
+buttons' breathing and the pops; and no frames run between rounds. `ONLY=layout,play,beat,busy,fingers,leave,save,
+motion,paint` runs some parts. Each part was shown a planted fault (a star
+missing after leaving, a shape showing early, the shake or the words off the
+beat, taps let through mid-round, frames that never stop, reduced motion
+ignored, the corner sizing removed, plain clicks instead of tile taps, no
+save, the word's gap removed, sounds left playing, a tie counted, sounds set
+without waiting for the audio to wake, a cup measured mid-pop, a pop left to
+play again, the reduced-motion rules removed, a word trimmed) and caught it.
+`node --test tests/*.test.js` includes the RPS rules
+(`tests/rps-game.test.js`: each shape's wins, losses and ties, the app's
+shape even and always one of the three, best of three with ties not
+counting, games won adding up, saves trusted only as far as they check out,
+a recording for every line, every shape drawn with no broken numbers, the
+fists down on each beat and up between, and each shape's pieces holding
+every line it draws).
 `node --test tests/*.test.js` includes the house's rules
 (`tests/house-game.test.js`: the rooms and their things, every thing having
 a home, every stage and mess keeping things apart, on the floor and clear of
