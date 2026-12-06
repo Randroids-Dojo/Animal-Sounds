@@ -245,11 +245,19 @@ The videos come from this YouTube playlist:
     tapped) for more. With all three asleep the mother dozes too. The mother
     is hungry twice a day: **Feed** sets a bowl of cat food by her head and
     she eats it. The kittens want to play every few hours: **Yarn** rolls the
-    ball of yarn out in front of the bed, and they come to the rim to bat it
-    to each other. Her fur gets fluffy in a day or two, tufts along her back,
-    and stroking her (she purrs) brushes them off. In **Peekaboo**, the
-    kittens hide in three baskets and pop up one at a time; tap the one that
-    is up before it ducks. The kittens grow into young cats.
+    ball of yarn out in front of the bed, and they leap out of the bed to bat
+    it to each other. Drag the ball itself and it dangles from the finger on
+    its thread: the kittens leap out, follow it along the floor and bat it,
+    jumping up for it when it is high (it swings away from their paws). Let
+    go (or fling it) and it drops and rolls; they chase it, one pounces and
+    catches it with a mew, and they leap back to their mother. A tap on the
+    ball rolls it out for a chase. Her fur gets fluffy in a day or two, tufts
+    along her back, and stroking her (she purrs) brushes them off. In
+    **Peekaboo**, the kittens leap into three baskets and pop up one at a
+    time; tap the one that is up before it ducks. A kitten going between the
+    bed, the floor and a basket always leaps up and over the rim, and changes
+    which side of it it is drawn on only at the top of the leap, so it never
+    shows through the bed or a basket. The kittens grow into young cats.
   - The scenes share `pet-kit.js`: the gestures (tap, stroke, carry, lead,
     with the same palm and grip-band rules as the rest of the app), floating
     hearts, and the drawing rules. Each backdrop is painted once per size;
@@ -740,6 +748,10 @@ Test with the kiosk locked:
 - [ ] On **Puppy**, **Turtle** and **Kittens**, tap, stroke and lead each
       animal, throw the ball and press **Feed**: each answers at once, with
       its sound, and nothing stutters.
+- [ ] On **Kittens**, drag the ball of yarn about, over the bed and down in
+      front of it, then let go; press **Yarn** and play **Peekaboo** — the
+      kittens leap over the bed's rim and into the baskets and never show
+      through either.
 - [ ] Tap one tile, one tab, one fish button and one Feed button ten times
       each, fast —
       FreeKiosk's PIN screen must not open; only its hidden corner gesture
@@ -1079,7 +1091,14 @@ tapped (once, however often it is tapped in the air, and without moving the
 turtle), hops alone without a croak, lands at once when the tab is left, and
 none of its looks is cut off on any screen; the kittens mew, fall asleep when full and
 wake again (a kitten dimmed mid-yawn sleeps a whole nap, one dimmed
-mid-wake drinks), and their mother purrs, dozes and trills. It also checks
+mid-wake drinks), and their mother purrs, dozes and trills; a dragged ball of
+yarn dangles on its thread, the kittens leap out after it, bat it, catch it
+when it is let go (or flung, or tapped) and leap home, Peekaboo leaves the
+ball be, and leaving mid-dangle puts everything back; and every frame of the
+kittens going to play, into and out of the baskets and after the ball is
+watched, on the tablet and on a phone with grown kittens, for a kitten drawn
+through the bed's front rim or a basket's (the same watch on the old
+sliding moves found kittens up to 307 px through the bed). It also checks
 that a palm, resting or moving, and the grip band do nothing, that the
 kittens' empty floor is not play, that leaving the tab or dimming stops the
 loop and the purr, that petting keeps the screen awake, that every recording
@@ -1088,7 +1107,7 @@ nothing drawn is cut off by its canvas in any pose, that the still parts are
 drawn once, that resting cats are drawn about eight times a second at
 most, and that a busy puppy (fetching its ball) and turtle (eating a leaf)
 move every frame but are drawn about twenty times a second at most (shown
-first that the same scenes break the limit with it taken out). `ONLY=layout,puppy,turtle,frog,kittens,fingers,life,recordings,paint` runs
+first that the same scenes break the limit with it taken out). `ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

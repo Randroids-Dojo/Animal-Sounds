@@ -1698,6 +1698,23 @@ body[data-page="kittens"] #pages { height: 100%; }
   will-change: transform;
 }
 
+/* The thread a dangled ball of yarn hangs on, from the finger to the ball;
+   only its transform changes. */
+.pet-thread {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: #E8879B;
+  transform-origin: 0 50%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.pet-thread[hidden] { display: none; }
+
 /* Bath bubbles, shaken-off drops, dug-up earth and the bone, floating away. */
 .pet-bubble {
   border: 2px solid rgba(59, 53, 96, 0.6);

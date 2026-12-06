@@ -23,6 +23,17 @@
 //   kitten yawns and curls up asleep with "z"s, and wakes when tapped or on
 //   its own; stroking the mother purrs until the hand stops; with all three
 //   asleep she dozes, and a tap wakes her with a trill.
+// - yarn: dragging the ball of yarn dangles it from the finger on its
+//   thread; the kittens leap out of the bed onto the floor, follow it and
+//   bat it (it swings away); let go, it drops and rolls, one pounces and
+//   catches it with a mew, and they leap back to their mother; a fling
+//   sends it flying, a tap rolls it out; Peekaboo leaves it be; leaving
+//   the tab mid-dangle puts everything back.
+// - leaps: every frame of the kittens going out to play (Yarn), into and
+//   out of the Peekaboo baskets and after a dangled ball is watched, on the
+//   tablet and on a phone with grown kittens: nothing in the bed is drawn
+//   below its front rim, nothing in a basket below its rim, and a kitten on
+//   the floor stands in front of the bed, not in its rim.
 // - care: like the goldfish, each pet's needs show in a bubble with the
 //   button that helps breathing: a new pet is hungry and Feed fills it;
 //   the puppy's mud brings Bath (a tub, then a shake), the turtle's chill
@@ -49,7 +60,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,frog,kittens,care,games,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -999,6 +1010,278 @@ async function checkKittens(browser) {
   console.log("kittens: mew, full and asleep, wake, purr, dozing mother, trill, waking alone");
 }
 
+// Watches every frame for a kitten drawn through the bed or a basket: in
+// the bed (under its front rim) nothing may reach below the rim; in a
+// basket (between its inside and its front) nothing below the rim's top
+// where the front does not cover it; on the floor (over the rim) a kitten
+// that is not leaping stands in front of the rim. window.kittenWatch has
+// what was seen and what was wrong.
+function watchKittens() {
+  const board = petBoards.kittens;
+  const screen = document.getElementById("kittens-screen");
+  const bad = [];
+  const seen = { bed: 0, basket: 0, floor: 0, leaping: 0 };
+  let stop = false;
+  const slack = 2;
+  function look() {
+    if (stop) return;
+    requestAnimationFrame(look);
+    const state = board.debug();
+    const { geo } = state;
+    if (!geo?.bed || !state.running) return;
+    const { bed } = geo;
+    const front = (x) => {
+      const dx = (x - bed.x) / bed.rx;
+      return Math.abs(dx) < 1 ? bed.y + bed.ry * Math.sqrt(1 - dx * dx) : bed.y;
+    };
+    screen.querySelectorAll(".pet-sprite.kitten").forEach((canvas) => {
+      if (canvas.hidden || !canvas.width) return;
+      const index = Number(canvas.className.match(/kitten-(\d)/)[1]);
+      const kitten = state.kittens[index];
+      const z = Number(canvas.style.zIndex);
+      const place = z < 30 ? "bed" : z < 50 ? "basket" : "floor";
+      seen[place] += 1;
+      if (kitten.leap && kitten.leap.t > 0 && kitten.leap.t < 1) seen.leaping += 1;
+      const what = { index, place, state: kitten.state, leap: kitten.leap && `${kitten.leap.fromPlace} to ${kitten.leap.toPlace} at ${kitten.leap.t.toFixed(2)}` };
+      if (place === "floor") {
+        const least = front(kitten.x) - geo.kitten * 0.15;
+        if (!kitten.leap && kitten.y < least - slack) bad.push({ ...what, feet: Math.round(kitten.y), least: Math.round(least) });
+        return;
+      }
+      const moved = canvas.style.transform.match(/translate3d\(([-\d.]+)px, ([-\d.]+)px/);
+      const left = Number(moved[1]);
+      const top = Number(moved[2]);
+      const density = canvas.width / parseFloat(canvas.style.width);
+      const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      const basket = geo.baskets[index];
+      let worst = 0;
+      let at = null;
+      const step = Math.max(1, Math.round(density));
+      for (let py = 0; py < canvas.height; py += step) {
+        for (let px = 0; px < canvas.width; px += step) {
+          if (data[(py * canvas.width + px) * 4 + 3] < 60) continue;
+          const x = left + px / density;
+          const y = top + py / density;
+          let limit;
+          if (place === "bed") limit = front(x);
+          else {
+            const dx = (x - basket.x) / (basket.w * 0.5);
+            const rim = basket.y - basket.w * 0.48;
+            limit = Math.abs(dx) < 1 ? rim + basket.w * 0.13 * Math.sqrt(1 - dx * dx) : rim;
+          }
+          if (y - limit > worst) {
+            worst = y - limit;
+            at = { x: Math.round(x), y: Math.round(y), limit: Math.round(limit) };
+          }
+        }
+      }
+      if (worst > slack) bad.push({ ...what, by: Math.round(worst), at });
+    });
+  }
+  window.kittenWatch = { bad, seen, stop() { stop = true; } };
+  requestAnimationFrame(look);
+}
+
+async function kittenWatchSays(t, label) {
+  const { bad, seen } = await t.page.evaluate(() => ({ bad: window.kittenWatch.bad.slice(0, 6), seen: window.kittenWatch.seen }));
+  assert.deepEqual(bad, [], `${label}: no kitten drawn through the bed or a basket (${JSON.stringify(seen)})`);
+  return seen;
+}
+
+// The ball of yarn on the stage, on screen, where a finger takes it.
+function yarnAt(t, state) {
+  return t.at(state, state.yarn.x, state.yarn.y - state.yarn.z);
+}
+
+async function checkYarn(browser) {
+  const t = await openPets(browser, TABLET, "kittens");
+  await t.page.evaluate(() => petBoards.kittens.check("care", { needs: { hunger: 0, play: 0.9, fluff: 0 } }));
+  await t.page.evaluate(watchKittens);
+  let state = await t.debug();
+  const K = state.geo.kitten;
+  const home = (value) => value.kittens.every((kitten) => kitten.place === "bed" && !kitten.leap) && value.yarn.mode !== "loose" && value.yarn.mode !== "caught";
+
+  // Taken up: it dangles from the finger on its thread, and out they come.
+  {
+    await t.clearSounds();
+    const mark = state.notes;
+    const ball = yarnAt(t, state);
+    await t.press(4, ball);
+    const above = t.at(state, state.geo.bed.x, state.geo.bed.y + state.geo.bed.ry + K * 0.2);
+    await t.glide(4, t.line(ball, above, 16), 20);
+    state = await t.until("it dangles", (value) => value.yarn.mode === "held" && value.yarn.thread, 1000);
+    assert.ok(since(state, mark).includes("grab yarn"), "taken up by its thread");
+    state = await t.until("they leap out", (value) => value.kittens.some((kitten) => kitten.leap?.fromPlace === "bed" && kitten.leap.toPlace === "floor"), 600);
+    await t.assertArt("kittens leaping out");
+    state = await t.until("all three after it on the floor", (value) => value.kittens.every((kitten) => kitten.state === "chase" && kitten.place === "floor" && !kitten.leap), 2500);
+    const log = since(state, mark);
+    [0, 1, 2].forEach((index) => assert.ok(log.includes(`kitten ${index} leaps bed to floor`), `kitten ${index} leaps out: ${log}`));
+    // It hangs below the finger, no further than its thread.
+    const { yarn, geo } = state;
+    assert.ok(yarn.y > yarn.fy, `below the finger (${yarn.y} > ${yarn.fy})`);
+    assert.ok(Math.hypot(yarn.x - yarn.fx, yarn.y - yarn.fy) <= geo.rope + 1, "on its thread");
+    await t.assertArt("dangling");
+    // Swung about: they follow it along the floor.
+    const left = t.at(state, geo.bed.x - geo.unit * 0.45, geo.bed.y + geo.bed.ry);
+    await t.glide(4, t.line(above, left, 12), 30);
+    await wait(900);
+    state = await t.debug();
+    const middle = state.kittens[1];
+    assert.ok(Math.abs(middle.x - state.yarn.x) < K * 0.9, `they follow it (${middle.x} by ${state.yarn.x})`);
+    // Held low by them: a paw bats it, and it swings away.
+    await t.clearSounds();
+    const low = t.at(state, state.kittens[1].x, state.kittens[1].y - K * 0.95 - state.geo.rope);
+    await t.glide(4, t.line(left, low, 8), 30);
+    for (let i = 0; i < 40 && !(await t.sounds()).includes("kittens.bat"); i += 1) {
+      await t.shift(4, { x: low.x + Math.sin(i / 3) * 6, y: low.y });
+      await wait(60);
+    }
+    assert.ok((await t.sounds()).includes("kittens.bat"), "a paw bats it");
+    state = await t.debug();
+    assert.ok(state.kittens.some((kitten) => kitten.bat > 0.1 || kitten.hop > 1), "a kitten up on its hind legs for it");
+    await t.assertArt("batting");
+  }
+
+  // Let go: it drops and rolls; one pounces, catches it, and they go home.
+  {
+    await t.clearSounds();
+    const mark = (await t.debug()).notes;
+    const play = (await t.debug()).care.needs.play;
+    await t.lift(4);
+    state = await t.until("it drops", (value) => value.yarn.mode === "loose" && !value.yarn.thread, 500);
+    state = await t.until("one catches it", (value) => value.yarn.mode === "caught", 9000);
+    const catcher = state.yarn.catcher;
+    assert.ok(since(state, mark).includes(`kitten ${catcher} catches the yarn`), "a catch");
+    const heard = await t.sounds();
+    assert.ok(heard.some((entry) => entry.startsWith(`kittens.mew ${catcher}`)), `a mew from the catcher: ${heard}`);
+    assert.ok(Math.abs(state.yarn.x - state.kittens[catcher].x) < K * 0.3, "in its paws");
+    await wait(500);
+    const held = await t.debug();
+    assert.ok(Math.abs(held.kittens[catcher].x - state.kittens[catcher].x) < K * 0.2, "and it keeps it, sitting still");
+    state = await t.until("back home", home, 6000);
+    assert.ok(since(state, mark).some((note) => /kitten \d leaps floor to bed/.test(note)), "they leap back over the rim");
+    assert.ok(state.care.needs.play < play, `the play helps (${state.care.needs.play} < ${play})`);
+    await t.until("the ball back in its corner", (value) => value.yarn.mode === "rest", 6000);
+  }
+
+  // A fling: it flies off across the floor.
+  {
+    state = await t.debug();
+    const ball = yarnAt(t, state);
+    await t.press(5, ball);
+    const up = { x: ball.x + 40, y: ball.y - 160 };
+    await t.glide(5, t.line(ball, up, 8), 20);
+    await t.until("dangling again", (value) => value.yarn.mode === "held", 800);
+    await wait(500);
+    const flick = { x: up.x + 260, y: up.y - 20 };
+    await t.glide(5, t.line(up, flick, 4), 12);
+    const before = (await t.debug()).yarn.x;
+    await t.lift(5);
+    state = await t.until("flung", (value) => value.yarn.mode === "loose" && Math.abs(value.yarn.vx) > K * 2, 400);
+    state = await t.until("it flies on", (value) => value.yarn.x - before > K * 1.2 || value.yarn.mode === "caught", 1500);
+    await t.until("caught and home", (value) => home(value) && value.yarn.mode === "rest", 16000);
+  }
+
+  // A tap rolls it out for a chase.
+  {
+    state = await t.debug();
+    await t.tap(yarnAt(t, state));
+    state = await t.until("it rolls out", (value) => value.yarn.mode === "loose" && value.kittens.every((kitten) => kitten.state === "chase"), 600);
+    await t.until("a catch after a tap", (value) => value.yarn.mode === "caught", 9000);
+    await t.until("home after a tap", (value) => home(value) && value.yarn.mode === "rest", 9000);
+  }
+
+  // Peekaboo leaves the ball be.
+  {
+    await t.tapButton('#kittens-screen [data-pet-action="game"]');
+    state = await t.until("into the baskets", (value) => value.game && value.kittens.every((kitten) => kitten.place === "basket" && !kitten.leap), 3000);
+    const ball = yarnAt(t, state);
+    await t.press(6, ball);
+    await t.glide(6, t.line(ball, { x: ball.x + 30, y: ball.y - 120 }, 6), 20);
+    await t.lift(6);
+    state = await t.debug();
+    assert.equal(state.yarn.mode, "rest", "no dangling in a game");
+    assert.ok(state.kittens.every((kitten) => kitten.state === "peek"), "still in their baskets");
+    await t.page.evaluate(() => { showIdleDim(); });
+    await t.wake();
+    await t.page.waitForFunction(() => petBoards.kittens.debug().running);
+    await t.until("game over and home", (value) => !value.game && home(value), 3000);
+  }
+
+  // Left mid-dangle: back to the ball in its corner and the kittens drinking.
+  {
+    state = await t.debug();
+    const ball = yarnAt(t, state);
+    await t.press(7, ball);
+    await t.glide(7, t.line(ball, { x: ball.x + 60, y: ball.y - 200 }, 10), 20);
+    await t.until("out after it", (value) => value.yarn.mode === "held" && value.kittens.some((kitten) => kitten.leap), 1000);
+    await t.page.evaluate(() => { showIdleDim(); });
+    await t.lift(7);
+    await t.wake();
+    await t.page.waitForFunction(() => petBoards.kittens.debug().running);
+    state = await t.debug();
+    assert.equal(state.yarn.mode, "rest", "the ball is back in its corner");
+    assert.equal(state.yarn.thread, false, "no thread");
+    assert.deepEqual(state.kittens.map((kitten) => [kitten.state, kitten.leap]), [["nurse", null], ["nurse", null], ["nurse", null]], "all three drinking, none mid-leap");
+  }
+  await kittenWatchSays(t, "yarn");
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("yarn: dangle, leap out, follow, bat, drop, catch, home, fling, tap, not in a game, leaving");
+}
+
+// Every frame of every kind of leap, on the tablet and a phone (with grown
+// kittens, the biggest).
+async function checkLeaps(browser) {
+  for (const [viewport, grown] of [[TABLET, false], [PHONE, true]]) {
+    const t = await openPets(browser, viewport, "kittens");
+    const label = `${viewport.label}${grown ? ", grown" : ""}`;
+    await t.page.evaluate((big) => petBoards.kittens.check("care", { needs: { hunger: 0, play: 0.9, fluff: 0 }, ...(big ? { goodMs: 400 * 24 * 3600 * 1000 } : {}) }), grown);
+    await wait(300);
+    await t.page.evaluate(watchKittens);
+    const home = (value) => value.kittens.every((kitten) => kitten.place === "bed" && !kitten.leap) && value.yarn.mode !== "loose" && value.yarn.mode !== "caught";
+    // Yarn: out to play in front of the bed, and back.
+    await t.tapButton('#kittens-screen [data-pet-action="yarn"]');
+    await t.until(`${label}: out to play`, (value) => value.kittens.every((kitten) => kitten.state === "play" && !kitten.leap), 3000);
+    await t.until(`${label}: home from play`, (value) => value.yarn.mode !== "play" && value.yarn.mode !== "in" && home(value), 14000);
+    // Peekaboo: into the baskets, one found, then out and home.
+    await t.tapButton('#kittens-screen [data-pet-action="game"]');
+    let state = await t.until(`${label}: one up`, (value) => value.game?.up && value.kittens[value.game.up.index].pop > 0.9, 4000);
+    const hit = state.kittens[state.game.up.index].hit;
+    await t.tap(t.at(state, hit.x, hit.y));
+    await t.until(`${label}: game over`, (value) => !value.game, 20000);
+    await t.until(`${label}: home from the baskets`, home, 4000);
+    // A dangle over the bed and down in front, then a catch and home.
+    state = await t.debug();
+    const { bed, unit } = state.geo;
+    const ball = yarnAt(t, state);
+    await t.press(3, ball);
+    const over = t.at(state, bed.x + unit * 0.2, bed.y);
+    const front = t.at(state, bed.x - unit * 0.2, bed.y + bed.ry + state.geo.kitten * 0.3);
+    await t.glide(3, t.line(ball, over, 30), 30);
+    await t.glide(3, t.line(over, front, 30), 30);
+    await t.lift(3);
+    await t.until(`${label}: home after the dangle`, (value) => home(value) && value.yarn.mode === "rest", 18000);
+    // Leaving the baskets for the floor: a game over, and the ball taken
+    // up as they leap home.
+    await t.tapButton('#kittens-screen [data-pet-action="game"]');
+    await t.until(`${label}: in the baskets`, (value) => value.kittens.every((kitten) => kitten.place === "basket" && !kitten.leap), 3000);
+    await t.until(`${label}: missed`, (value) => !value.game, 20000);
+    state = await t.debug();
+    const again = yarnAt(t, state);
+    await t.press(2, again);
+    await t.glide(2, t.line(again, { x: again.x + 80, y: again.y - 140 }, 10), 25);
+    await t.until(`${label}: out of the baskets after it`, (value) => value.kittens.every((kitten) => kitten.state === "chase" && !kitten.leap), 3000);
+    await t.lift(2);
+    await t.until(`${label}: home at last`, (value) => home(value) && value.yarn.mode === "rest", 16000);
+    const seen = await kittenWatchSays(t, label);
+    assert.ok(seen.bed > 0 && seen.basket > 0 && seen.floor > 0 && seen.leaping > 100, `${label}: watched every place and many leaping frames: ${JSON.stringify(seen)}`);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("leaps: nothing drawn through the bed or a basket, tablet and grown on a phone");
+}
+
 async function checkFingers(browser) {
   const t = await openPets(browser, TABLET, "puppy");
   let state = await t.until("the puppy settles", (value) => value.state === "idle" && value.puppy.hop === 0, 3000);
@@ -1261,6 +1544,8 @@ async function busyRedraws(browser, uncapped) {
     if (runs("care")) await checkCare(browser);
     if (runs("games")) await checkGames(browser);
     if (runs("kittens")) await checkKittens(browser);
+    if (runs("yarn")) await checkYarn(browser);
+    if (runs("leaps")) await checkLeaps(browser);
     if (runs("fingers")) await checkFingers(browser);
     if (runs("life")) await checkLife(browser);
     if (runs("recordings")) await checkRecordings(browser);

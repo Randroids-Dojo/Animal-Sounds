@@ -16,8 +16,18 @@
 //   tap on the mother says how they are (pet-talk.js); the kittens grow.
 // - Peekaboo (the stage's corner): a kitten pops up from one of three
 //   baskets; tap it before it ducks. Each one counts, and comes quicker.
+// - The ball of yarn: drag it and it dangles from the finger on its thread;
+//   the kittens jump out of the bed, follow it about the floor and bat it
+//   with their paws, jumping for it when it is high. Let go (or fling it)
+//   and it drops and rolls; they chase it and one pounces and catches it,
+//   then they go back to their mother. A tap rolls it out for a chase.
+// - A kitten going between the bed, the floor and a basket leaps: up out of
+//   where it is, across above every edge, and down into where it goes, so
+//   it is never drawn through the bed's rim or a basket's side.
 const Kittens = (() => {
-  const { INK, TAU, MOTION_GAP, clamp, lerp, approach, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { INK, TAU, MOTION_GAP, clamp, lerp, smooth, approach, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  // Where the scene's sprites start stacking.
+  const Z0 = 10;
   const SHADOW = "rgba(59, 53, 96, 0.16)";
   const NOSE = "#F2899A";
   const MOUTH = "#7A3B4E";
@@ -45,6 +55,25 @@ const Kittens = (() => {
   const POP_FOR = 0.18;
   // What each need shows in the bubble over the cats.
   const NEED_ICONS = { hunger: "catfood", play: "yarn", fluff: "brush" };
+  // Where a kitten is in each state, for what is drawn over it: in the bed
+  // (under its front rim), on the floor in front of it (over the rim), or in
+  // its Peekaboo basket (between the basket's inside and its front).
+  const PLACES = { nurse: "bed", mew: "bed", yawn: "bed", sleep: "bed", wake: "bed", play: "floor", chase: "floor", peek: "basket" };
+  // What a drawing's origin is: a drinking kitten's nose, a sleeping one's
+  // middle, or the feet of one sitting up or leaping. A kitten changing
+  // between these is put straight where the new one goes.
+  const ORIGINS = { nurse: "nose", sleep: "curl" };
+  // The lowest points of each drinking kitten's body, from its nose, in
+  // kitten heights (as drawn, each leaning its own way).
+  const NURSE_REACH = [[[-0.52, 0.77], [-0.03, 0.85]], [[-0.32, 0.93]], [[0.12, 0.97], [0.0, 0.97]]];
+  // Seconds between kittens setting off together.
+  const LEAP_STAGGER = 0.12;
+  // A kitten on the floor runs at most this many of its heights a second.
+  const RUN_SPEED = 2.6;
+  // After a drop, the chase lasts at most this long before one pounces.
+  const CHASE_MOST = 6;
+  // A caught ball is held this long before they go back to their mother.
+  const CAUGHT_FOR = 2.2;
   // Tufts along the mother's back when her fur is fluffy, in the order they come.
   const TUFTS = [[-0.08, -0.16], [0.14, -0.16], [0.3, -0.12], [-0.24, -0.15], [0.0, -0.17]];
 
@@ -323,7 +352,7 @@ const Kittens = (() => {
   // Sitting back and looking out: mewing, or yawning when it wakes.
   // Origin: where it sits.
   function drawSitting(ctx, k, c, line) {
-    const yawn = k.pose === "yawn";
+    const yawn = k.face === "yawn";
     // Tail round to the side.
     ctx.beginPath();
     ctx.moveTo(0.14, 0.02);
@@ -394,11 +423,15 @@ const Kittens = (() => {
     }
   }
 
-  // A ball of yarn of radius r, rolled round by spin.
-  function drawYarn(ctx, r, spin, line) {
-    ellipse(ctx, 0, r * 0.85, r * 1.1, r * 0.25);
-    ctx.fillStyle = SHADOW;
-    ctx.fill();
+  // A ball of yarn of radius r, rolled round by spin; its loose end trails
+  // on the floor unless it dangles.
+  // Its shadow is on the floor z below it (none when it is high or held).
+  function drawYarn(ctx, r, spin, line, trail = true, z = 0) {
+    if (trail && z < r * 0.8) {
+      ellipse(ctx, 0, r * 0.85 + z, r * 1.1 * (1 - z / (r * 2)), r * 0.25);
+      ctx.fillStyle = SHADOW;
+      ctx.fill();
+    }
     ellipse(ctx, 0, 0, r, r);
     ink(ctx, "#F7A8B8", line);
     ctx.save();
@@ -413,6 +446,7 @@ const Kittens = (() => {
       ctx.stroke();
     }
     ctx.restore();
+    if (!trail) return;
     ctx.beginPath();
     ctx.moveTo(r * 0.7, r * 0.6);
     ctx.bezierCurveTo(r * 1.6, r * 1.4, r * 2.2, r * 0.4, r * 2.8, r * 1.1);
@@ -687,10 +721,19 @@ const Kittens = (() => {
     let tendedAt = -Infinity;
     let savedAt = -Infinity;
     const talker = PetTalk.createTalker(random);
-    // The mother's bowl, and the ball of yarn (resting in its corner, or out
-    // in front of the bed to play).
+    // The mother's bowl, and the ball of yarn: resting in its corner, out in
+    // front of the bed to play (Yarn), going back, dangling from a finger
+    // (held), loose on the floor after a drop or a tap, or caught by a
+    // kitten. (x, y) is where it touches the floor, z its height above it;
+    // a dangling ball's (x, y) is where it is, fx, fy the finger.
     const bowl = { shown: false, food: 0, x: 0, y: 0 };
-    const yarn = { x: 0, y: 0, spin: 0, mode: "rest", since: 0, goal: 0, placed: false };
+    const yarn = {
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, mode: "rest", since: 0, goal: 0, placed: false,
+      held: null, fx: 0, fy: 0, catcher: null,
+    };
+    let thread = null;
+    // Floor things' drawing order, nearest last (floorOrder).
+    let floorRanks = new Map();
     // The Peekaboo game: its baskets and which kitten is up.
     let game = null;
     let resultsUntil = 0;
@@ -705,11 +748,20 @@ const Kittens = (() => {
       x: 0, y: 0, knead: 0, kneadPhase: random() * TAU, suck: 0, tail: 0, tailPhase: random() * TAU,
       breath: 0, breathPhase: random() * TAU, lean: 0, mouth: 0, nextZ: 0, lastStroke: -10, nextHeart: 0,
       placed: false, bat: 0, batSide: 1, nextBat: 0, hop: 0, pop: 0,
+      // A leap under way, the drawing's origin last drawn, and on the floor
+      // a jump for the yarn, a run and a mew up at it.
+      leap: null, origin: null, reach: 0, hitAt: 0, runPhase: 0, nextMew: 0, mewAt: -10,
     }));
 
+    // A drinking kitten's nose, at its mother's tummy: high enough that its
+    // body (bigger as it grows) stays behind the bed's front rim.
     function anchor(index) {
       const { bed, unit: M } = geo;
-      return { x: bed.x + [-0.17, 0.02, 0.2][index] * M, y: bed.y + 0.05 * M };
+      const K = geo.kitten;
+      const x = bed.x + [-0.17, 0.02, 0.2][index] * M;
+      let y = bed.y + 0.05 * M;
+      NURSE_REACH[index].forEach(([dx, dy]) => { y = Math.min(y, bedFront(x + dx * K) - (dy + 0.05) * K); });
+      return { x, y };
     }
 
     function sitSpot(index) {
@@ -722,25 +774,212 @@ const Kittens = (() => {
       return { x: bed.x + [-0.25, 0.0, 0.26][index] * M, y: bed.y + 0.17 * M };
     }
 
+    // Sitting up where it naps, yawning.
+    function yawnSpot(index) {
+      const spot = sleepSpot(index);
+      return { x: spot.x, y: spot.y + geo.kitten * 0.12 };
+    }
+
     // In front of the bed, at the rim, to play with the yarn.
     function playSpot(index) {
       const { bed, unit: M } = geo;
-      return { x: bed.x + [-0.34, 0, 0.34][index] * Math.min(M, geo.width * 0.9), y: geo.playY - geo.kitten * 0.2 };
+      const x = bed.x + [-0.34, 0, 0.34][index] * Math.min(M, geo.width * 0.9);
+      return { x, y: clamp(geo.playY - geo.kitten * 0.2, floorTop(x), Math.max(floorTop(x), floorBottom())) };
     }
 
+    // In its basket, up by pop (0 is down out of sight).
+    function peekSpot(index, pop) {
+      const basket = geo.baskets[index];
+      return { x: basket.x, y: basket.y - basket.w * 0.35 + (1 - pop) * geo.kitten * 0.75 };
+    }
+
+    // ---------- Edges ----------
+
+    // The bottom of the bed's front rim at x (its widest line past its ends).
+    function bedFront(x) {
+      const { bed } = geo;
+      const dx = (x - bed.x) / bed.rx;
+      return Math.abs(dx) < 1 ? bed.y + bed.ry * Math.sqrt(1 - dx * dx) : bed.y;
+    }
+
+    // The top of the bed's front rim at x: the cushion's near edge, or the
+    // rim's widest line past the cushion's ends.
+    function bedLip(x) {
+      const { bed } = geo;
+      const dx = (x - bed.x) / (bed.rx * bed.inner);
+      return Math.abs(dx) < 1 ? bed.y + bed.inset + bed.ry * bed.innerY * Math.sqrt(1 - dx * dx) : bed.y;
+    }
+
+    // The top of basket index's rim over x, or Infinity beside it. (Its
+    // front dips below this, but a kitten going over the rim's end must
+    // clear the line it ends on.)
+    function basketLip(index, x) {
+      const basket = geo.baskets[index];
+      return Math.abs(x - basket.x) < basket.w * 0.5 ? basket.y - basket.w * 0.48 : Infinity;
+    }
+
+    // The highest edge of place under a kitten's width at x (the edges are
+    // curves, so the highest is at an end or the middle).
+    function edgeUnder(place, index, x) {
+      const half = geo.kitten * 0.4;
+      const edge = place === "bed" ? bedLip : place === "basket" ? (at) => basketLip(index, at) : () => Infinity;
+      return Math.min(edge(x - half), edge(x), edge(x + half));
+    }
+
+    // Where a kitten's feet may be on the floor at x: in front of the bed's
+    // rim, and on the stage.
+    function floorTop(x) {
+      return bedFront(x) - geo.kitten * 0.12;
+    }
+
+    function floorBottom() {
+      return geo.height - geo.kitten * 0.1;
+    }
+
+    // Where the loose ball may roll at x (its middle).
+    function groundTop(x) {
+      return bedFront(x) + geo.yarn.r * 0.4;
+    }
+
+    function groundBottom() {
+      return geo.height - geo.yarn.r - 3;
+    }
+
+    // ---------- Where they go ----------
+
+    // Chasing the yarn: under it, the three side by side in their order;
+    // the one going for a slowing ball goes right to it.
+    function chaseSpot(kitten) {
+      const K = geo.kitten;
+      const r = geo.yarn.r;
+      const catcher = yarn.catcher;
+      // A caught ball is in its catcher's paws: it stays put, and the
+      // others crowd round it.
+      if (yarn.mode === "caught" && kittens[catcher]) {
+        const holder = kittens[catcher];
+        if (kitten === holder) return { x: kitten.x, y: kitten.y };
+        const x = clamp(holder.x + (kitten.index - catcher) * K * 0.75, K * 0.4, geo.width - K * 0.4);
+        return { x, y: clamp(holder.y, floorTop(x), Math.max(floorTop(x), floorBottom())) };
+      }
+      let offset = (kitten.index - 1) * K * 0.62;
+      if (catcher !== null) offset = (kitten.index - catcher) * K * 0.75;
+      const x = clamp(yarn.x + offset, K * 0.4, geo.width - K * 0.4);
+      // A dangling ball is at a kitten's head height when it can reach it;
+      // a loose one is on the floor beside its feet.
+      const level = yarn.mode === "held" ? yarn.y + K * 0.6 : yarn.y + r * 0.3;
+      return { x, y: clamp(level, floorTop(x), Math.max(floorTop(x), floorBottom())) };
+    }
+
+    // Where its drawing's origin goes in its state.
     function spotFor(kitten) {
       if (kitten.state === "play") return playSpot(kitten.index);
-      if (kitten.state === "peek") return geo.baskets[kitten.index];
+      if (kitten.state === "chase") return chaseSpot(kitten);
+      if (kitten.state === "peek") return peekSpot(kitten.index, kitten.pop);
       if (kitten.state === "nurse") return anchor(kitten.index);
       if (kitten.state === "sleep") return sleepSpot(kitten.index);
-      if (kitten.state === "yawn" || kitten.state === "wake") return { ...sleepSpot(kitten.index), y: sleepSpot(kitten.index).y + geo.kitten * 0.12 };
+      if (kitten.state === "yawn" || kitten.state === "wake") return yawnSpot(kitten.index);
       return sitSpot(kitten.index);
+    }
+
+    // Where its feet are, sitting up, in its state (where a leap starts
+    // and ends).
+    function feetFor(kitten) {
+      if (kitten.state === "nurse" || kitten.state === "mew") return sitSpot(kitten.index);
+      if (kitten.state === "sleep" || kitten.state === "yawn" || kitten.state === "wake") return yawnSpot(kitten.index);
+      if (kitten.state === "peek") return peekSpot(kitten.index, kitten.pop);
+      return spotFor(kitten);
     }
 
     function setKitten(kitten, state) {
       kitten.state = state;
       kitten.since = kit.clock;
       kit.note(`kitten ${kitten.index} ${state}`);
+    }
+
+    // To a new place (the floor, a basket, back to the bed): it sits up, and
+    // after delay leaps up out of where it is, across above every edge
+    // between, and down into where it goes. It changes layer at the top,
+    // where it is clear of both places' edges, so nothing is drawn wrongly
+    // over or under it.
+    function leap(kitten, state, delay = 0) {
+      const from = kitten.leap ? { x: kitten.x, y: kitten.y } : feetFor(kitten);
+      const fromPlace = kitten.leap ? placeNow(kitten) : PLACES[kitten.state];
+      kitten.mouth = 0;
+      kitten.bat = 0;
+      kitten.hop = 0;
+      kitten.batUntil = 0;
+      kitten.hitAt = 0;
+      if (state === "peek") kitten.pop = 0;
+      setKitten(kitten, state);
+      const to = feetFor(kitten);
+      const toPlace = PLACES[state];
+      const K = geo.kitten;
+      // Clear of both places' edges all the way across, with room for its
+      // paws, and a hop at least.
+      let edge = Infinity;
+      for (let step = 0; step <= 6; step += 1) {
+        const x = lerp(from.x, to.x, step / 6);
+        edge = Math.min(edge, edgeUnder(fromPlace, kitten.index, x), edgeUnder(toPlace, kitten.index, x));
+      }
+      const top = Math.min(edge - K * 0.18, Math.min(from.y, to.y) - K * 0.3);
+      const travel = Math.abs(to.x - from.x) + (from.y - top) + (to.y - top);
+      kitten.leap = {
+        from, to, fromPlace, toPlace, top,
+        at: kit.clock + delay,
+        for: clamp(0.45 + travel / (K * 7), 0.55, 1.0),
+        dir: Math.abs(to.x - from.x) < K * 0.1 ? 0 : Math.sign(to.x - from.x),
+        t: 0,
+      };
+      kit.note(`kitten ${kitten.index} leaps ${fromPlace} to ${toPlace}`);
+    }
+
+    // Up, across and down: the feet at time t (0 to 1) of a leap.
+    function leapPoint(l, t) {
+      const across = smooth((t - 0.25) / 0.55);
+      const x = lerp(l.from.x, l.to.x, across);
+      let y;
+      if (t < 0.4) {
+        const u = t / 0.4;
+        y = lerp(l.from.y, l.top, 1 - (1 - u) * (1 - u));
+      } else if (t > 0.6) {
+        const u = (t - 0.6) / 0.4;
+        y = lerp(l.top, l.to.y, u * u);
+      } else y = l.top - Math.sin(((t - 0.4) / 0.2) * Math.PI) * geo.kitten * 0.05;
+      return { x, y };
+    }
+
+    // The place it is drawn in now: a leap's start until its top, then its end.
+    function placeNow(kitten) {
+      const l = kitten.leap;
+      if (!l) return PLACES[kitten.state] || "bed";
+      return l.t < 0.5 ? l.fromPlace : l.toPlace;
+    }
+
+    // On the floor, nearer (lower) things are drawn over farther ones: the
+    // kittens and a loose ball, by where each touches the floor. A ball in
+    // a kitten's paws is just in front of it.
+    function floorOrder() {
+      const items = [];
+      kittens.forEach((kitten) => {
+        if (placeNow(kitten) !== "floor") return;
+        const l = kitten.leap;
+        items.push({ thing: kitten, y: l ? (l.t < 0.5 ? l.from.y : l.to.y) : kitten.y });
+      });
+      if (yarn.mode !== "rest" && yarn.mode !== "held") {
+        const holder = yarn.mode === "caught" ? kittens[yarn.catcher] : null;
+        items.push({ thing: yarn, y: holder ? holder.y + 1 : yarn.y + geo.yarn.r * 0.6 });
+      }
+      items.sort((a, b) => a.y - b.y);
+      floorRanks = new Map(items.map((item, rank) => [item.thing, rank]));
+    }
+
+    function layerOf(thing) {
+      if (thing === yarn) return yarn.mode === "rest" ? Z0 - 1 : yarn.mode === "held" ? Z0 + 60 : Z0 + 50 + (floorRanks.get(yarn) ?? 3);
+      const kitten = thing;
+      const place = placeNow(kitten);
+      if (place === "floor") return Z0 + 50 + (floorRanks.get(kitten) ?? kitten.index);
+      if (place === "basket") return Z0 + 31 + kitten.index * 3;
+      return Z0 + 2 + kitten.index;
     }
 
     function fallAsleep(kitten) {
@@ -775,7 +1014,7 @@ const Kittens = (() => {
     function showNeeds() {
       if (!look) return;
       const name = look.need;
-      const busy = game || mother.eatUntil > kit.clock || yarn.mode === "in" || yarn.mode === "play";
+      const busy = game || mother.eatUntil > kit.clock || yarnOut();
       kit.think(name && !busy ? NEED_ICONS[name] : null);
       const help = name && !game ? PetCare.help("kittens", name) : null;
       kit.want(help === "feed" || help === "yarn" ? help : null);
@@ -792,6 +1031,8 @@ const Kittens = (() => {
       geo.kittenScale = scale;
       geo.kitten = geo.unit * 0.34 * scale;
       const K = geo.kitten;
+      // The dangling ball's thread, long enough to swing.
+      geo.rope = Math.max(geo.yarn.r * 4, K * 0.8);
       // A few pixels spare: on a small screen the outline's least width is
       // wide for a little kitten.
       kittenSprites.forEach((one) => one.size(K * 1.5 + 6, K * 1.9 + 6, K * 0.75 + 3, K * 0.78 + 3));
@@ -808,49 +1049,157 @@ const Kittens = (() => {
       kit.note("mother eat");
     }
 
+    // The yarn is out of its corner: played with, dangled, loose or caught.
+    function yarnOut() {
+      return yarn.mode !== "rest" && yarn.mode !== "out";
+    }
+
+    // All three come out onto the floor to state (play or chase), sleepy
+    // ones with a squeak, one just after another.
+    function kittensOut(state) {
+      kittens.forEach((kitten, turn) => {
+        if (PLACES[kitten.state] === "floor") {
+          if (kitten.state !== state) setKitten(kitten, state);
+          return;
+        }
+        if (kitten.state === "sleep" || kitten.state === "yawn") play("yawn", kitten.index, kitten.colors.pitch);
+        leap(kitten, state, turn * LEAP_STAGGER);
+        kitten.nextBat = kit.clock + 0.9 + random() * 0.6;
+      });
+      wakeMother();
+    }
+
+    // Back over the rim to their mother.
+    function kittensHome() {
+      kittens.filter((kitten) => PLACES[kitten.state] !== "bed").forEach((kitten, turn) => leap(kitten, "nurse", turn * LEAP_STAGGER));
+    }
+
     // The yarn rolls out, and the kittens come to bat it about.
     function startPlay() {
       tend();
       if (game || yarn.mode !== "rest" || !look.shows.play) return;
-      Object.assign(yarn, { mode: "in", since: kit.clock, goal: geo.width / 2 });
+      Object.assign(yarn, { mode: "in", since: kit.clock, goal: geo.width / 2, z: 0 });
       play("roll");
-      kittens.forEach((kitten) => {
-        if (kitten.state === "sleep" || kitten.state === "yawn") play("yawn", kitten.index, kitten.colors.pitch);
-        setKitten(kitten, "play");
-        kitten.nextBat = kit.clock + 0.4 + random();
-      });
-      wakeMother();
+      kittensOut("play");
       showNeeds();
     }
 
-    function endPlay() {
+    // The yarn rolls home to its corner (and lets go of any finger).
+    function yarnHome() {
       yarn.mode = "out";
+      yarn.held = null;
+      yarn.catcher = null;
+      yarn.z = 0;
+      yarn.vx = yarn.vy = yarn.vz = 0;
       yarn.since = kit.clock;
+      yarn.y = clamp(yarn.y, groundTop(yarn.x), groundBottom());
       play("roll");
-      kittens.forEach((kitten) => {
-        if (kitten.state === "play") {
-          kitten.bat = 0;
-          kitten.hop = 0;
-          setKitten(kitten, "nurse");
-        }
-      });
+    }
+
+    function endPlay() {
+      yarnHome();
+      kittensHome();
       tend(true);
+    }
+
+    // ---------- The yarn in a finger ----------
+
+    // Out for a chase: from a tap, a drop, or a fling.
+    function loose(vx, vy, vz) {
+      const K = geo.kitten;
+      const most = K * 8;
+      const speed = Math.hypot(vx, vy);
+      const scale = speed > most ? most / speed : 1;
+      Object.assign(yarn, { mode: "loose", held: null, catcher: null, since: kit.clock, vx: vx * scale, vy: vy * scale, vz });
+      if (!kittens.every((kitten) => kitten.state === "chase")) kittensOut("chase");
+    }
+
+    function grabYarn(id, x, y) {
+      if (game || !geo) return false;
+      // Picked up from the floor (or from a kitten's paws).
+      if (yarn.mode !== "held") {
+        yarn.y -= yarn.z;
+        yarn.z = 0;
+      }
+      Object.assign(yarn, { mode: "held", held: id, catcher: null, since: kit.clock, vx: 0, vy: 0, vz: 0 });
+      carryYarn(id, x, y);
+      kittensOut("chase");
+      play("roll");
+      showNeeds();
+      return true;
+    }
+
+    function carryYarn(id, x, y) {
+      if (yarn.held !== id) return;
+      yarn.fx = clamp(x, 0, geo.width);
+      yarn.fy = clamp(y, 0, geo.height);
+    }
+
+    // Let go: it drops to the floor below, swinging on, or flies with a fling.
+    function dropYarn(id, x, y, vx, vy) {
+      if (yarn.held !== id) return;
+      const K = geo.kitten;
+      const ground = clamp(yarn.y + K * 0.35, groundTop(yarn.x), groundBottom());
+      yarn.z = Math.max(0, ground - yarn.y);
+      yarn.y = ground;
+      const flung = Math.hypot(vx, vy) > 160;
+      const swingX = yarn.vx * 0.5;
+      loose(
+        flung ? vx * 0.8 + swingX : swingX,
+        flung ? vy * 0.35 : 0,
+        flung ? clamp(-vy * 0.3, 0, K * 4) : 0,
+      );
+      play("roll");
+      showNeeds();
+    }
+
+    // A tap sends it rolling out a little way, for a chase.
+    function nudgeYarn() {
+      if (game || yarn.mode === "held") return;
+      const K = geo.kitten;
+      const toward = Math.abs(geo.width / 2 - yarn.x) < K * 0.5 ? (random() < 0.5 ? -1 : 1) : Math.sign(geo.width / 2 - yarn.x);
+      yarn.y = clamp(yarn.y, groundTop(yarn.x), groundBottom());
+      loose(toward * K * 2.6, -K * 0.4, K * 1.4);
+      play("roll");
+      showNeeds();
+    }
+
+    // One pounces on the slowing ball and holds it.
+    function caught(kitten) {
+      Object.assign(yarn, { mode: "caught", catcher: kitten.index, since: kit.clock, vx: 0, vy: 0, vz: 0, z: 0 });
+      kitten.batUntil = kit.clock + 0.4;
+      kitten.batSide = yarn.x >= kitten.x ? 1 : -1;
+      kitten.reach = geo.kitten * 0.18;
+      play("bat");
+      play("mew", kitten.index, kitten.colors.pitch);
+      kit.float("pet-heart", kitten.x, kitten.y - geo.kitten * 0.8, { drift: 0, rise: 60, size: 24 });
+      PetCare.relieve(care, "play", 0.15, kit.now());
+      kit.note(`kitten ${kitten.index} catches the yarn`);
+    }
+
+    // The game is over: the yarn goes home and they go back to their mother.
+    function endChase() {
+      yarnHome();
+      kittensHome();
+      tend(true);
+      showNeeds();
     }
 
     // ---------- Peekaboo ----------
 
     function startGame() {
       if (game || !geo) return;
-      if (yarn.mode !== "rest") endPlay();
+      if (yarnOut()) yarnHome();
       resultsUntil = 0;
       kit.gameDone();
       game = { score: 0, up: null, last: -1, nextAt: kit.clock + 0.7, first: true, hint: -1 };
-      // Into the baskets they go.
-      kittens.forEach((kitten) => {
-        setKitten(kitten, "peek");
-        kitten.pop = 0;
-        kitten.placed = false;
+      // Into the baskets they leap, one after another; the first pops up
+      // once all three are in.
+      kittens.forEach((kitten, turn) => {
+        if (kitten.state === "sleep" || kitten.state === "yawn") play("yawn", kitten.index, kitten.colors.pitch);
+        leap(kitten, "peek", turn * LEAP_STAGGER);
       });
+      game.nextAt = Math.max(...kittens.map((kitten) => kitten.leap.at + kitten.leap.for)) + 0.4;
       wakeMother();
       kit.gameOn(0);
       kit.say(PetTalk.game("kittens").start);
@@ -859,7 +1208,8 @@ const Kittens = (() => {
     }
 
     function popUp() {
-      const choices = [0, 1, 2].filter((index) => index !== game.last);
+      const choices = [0, 1, 2].filter((index) => index !== game.last && !kittens[index].leap);
+      if (!choices.length) return;
       const index = choices[Math.floor(random() * choices.length)];
       game.up = { index, at: kit.clock, limit: POP_FOR + PetKit.gameTime(0, game.score), tapped: false, hurry: false };
       game.last = index;
@@ -903,11 +1253,8 @@ const Kittens = (() => {
           kit.say(PetTalk.game("kittens").best);
         } else kit.say(PetTalk.game("kittens").end);
       }
-      // Back to their mother.
-      kittens.forEach((kitten) => {
-        kitten.pop = 0;
-        setKitten(kitten, "nurse");
-      });
+      // Out of their baskets and back to their mother.
+      kittensHome();
       showNeeds();
     }
 
@@ -940,12 +1287,93 @@ const Kittens = (() => {
       }
     }
 
+    // Dangling from the finger on its thread: it falls, swings and is
+    // pulled along by the thread, and stays on the stage.
+    function swingYarn(dt) {
+      const { width: W, height: H, rope } = geo;
+      const r = geo.yarn.r;
+      const ox = yarn.x;
+      const oy = yarn.y;
+      const damp = Math.exp(-1.4 * dt);
+      yarn.vy = (yarn.vy + geo.unit * 5 * dt) * damp;
+      yarn.vx *= damp;
+      yarn.x += yarn.vx * dt;
+      yarn.y += yarn.vy * dt;
+      const dx = yarn.x - yarn.fx;
+      const dy = yarn.y - yarn.fy;
+      const d = Math.hypot(dx, dy);
+      if (d > rope) {
+        yarn.x = yarn.fx + (dx / d) * rope;
+        yarn.y = yarn.fy + (dy / d) * rope;
+      }
+      yarn.x = clamp(yarn.x, r, W - r);
+      yarn.y = clamp(yarn.y, r, H - r);
+      // Its speed is how far it went (the thread's pull included).
+      if (dt > 0) {
+        const most = geo.kitten * 9;
+        yarn.vx = clamp((yarn.x - ox) / dt, -most, most);
+        yarn.vy = clamp((yarn.y - oy) / dt, -most, most);
+      }
+      yarn.spin += (yarn.x - ox) / Math.max(1, r);
+    }
+
+    // Loose on the floor: it falls, bounces, rolls and slows, off the
+    // stage's sides and the bed's front.
+    function rollYarn(dt) {
+      const K = geo.kitten;
+      const r = geo.yarn.r;
+      yarn.vz -= geo.unit * 6 * dt;
+      yarn.z += yarn.vz * dt;
+      if (yarn.z <= 0) {
+        yarn.z = 0;
+        yarn.vz = yarn.vz < -K * 1.2 ? -yarn.vz * 0.42 : 0;
+      }
+      const before = yarn.x;
+      yarn.x += yarn.vx * dt;
+      yarn.y += yarn.vy * dt;
+      const drag = Math.exp((yarn.z > 0 ? -0.25 : -1.5) * dt);
+      yarn.vx *= drag;
+      yarn.vy *= drag;
+      if (yarn.x < r) { yarn.x = r; yarn.vx = Math.abs(yarn.vx) * 0.6; }
+      if (yarn.x > geo.width - r) { yarn.x = geo.width - r; yarn.vx = -Math.abs(yarn.vx) * 0.6; }
+      const top = groundTop(yarn.x);
+      const bottom = Math.max(top, groundBottom());
+      if (yarn.y < top) { yarn.y = top; yarn.vy = Math.abs(yarn.vy) * 0.5; }
+      if (yarn.y > bottom) { yarn.y = bottom; yarn.vy = -Math.abs(yarn.vy) * 0.5; }
+      yarn.spin += (yarn.x - before) / Math.max(1, r);
+    }
+
     function updateYarn(dt, clock) {
       const rest = geo.yarn;
       if (!yarn.placed) {
         yarn.placed = true;
         yarn.x = rest.x;
         yarn.y = rest.y;
+      }
+      if (yarn.mode === "held" || yarn.mode === "loose" || yarn.mode === "caught") {
+        if (yarn.mode === "held") swingYarn(dt);
+        else if (yarn.mode === "loose") {
+          rollYarn(dt);
+          // Slowing, or chased long enough: the nearest goes for it.
+          const slow = yarn.z < geo.kitten * 0.2 && Math.hypot(yarn.vx, yarn.vy) < geo.kitten * 0.8;
+          if (yarn.catcher === null && (slow || clock - yarn.since > CHASE_MOST)) {
+            const chasers = kittens.filter((kitten) => kitten.state === "chase" && !kitten.leap);
+            if (chasers.length) {
+              const nearest = chasers.reduce((best, kitten) => (Math.abs(kitten.x - yarn.x) < Math.abs(best.x - yarn.x) ? kitten : best));
+              yarn.catcher = nearest.index;
+            }
+          }
+        } else {
+          // Held in its catcher's paws, then they go home.
+          const catcher = kittens[yarn.catcher];
+          if (catcher) {
+            yarn.x = catcher.x + catcher.batSide * geo.kitten * 0.08;
+            yarn.y = catcher.y - geo.yarn.r * 0.4;
+          }
+          if (clock - yarn.since >= CAUGHT_FOR) endChase();
+        }
+        if (yarn.mode !== "rest" && yarn.mode !== "out") PetCare.relieve(care, "play", (dt / PLAY_FOR) * 0.8, kit.now());
+        return;
       }
       let goalX = rest.x;
       let goalY = rest.y;
@@ -1009,6 +1437,25 @@ const Kittens = (() => {
       let sleeping = 0;
       for (const kitten of kittens) {
         const t = clock - kitten.since;
+        kitten.tailPhase += dt * (kitten.state === "nurse" ? 3 : 1.5);
+        kitten.tail = Math.sin(kitten.tailPhase);
+        kitten.breathPhase += dt * 2.4;
+        kitten.breath = Math.sin(kitten.breathPhase);
+        kitten.lean = [0.42, 0.05, -0.38][kitten.index];
+        // Leaping: nothing else until it lands, and on landing it is put
+        // straight into its new pose.
+        if (kitten.leap) {
+          const l = kitten.leap;
+          l.t = clamp((clock - l.at) / l.for, 0, 1);
+          const at = clock < l.at ? l.from : leapPoint(l, l.t);
+          kitten.x = at.x;
+          kitten.y = at.y;
+          kitten.origin = "feet";
+          if (l.t < 1) continue;
+          kitten.leap = null;
+          kitten.since = clock;
+          kit.note(`kitten ${kitten.index} lands`);
+        }
         switch (kitten.state) {
           case "nurse":
             kitten.full += dt / FULL_AFTER;
@@ -1059,6 +1506,9 @@ const Kittens = (() => {
             kitten.hop = batting ? Math.sin(((kitten.batUntil - clock) / 0.35) * Math.PI) * K * 0.12 : 0;
             break;
           }
+          case "chase":
+            chase(kitten, dt, clock);
+            break;
           case "peek":
             break;
           default:
@@ -1068,19 +1518,34 @@ const Kittens = (() => {
           kitten.knead = (Math.sin(kitten.kneadPhase) + 1) / 2;
           kitten.suck = (Math.sin(kitten.kneadPhase * 2.2) + 1) / 2;
         }
-        kitten.tailPhase += dt * (kitten.state === "nurse" ? 3 : 1.5);
-        kitten.tail = Math.sin(kitten.tailPhase);
-        kitten.breathPhase += dt * 2.4;
-        kitten.breath = Math.sin(kitten.breathPhase);
-        kitten.lean = [0.42, 0.05, -0.38][kitten.index];
         const spot = spotFor(kitten);
-        if (!kitten.placed) {
+        // A new kind of pose is drawn from a new origin: put it straight
+        // there, rather than slide a drinking kitten's body out of the bed.
+        const origin = ORIGINS[kitten.state] || "feet";
+        if (!kitten.placed || origin !== kitten.origin) {
           kitten.placed = true;
+          kitten.origin = origin;
           kitten.x = spot.x;
           kitten.y = spot.y;
+        } else if (kitten.state === "chase") {
+          // Running after the yarn, at a kitten's pace, with a bob.
+          const most = K * RUN_SPEED * dt;
+          const dx = clamp(spot.x - kitten.x, -most, most);
+          const dy = clamp(spot.y - kitten.y, -most, most);
+          kitten.x += dx;
+          kitten.y += dy;
+          const running = Math.hypot(dx, dy) > most * 0.3;
+          kitten.runPhase = running ? kitten.runPhase + dt * 14 : 0;
+          if (running && clock >= kitten.batUntil) kitten.hop = Math.abs(Math.sin(kitten.runPhase)) * K * 0.06;
+        } else if (kitten.state === "peek") {
+          kitten.x = spot.x;
+          kitten.y = spot.y;
+        } else {
+          kitten.x = approach(kitten.x, spot.x, 9, dt);
+          kitten.y = approach(kitten.y, spot.y, 9, dt);
         }
-        kitten.x = approach(kitten.x, spot.x, 9, dt);
-        kitten.y = approach(kitten.y, spot.y, 9, dt);
+        // On the floor it keeps in front of the bed's curved rim.
+        if (PLACES[kitten.state] === "floor") kitten.y = clamp(kitten.y, floorTop(kitten.x), Math.max(floorTop(kitten.x), floorBottom()));
       }
       if (game) sleeping = 0;
 
@@ -1131,6 +1596,61 @@ const Kittens = (() => {
       }
     }
 
+    // After the yarn: a paw (and a jump for a high one) at a dangling ball
+    // in reach, a mew up at one out of reach; a loose ball is batted along
+    // while it rolls, and the one going for it pounces when it slows.
+    function chase(kitten, dt, clock) {
+      const K = geo.kitten;
+      const dx = yarn.x - kitten.x;
+      if (yarn.mode === "held") {
+        const above = kitten.y - yarn.y;
+        const reach = Math.abs(dx) < K * 0.8 && above > K * 0.1 && above < K * 1.5;
+        if (reach && clock >= kitten.nextBat) {
+          kitten.nextBat = clock + 0.55 + random() * 0.7;
+          kitten.batUntil = clock + 0.38;
+          kitten.batSide = dx >= 0 ? 1 : -1;
+          kitten.reach = clamp(above - K * 0.7, 0, K * 0.6);
+          kitten.hitAt = clock + 0.14;
+        }
+        if (!reach && above >= K * 1.5 && clock >= kitten.nextMew) {
+          kitten.nextMew = clock + 2.2 + random() * 2.5;
+          kitten.mewAt = clock;
+          if (random() < 0.6) play("mew", kitten.index, kitten.colors.pitch);
+        }
+      } else if (yarn.mode === "loose") {
+        const level = Math.abs(kitten.y - (yarn.y + geo.yarn.r * 0.3)) < K * 0.45 && yarn.z < K * 0.3;
+        if (Math.abs(dx) < K * 0.55 && level && clock >= kitten.nextBat) {
+          if (yarn.catcher === kitten.index) caught(kitten);
+          else {
+            // Batted on along the floor.
+            kitten.nextBat = clock + 0.7 + random() * 0.6;
+            kitten.batUntil = clock + 0.35;
+            kitten.batSide = dx >= 0 ? 1 : -1;
+            kitten.reach = 0;
+            yarn.vx = kitten.batSide * Math.max(Math.abs(yarn.vx), K * 1.6) * (0.8 + random() * 0.4);
+            yarn.vy += (random() - 0.5) * K;
+            play("bat");
+          }
+        }
+      }
+      // The paw meets a dangling ball: it swings away.
+      if (kitten.hitAt && clock >= kitten.hitAt) {
+        kitten.hitAt = 0;
+        if (yarn.mode === "held" && Math.abs(yarn.x - kitten.x) < K * 0.9) {
+          yarn.vx += kitten.batSide * K * 3;
+          yarn.vy -= K * 1.4;
+          play("bat");
+          if (random() < 0.3) play("mew", kitten.index, kitten.colors.pitch);
+          PetCare.relieve(care, "play", 0.02, kit.now());
+        }
+      }
+      const batting = clock < (kitten.batUntil || 0);
+      kitten.bat = approach(kitten.bat, batting ? 1 : 0, 18, dt);
+      kitten.hop = batting ? Math.max(0, Math.sin(((kitten.batUntil - clock) / 0.38) * Math.PI)) * (K * 0.1 + kitten.reach) : 0;
+      const mew = clock - kitten.mewAt;
+      kitten.mouth = mew < 0.7 ? Math.sin((mew / 0.7) * Math.PI) : 0;
+    }
+
     function wakeKitten(kitten) {
       setKitten(kitten, "wake");
       play("yawn", kitten.index, kitten.colors.pitch);
@@ -1149,28 +1669,40 @@ const Kittens = (() => {
         ctx.scale(M, M);
         drawMother(ctx, m, clamp(M * 0.008, 1.6, 3) / M);
       }, RESTING_GAP, quick);
-      const z0 = 10;
-      motherSprite.place(bed.x + 0.06 * M + m.jitter, bed.y - 0.1 * M, z0);
+      motherSprite.place(bed.x + 0.06 * M + m.jitter, bed.y - 0.1 * M, Z0);
       rimSprite.draw(`${q(M)}`, (ctx) => drawRim(ctx, bed, clamp(M * 0.008, 1.5, 2.6)));
-      rimSprite.place(bed.x, bed.y, z0 + 20);
+      rimSprite.place(bed.x, bed.y, Z0 + 20);
       const K = geo.kitten;
       const line = clamp(K * 0.016, 1.4, 2.6);
-      // Rolling is a steady motion: drawn about twenty times a second.
-      yarnSprite.draw(`${q(geo.yarn.r, 2)}:${q(yarn.spin % TAU, 6)}`, (ctx) => drawYarn(ctx, geo.yarn.r, yarn.spin, line), MOTION_GAP);
-      yarnSprite.place(yarn.x, yarn.y, yarn.mode === "rest" ? z0 - 1 : z0 + 40);
+      // Rolling is a steady motion: drawn about twenty times a second. A
+      // dangling ball's loose end is its thread, up to the finger.
+      const dangling = yarn.mode === "held";
+      const lift = yarn.z < geo.yarn.r * 0.8 ? q(yarn.z, 1) : "up";
+      yarnSprite.draw(`${q(geo.yarn.r, 2)}:${q(yarn.spin % TAU, 6)}:${dangling}:${lift}`, (ctx) => drawYarn(ctx, geo.yarn.r, yarn.spin, line, !dangling, yarn.z), MOTION_GAP, String(dangling));
+      floorOrder();
+      yarnSprite.place(yarn.x, yarn.y - yarn.z, layerOf(yarn));
+      thread.hidden = !dangling;
+      if (dangling) {
+        const top = { x: yarn.x, y: yarn.y - geo.yarn.r * 0.85 };
+        const length = Math.max(1, Math.hypot(top.x - yarn.fx, top.y - yarn.fy));
+        const angle = Math.atan2(top.y - yarn.fy, top.x - yarn.fx);
+        thread.style.transform = `translate3d(${yarn.fx.toFixed(1)}px, ${(yarn.fy - 1.5).toFixed(1)}px, 0) rotate(${angle.toFixed(3)}rad) scaleX(${(length / 100).toFixed(3)})`;
+      }
       bowlSprite.show(bowl.shown);
       if (bowl.shown) {
         bowlSprite.draw(`${q(geo.bowl.w, 2)}:${Math.ceil(bowl.food * 5)}`, (ctx) => drawBowl(ctx, geo.bowl.w, bowl.food, line));
-        bowlSprite.place(bowl.x, bowl.y, z0 + 25);
+        bowlSprite.place(bowl.x, bowl.y, Z0 + 25);
       }
+      // The baskets stay until the last kitten has leapt out.
+      const baskets = Boolean(game) || kittens.some((kitten) => kitten.leap && (kitten.leap.fromPlace === "basket" || kitten.leap.toPlace === "basket"));
       geo.baskets.forEach((basket, index) => {
-        basketBacks[index].show(Boolean(game));
-        basketFronts[index].show(Boolean(game));
-        if (!game) return;
+        basketBacks[index].show(baskets);
+        basketFronts[index].show(baskets);
+        if (!baskets) return;
         basketBacks[index].draw(String(q(basket.w, 2)), (ctx) => drawBasket(ctx, basket.w, false, line));
-        basketBacks[index].place(basket.x, basket.y, z0 + 30 + index * 3);
+        basketBacks[index].place(basket.x, basket.y, Z0 + 30 + index * 3);
         basketFronts[index].draw(String(q(basket.w, 2)), (ctx) => drawBasket(ctx, basket.w, true, line));
-        basketFronts[index].place(basket.x, basket.y, z0 + 32 + index * 3);
+        basketFronts[index].place(basket.x, basket.y, Z0 + 32 + index * 3);
       });
       showNeeds();
       if (look?.need) {
@@ -1181,49 +1713,95 @@ const Kittens = (() => {
         const one = kittenSprites[index];
         const c = kitten.colors;
         const line = clamp(K * 0.016, 1.4, 2.6) / K;
-        // In a basket, only the one that is up shows.
-        one.show(kitten.state !== "peek" || kitten.pop > 0.01);
+        const l = kitten.leap;
+        // In a basket, only the one that is up (or leaping) shows.
+        one.show(kitten.state !== "peek" || Boolean(l) || kitten.pop > 0.01);
         let key2;
         let paint;
-        // Drinking and sleeping are drawn about eight times a second; a mew
-        // or a yawn smoothly.
+        // Drinking and sleeping are drawn about eight times a second; a mew,
+        // a yawn or a leap smoothly.
         let gap = RESTING_GAP;
-        if (kitten.state === "nurse") {
+        if (l) {
+          // Leaning into the leap, stretched out in the air, a paw reaching.
+          const t = kit.clock < l.at ? 0 : l.t;
+          const air = Math.sin(t * Math.PI);
+          const tilt = l.dir * 0.3 * Math.cos(t * Math.PI) * (t > 0 ? 1 : 0);
+          kitten.face = "mew";
+          kitten.mouth = 0;
+          kitten.bat = air * 0.7;
+          kitten.batSide = l.dir || 1;
+          key2 = `l:${q(tilt, 12)}:${q(air, 8)}:${q(kitten.tail, 5)}:${kitten.batSide}`;
+          gap = 0;
+          paint = (ctx) => {
+            ctx.translate(0, -0.3);
+            ctx.rotate(tilt);
+            ctx.scale(1 - 0.05 * air, 1 + 0.08 * air);
+            ctx.translate(0, 0.3);
+            drawSitting(ctx, kitten, c, line);
+          };
+        } else if (kitten.state === "nurse") {
           key2 = `n:${q(kitten.knead, 6)}:${q(kitten.suck, 4)}:${q(kitten.tail, 6)}`;
           paint = (ctx) => drawNursing(ctx, kitten, c, line);
         } else if (kitten.state === "sleep") {
           key2 = `s:${q(kitten.breath, 5)}`;
           paint = (ctx) => drawAsleep(ctx, kitten, c, line);
         } else {
-          kitten.pose = kitten.state === "yawn" || kitten.state === "wake" ? "yawn" : "mew";
-          key2 = `${kitten.pose}:${q(kitten.mouth, 8)}:${q(kitten.tail, 5)}:${q(kitten.bat, 6)}:${kitten.batSide}`;
+          kitten.face = kitten.state === "yawn" || kitten.state === "wake" ? "yawn" : "mew";
+          key2 = `${kitten.face}:${q(kitten.mouth, 8)}:${q(kitten.tail, 5)}:${q(kitten.bat, 6)}:${kitten.batSide}`;
           gap = 0;
           paint = (ctx) => drawSitting(ctx, kitten, c, line);
         }
+        const x = kitten.x;
+        const y = kitten.y - kitten.hop;
+        // In a basket, only what is over its front shows: it is down inside.
+        const inBasket = placeNow(kitten) === "basket";
+        if (inBasket) key2 += `:b${q(x, 1)},${q(y, 1)}`;
         // A new pose is drawn at once.
+        // (The clip must not outlast this drawing: the next one clears the
+        // whole canvas.)
         one.draw(key2, (ctx) => {
+          ctx.save();
+          if (inBasket) clipToBasket(ctx, index, x, y);
           ctx.scale(K, K);
           paint(ctx);
+          ctx.restore();
         }, gap, key2.split(":")[0]);
-        // Nursing kittens in front of their mother; sitting ones over the
-        // rim's back edge but under its front.
-        if (kitten.state === "peek") {
-          // Up out of its basket: between the basket's inside and its front.
-          const basket = geo.baskets[index];
-          const hurry = game?.up?.index === index && game.up.hurry ? Math.sin(kit.clock * 30) * K * 0.02 : 0;
-          one.place(basket.x + hurry, basket.y - basket.w * 0.35 + (1 - kitten.pop) * K * 0.75, z0 + 31 + index * 3);
-        } else if (kitten.state === "play") one.place(kitten.x, kitten.y - kitten.hop, z0 + 35 + index);
-        else one.place(kitten.x, kitten.y, z0 + 2 + index);
+        const hurry = kitten.state === "peek" && game?.up?.index === index && game.up.hurry ? Math.sin(kit.clock * 30) * K * 0.02 : 0;
+        one.place(x + hurry, y, layerOf(kitten));
       });
+    }
+
+    // Draws only what shows over basket index's front (and beside it), for
+    // a kitten whose origin is at (x, y) on the stage.
+    function clipToBasket(ctx, index, x, y) {
+      const basket = geo.baskets[index];
+      const rx = basket.w * 0.5;
+      const ry = basket.w * 0.13;
+      const rimY = basket.y - basket.w * 0.48;
+      const far = geo.width + geo.height;
+      ctx.translate(-x, -y);
+      ctx.beginPath();
+      ctx.moveTo(-far, -far);
+      ctx.lineTo(far * 2, -far);
+      ctx.lineTo(far * 2, far * 2);
+      ctx.lineTo(basket.x + rx, far * 2);
+      ctx.lineTo(basket.x + rx, rimY);
+      ctx.ellipse(basket.x, rimY, rx, ry, 0, 0, Math.PI);
+      ctx.lineTo(basket.x - rx, far * 2);
+      ctx.lineTo(-far, far * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.translate(x, y);
     }
 
     function kittenRect(kitten) {
       const K = geo.kitten;
+      if (kitten.leap) return { x: kitten.x, y: kitten.y - K * 0.3, r: Math.max(K * 0.36, 30) };
       if (kitten.state === "peek") {
         const basket = geo.baskets[kitten.index];
         return { x: basket.x, y: basket.y - basket.w * 0.35 - K * 0.35, r: Math.max(K * 0.42, 40) };
       }
-      if (kitten.state === "play") return { x: kitten.x, y: kitten.y - K * 0.3, r: Math.max(K * 0.36, 30) };
+      if (kitten.state === "play" || kitten.state === "chase") return { x: kitten.x, y: kitten.y - kitten.hop - K * 0.3, r: Math.max(K * 0.36, 30) };
       if (kitten.state === "nurse") {
         const lean = kitten.lean;
         return { x: kitten.x - Math.sin(lean) * K * 0.42, y: kitten.y + Math.cos(lean) * K * 0.42, r: Math.max(K * 0.36, 30) };
@@ -1250,6 +1828,8 @@ const Kittens = (() => {
         }
         return null;
       }
+      // The ball of yarn, on top: carried by its thread, or tapped away.
+      if (Math.hypot(x - yarn.x, y - (yarn.y - yarn.z)) <= Math.max(geo.yarn.r * 1.7, 30)) return { id: "yarn", carry: true };
       let best = null;
       let bestDistance = Infinity;
       for (const kitten of kittens) {
@@ -1272,6 +1852,10 @@ const Kittens = (() => {
         return;
       }
       if (!where) return;
+      if (where.id === "yarn") {
+        nudgeYarn();
+        return;
+      }
       if (where.id === "mother") {
         talk();
         wakeMother();
@@ -1289,7 +1873,9 @@ const Kittens = (() => {
         return;
       }
       if (kitten.state === "yawn" || kitten.state === "wake") return;
-      if (kitten.state === "play") {
+      if (kitten.leap) return;
+      if (kitten.state === "play" || kitten.state === "chase") {
+        kitten.mewAt = kit.clock;
         play("mew", kitten.index, kitten.colors.pitch);
         return;
       }
@@ -1324,6 +1910,29 @@ const Kittens = (() => {
         kitten.nextHeart = kit.clock + 0.8;
         kit.float("pet-heart", kitten.x, kitten.y - geo.kitten * 0.4, { drift: (random() - 0.5) * 30, rise: 50, size: 22 });
       }
+    }
+
+    // Leaving, or a new stage size: whatever is going from place to place
+    // gets there at once. Leaps land, and a dangled, loose or caught ball
+    // is back in its corner with the kittens back with their mother.
+    function settle() {
+      if (yarn.mode === "held" || yarn.mode === "loose" || yarn.mode === "caught") {
+        Object.assign(yarn, { mode: "rest", held: null, catcher: null, z: 0, vx: 0, vy: 0, vz: 0 });
+        kittens.forEach((kitten) => { if (kitten.state === "chase") setKitten(kitten, "nurse"); });
+      }
+      // Put straight where they go: coming back (or a new size) is drawn
+      // before anything moves.
+      kittens.forEach((kitten) => {
+        kitten.leap = null;
+        kitten.hop = 0;
+        kitten.reach = 0;
+        kitten.hitAt = 0;
+        kitten.batUntil = 0;
+        const spot = spotFor(kitten);
+        Object.assign(kitten, { x: spot.x, y: spot.y, origin: ORIGINS[kitten.state] || "feet", placed: true });
+      });
+      Object.assign(yarn, { x: geo.yarn.x, y: geo.yarn.y, placed: true });
+      if (thread) thread.hidden = true;
     }
 
     function layout(W, H) {
@@ -1363,11 +1972,10 @@ const Kittens = (() => {
       motherSprite.size(unit * 1.26, unit * 0.72, unit * 0.62, unit * 0.4);
       rimSprite.size(bed.rx * 2 + 8, bed.ry + 8, bed.rx + 4, 4);
       sizeKittens(look ? 0.85 + 0.27 * look.grown : 0.85);
-      kittens.forEach((kitten) => { kitten.placed = false; });
-      yarn.placed = false;
+      settle();
       if (bowl.shown) Object.assign(bowl, { x: geo.bowl.x, y: geo.bowl.y });
       const r = geo.yarn.r;
-      yarnSprite.size(r * 5, r * 3, r * 1.5, r * 1.3);
+      yarnSprite.size(r * 5, r * 3.6, r * 1.5, r * 1.3);
       bowlSprite.size(bowlW * 1.2, bowlW * 0.6, bowlW * 0.6, bowlW * 0.5);
       geo.baskets.forEach((basket, index) => {
         basketBacks[index].size(basket.w * 1.1, basket.w * 0.8, basket.w * 0.55, basket.w * 0.7);
@@ -1389,6 +1997,12 @@ const Kittens = (() => {
           basketFronts.push(kit.sprite(`basket-front basket-${kitten.index}`));
         });
         [...basketBacks, ...basketFronts].forEach((one) => one.show(false));
+        // The thread a dangling ball hangs on, from the finger.
+        thread = document.createElement("span");
+        thread.className = "pet-thread";
+        thread.hidden = true;
+        thread.style.zIndex = String(Z0 + 59);
+        kit.layer.append(thread);
         care = PetCare.restore("kittens", kit.load(), kit.now());
         kit.showBest(care.best);
       },
@@ -1411,6 +2025,9 @@ const Kittens = (() => {
       hit,
       tap,
       stroke,
+      grab: (id, x, y) => grabYarn(id, x, y),
+      carry: carryYarn,
+      drop: dropYarn,
       sleep() {
         // Dinner, play and a game finish at once.
         if (game) endGame(false);
@@ -1421,11 +2038,11 @@ const Kittens = (() => {
           mother.eatUntil = 0;
           PetCare.relieve(care, "hunger", 1, kit.now());
         }
-        if (yarn.mode === "in" || yarn.mode === "play") endPlay();
+        if (yarnOut()) tend(true);
+        settle();
         yarn.mode = "rest";
-        yarn.placed = false;
         kittens.forEach((kitten) => {
-          if (kitten.state === "play" || kitten.state === "peek") setKitten(kitten, "nurse");
+          if (PLACES[kitten.state] !== "bed") setKitten(kitten, "nurse");
         });
         if (care) kit.save(care);
         if (mother.purring) {
@@ -1445,6 +2062,8 @@ const Kittens = (() => {
           }
           kitten.mouth = 0;
         });
+        // Each in its new pose's place.
+        settle();
       },
       check(name, index, value) {
         const kitten = kittens[index];
@@ -1464,14 +2083,18 @@ const Kittens = (() => {
       },
       debug: () => (geo ? {
         mother: { eyes: mother.eyes, purring: mother.purring, asleep: mother.asleep },
-        kittens: kittens.map((kitten) => ({ state: kitten.state, full: kitten.full, x: kitten.x, y: kitten.y, hit: kittenRect(kitten), sleepFor: kitten.sleepFor, since: kitten.since, pop: kitten.pop })),
+        kittens: kittens.map((kitten) => ({
+          state: kitten.state, full: kitten.full, x: kitten.x, y: kitten.y, hop: kitten.hop, hit: kittenRect(kitten), sleepFor: kitten.sleepFor, since: kitten.since, pop: kitten.pop,
+          place: placeNow(kitten), z: layerOf(kitten), origin: kitten.origin, bat: kitten.bat,
+          leap: kitten.leap && { t: kitten.leap.t, at: kitten.leap.at, for: kitten.leap.for, fromPlace: kitten.leap.fromPlace, toPlace: kitten.leap.toPlace, top: kitten.leap.top },
+        })),
         care: care && { needs: { ...care.needs }, best: care.best, goodMs: care.goodMs, bornAt: care.bornAt },
         look: look && { need: look.need, stage: look.stage, size: look.size, shows: { ...look.shows } },
         bowl: { ...bowl },
-        yarn: { x: yarn.x, y: yarn.y, mode: yarn.mode },
+        yarn: { x: yarn.x, y: yarn.y, z: yarn.z, vx: yarn.vx, vy: yarn.vy, mode: yarn.mode, held: yarn.held, catcher: yarn.catcher, fx: yarn.fx, fy: yarn.fy, thread: !thread.hidden },
         game: game && { score: game.score, up: game.up && { index: game.up.index, tapped: game.up.tapped, missed: Boolean(game.up.missed), hurry: game.up.hurry } },
         rects: motherRects(),
-        geo: { ...geo, bed: { ...geo.bed } },
+        geo: { ...geo, bed: { ...geo.bed }, baskets: geo.baskets.map((basket) => ({ ...basket })) },
       } : {}),
     });
   }
