@@ -29,6 +29,11 @@
   <script defer src="rps-game.js"></script>
   <script defer src="rps-art.js"></script>
   <script defer src="rps-board.js"></script>
+  <script defer src="tictactoe-game.js"></script>
+  <script defer src="four-game.js"></script>
+  <script defer src="checkers-game.js"></script>
+  <script defer src="board-layout.js"></script>
+  <script defer src="board-games.js"></script>
   <script defer src="pet-care.js"></script>
   <script defer src="pet-talk.js"></script>
   <script defer src="pet-kit.js"></script>
@@ -69,6 +74,7 @@
         <button type="button" data-page-target="puzzle" aria-pressed="false"><span class="tab-face">🧩 <span class="tab-label">Puzzle</span></span></button>
         <button type="button" data-page-target="house" aria-pressed="false"><span class="tab-face">🏠 <span class="tab-label">House</span></span></button>
         <button type="button" data-page-target="rps" aria-pressed="false" aria-label="RPS: Rock, Paper, Scissors"><span class="tab-face">✊ <span class="tab-label">RPS</span></span></button>
+        <button type="button" data-page-target="boards" aria-pressed="false" aria-label="Boards: Board Games"><span class="tab-face">🎲 <span class="tab-label">Boards</span></span></button>
       </div>
       <div class="page-tab-row" data-group="pets" role="group" aria-label="Pets" hidden>
         <button type="button" data-page-target="fish" aria-pressed="false"><span class="tab-face">🐠 <span class="tab-label">Fish</span></span></button>
@@ -325,6 +331,13 @@
           <button type="button" class="rps-choice" data-rps-shape="paper"><span class="rps-choice-art"></span><span>Paper</span></button>
           <button type="button" class="rps-choice" data-rps-shape="scissors"><span class="rps-choice-art"></span><span>Scissors</span></button>
         </div>
+      </section>
+
+      <!-- Board Games: Tic-Tac-Toe, Four in a Row and Checkers, all on the
+           table at once (board-games.js builds and places them). Each game
+           is kept on this device move by move. -->
+      <section id="boards-screen" class="app-screen boards-screen" aria-label="Board Games" hidden inert>
+        <div class="boards-table"></div>
       </section>
     </div>
   </div>

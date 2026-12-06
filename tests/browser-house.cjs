@@ -278,7 +278,7 @@ async function checkLayout(browser) {
         const rect = tab.getBoundingClientRect();
         return { middle: rect.top + rect.height / 2, clipped: tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1, text: tab.textContent.trim() };
       })));
-    assert.deepEqual(rows.map((row) => row.length), [3, 3], `${label}: three groups, and three games on the shelf`);
+    assert.deepEqual(rows.map((row) => row.length), [3, 4], `${label}: three groups, and four games on the shelf`);
     // The chosen group's tab is taller, so a row shares a middle line.
     for (const row of rows) assert.ok(row.every((tab) => Math.abs(tab.middle - row[0].middle) < 1.5), `${label}: ${row.map((tab) => tab.text).join(", ")} share a row`);
     assert.deepEqual(rows.flat().filter((tab) => tab.clipped).map((tab) => tab.text), [], `${label}: every tab fits`);

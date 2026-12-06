@@ -15,15 +15,15 @@ const assert = require("node:assert/strict");
 
 const BASE = process.argv[2] || "http://127.0.0.1:8642";
 const LEARN = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons"];
-const GAMES = ["puzzle", "house", "rps"];
+const GAMES = ["puzzle", "house", "rps", "boards"];
 const PETS = ["fish", "turtle", "puppy", "kittens"];
 const SHELVES = { learn: LEARN, games: GAMES, pets: PETS };
 const groupOf = (page) => Object.keys(SHELVES).find((group) => SHELVES[group].includes(page));
 // What each shelf shows: "beside" (label beside its picture), "under" or
 // "pictures" (the label hidden). The tablet is the kiosk.
 const VIEWPORTS = [
-  { label: "phone", width: 412, height: 800, rows: "two", groups: "beside", learn: "pictures", games: "under", pets: "pictures" },
-  { label: "small phone", width: 360, height: 740, rows: "two", groups: "under", learn: "pictures", games: "under", pets: "pictures", minTab: 36 },
+  { label: "phone", width: 412, height: 800, rows: "two", groups: "beside", learn: "pictures", games: "pictures", pets: "pictures" },
+  { label: "small phone", width: 360, height: 740, rows: "two", groups: "under", learn: "pictures", games: "pictures", pets: "pictures", minTab: 36 },
   { label: "tiny phone", width: 320, height: 568, rows: "two", groups: "under", learn: "pictures", games: "pictures", pets: "pictures", minTab: 30 },
   { label: "tablet", width: 800, height: 1340, rows: "two", groups: "beside", learn: "under", games: "beside", pets: "beside" },
   { label: "tablet sideways", width: 1340, height: 800, rows: "two", groups: "beside", learn: "beside", games: "beside", pets: "beside" },
@@ -31,7 +31,7 @@ const VIEWPORTS = [
   // The smallest sideways phone keeps the groups to their pictures, so the
   // pages' tabs stay wide enough to touch. (On narrow phones held upright
   // Learn's six tabs share a row: minTab is how narrow they get there.)
-  { label: "tiny phone sideways", width: 568, height: 320, rows: "one", groups: "pictures", learn: "pictures", games: "under", pets: "pictures", minTab: 44 },
+  { label: "tiny phone sideways", width: 568, height: 320, rows: "one", groups: "pictures", learn: "pictures", games: "pictures", pets: "pictures", minTab: 44 },
 ];
 
 async function open(browser, viewport) {

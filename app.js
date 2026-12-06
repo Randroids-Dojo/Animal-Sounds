@@ -80,16 +80,18 @@ const pageTabRows = document.querySelectorAll(".page-tab-row");
 const PAGE_GROUPS = Object.fromEntries([...pageTabs].map((tab) => [tab.dataset.pageTarget, tab.closest(".page-tab-row").dataset.group]));
 // A group's button opens the page last shown in it, at first its first page.
 const groupPages = Object.fromEntries([...pageTabRows].map((row) => [row.dataset.group, row.querySelector("[data-page-target]").dataset.pageTarget]));
-const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen", rps: "rps-screen", puppy: "puppy-screen", turtle: "turtle-screen", kittens: "kittens-screen" };
+const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen", rps: "rps-screen", boards: "boards-screen", puppy: "puppy-screen", turtle: "turtle-screen", kittens: "kittens-screen" };
 const fishTankElement = document.getElementById("fish-tank");
 const wordsScreen = document.getElementById("words-screen");
 const houseScreen = document.getElementById("house-screen");
 const rpsScreen = document.getElementById("rps-screen");
+const boardsScreen = document.getElementById("boards-screen");
 const petScreens = [...document.querySelectorAll(".pet-screen")];
 // The pages that keep their sounds going: the others suspend the audio.
-const LIVE_SOUND_PAGES = ["fish", "words", "house", "rps", "puppy", "turtle", "kittens"];
+const LIVE_SOUND_PAGES = ["fish", "words", "house", "rps", "boards", "puppy", "turtle", "kittens"];
 const HOUSE_KEY = "animal-sounds-house-v1";
 const RPS_KEY = "animal-sounds-rps-v1";
+const BOARDS_KEY = "animal-sounds-boards-v1";
 let playViewport = { width: 0, height: 0, rotation: 0 };
 
 // Reuse the player for consecutive Sounds taps; release its iframe and
@@ -170,6 +172,7 @@ const fishSoundNodes = new Set();
 let wordBoard = null;
 let houseBoard = null;
 let rpsBoard = null;
+let boardGames = null;
 // The play pets' boards, by page.
 let petBoards = {};
 
@@ -551,6 +554,7 @@ async function init() {
   createWordBoard();
   createHouseBoard();
   createRpsBoard();
+  createBoardGames();
   createPetBoards();
   // The header's height, which the puzzle layout uses, settles with the font.
   document.fonts?.ready.then(positionPages);
@@ -629,7 +633,7 @@ function commitBestTileTap() {
     !candidates.length
     || !overlay.hidden
     || !timeLimit.hidden
-    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "rps", "puppy", "turtle", "kittens"].includes(document.body.dataset.page)
+    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "rps", "boards", "puppy", "turtle", "kittens"].includes(document.body.dataset.page)
   ) return;
 
   const winner = candidates.sort(TouchIntent.compareTapCandidates)[0];
@@ -1443,6 +1447,7 @@ function positionPages() {
   if (document.body.dataset.page === "words") wordBoard?.resize();
   if (document.body.dataset.page === "house") houseBoard?.resize();
   if (document.body.dataset.page === "rps") rpsBoard?.resize();
+  if (document.body.dataset.page === "boards") boardGames?.resize();
   petBoards[document.body.dataset.page]?.resize();
 }
 
@@ -1685,6 +1690,10 @@ async function play(animal, point = null) {
   }
   if (animal.kind === "rps") {
     rpsBoard?.choose(animal.shape);
+    return;
+  }
+  if (animal.kind === "boards") {
+    boardGames?.tap(animal.game, animal.target);
     return;
   }
   if (animal.kind === "lesson") {
@@ -2237,6 +2246,7 @@ function syncLiveTabs() {
   syncWordBoard();
   syncHouseBoard();
   syncRpsBoard();
+  syncBoardGames();
   syncPetBoards();
 }
 
@@ -2544,6 +2554,144 @@ function rpsVoice(id, buffer, wait, lag, most) {
   rpsVoices.push(voice);
   if (rpsVoices.length > 40) rpsVoices.shift();
 }
+
+// ---------- Board Games ----------
+
+function createBoardGames() {
+  boardGames = BoardGames.create({
+    screen: boardsScreen,
+    sound: boardSounds,
+    // Every game is saved on this device move by move; without storage the
+    // games last the visit.
+    load: () => JSON.parse(localStorage.getItem(BOARDS_KEY)),
+    save: (state) => localStorage.setItem(BOARDS_KEY, JSON.stringify(state)),
+    // A square, a column or a button is tapped as a tile is: a palm, a slide
+    // or a long press plays nothing.
+    bindTap: (element, { game, target }) => bindTileInput(element, { kind: "boards", game, target }),
+    touchLimits,
+    reducedMotion,
+  });
+}
+
+// The computer thinks only while the page is on screen and awake.
+function syncBoardGames() {
+  if (!boardGames) return;
+  const showing = document.body.dataset.page === "boards" && idleDim.hidden && timeLimit.hidden
+    && overlay.hidden && !document.hidden;
+  if (showing) {
+    if (!boardGames.active) {
+      loadBoardClips();
+      // Wake the audio now, so it is running by the first tap.
+      puzzleAudio();
+    }
+    boardGames.activate();
+  } else boardGames.deactivate();
+}
+
+// "X wins!" and the rest in Randy's voice (audio/boards/, and two of the
+// Rock, Paper, Scissors lines), decoded once each. A line still loading is
+// left out; one that failed is tried again the next time the page opens.
+const boardClipBuffers = new Map();
+const boardNodes = new Set();
+
+function loadBoardClips() {
+  const AudioContext = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContext) return;
+  audioContext ||= new AudioContext();
+  const context = audioContext;
+  BoardGames.LINES.forEach((line) => {
+    if (boardClipBuffers.has(line.id)) return;
+    boardClipBuffers.set(line.id, null);
+    fetch(line.audio)
+      .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`No recording of ${line.id}`))))
+      .then((data) => context.decodeAudioData(data))
+      .then((buffer) => boardClipBuffers.set(line.id, buffer))
+      .catch(() => boardClipBuffers.delete(line.id));
+  });
+}
+
+function trackBoard(node) {
+  if (!node) return;
+  boardNodes.add(node);
+  node.addEventListener("ended", () => boardNodes.delete(node));
+}
+
+// Each sound is set as Rock, Paper, Scissors' are (rpsAt), so one made while
+// the audio wakes plays when it is running, at the moment it was meant for.
+// Leaving the tab calls off a sound still waiting for the audio; the other
+// tab's waiting sounds are left alone.
+let boardSoundsFrom = 0;
+function boardAt(delay, play) {
+  const from = boardSoundsFrom;
+  rpsAt(delay, (...args) => {
+    if (from === boardSoundsFrom) play(...args);
+  });
+}
+
+const boardSounds = {
+  // A mark on the Tic-Tac-Toe board: X a bright tick, O a round note.
+  mark: (side) => boardAt(0, (wait) => {
+    if (side === "x") trackBoard(tone("triangle", 740, 980, 0.09, 0.07, wait));
+    else trackBoard(tone("sine", 440, 560, 0.14, 0.09, wait));
+  }),
+  // A disc dropped: it lands `seconds` from now with a clack.
+  drop: (seconds) => {
+    boardAt(0, (wait) => trackBoard(noise(Math.max(0.05, seconds * 0.8), 0.018, { delay: wait, filter: "bandpass", frequency: 1400, q: 0.8 })));
+    boardAt(seconds, (wait) => {
+      trackBoard(tone("sine", 320, 140, 0.12, 0.13, wait));
+      trackBoard(noise(0.04, 0.05, { delay: wait, filter: "bandpass", frequency: 2200, q: 1.5 }));
+    });
+  },
+  // A checker slid one square.
+  slide: () => boardAt(0, (wait) => {
+    trackBoard(noise(0.16, 0.03, { delay: wait, filter: "lowpass", frequency: 900 }));
+    trackBoard(tone("sine", 300, 260, 0.08, 0.05, wait + 0.15));
+  }),
+  // A checker jumped and taken.
+  take: () => boardAt(0, (wait) => {
+    trackBoard(tone("sine", 360, 520, 0.1, 0.07, wait + 0.1));
+    trackBoard(tone("triangle", 660, 330, 0.18, 0.06, wait + 0.2));
+  }),
+  // A checker crowned.
+  crown: () => boardAt(0, (wait) => [783.99, 987.77, 1318.51].forEach((frequency, index) => trackBoard(tone("sine", frequency, frequency, 0.18, 0.06, wait + 0.25 + index * 0.08)))),
+  // A checker picked up.
+  pick: () => boardAt(0, (wait) => trackBoard(tone("sine", 600, 760, 0.07, 0.05, wait))),
+  // A tap that cannot be played: soft and low.
+  nope: () => boardAt(0, (wait) => trackBoard(tone("triangle", 230, 190, 0.12, 0.05, wait))),
+  // The computer switched on (up) or off (down).
+  toggle: (on) => boardAt(0, (wait) => {
+    trackBoard(tone("sine", on ? 523.25 : 783.99, on ? 783.99 : 523.25, 0.14, 0.07, wait));
+  }),
+  // A game started again.
+  reset: () => boardAt(0, (wait) => {
+    trackBoard(noise(0.22, 0.025, { delay: wait, filter: "lowpass", frequency: 1200 }));
+    trackBoard(tone("sine", 700, 350, 0.22, 0.05, wait));
+  }),
+  // The computer's win: soft, not sad.
+  lose: () => boardAt(0, (wait) => trackBoard(tone("triangle", 392, 294, 0.3, 0.06, wait))),
+  win: () => boardAt(0, (wait) => [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => trackBoard(tone("sine", frequency, frequency, 0.3, 0.08, wait + index * 0.12)))),
+  tie: () => boardAt(0, (wait) => [0, 0.16].forEach((step) => trackBoard(tone("sine", 523.25, 523.25, 0.12, 0.05, wait + step)))),
+  // A line `delay` seconds from now.
+  line: (id, delay) => {
+    const buffer = boardClipBuffers.get(id);
+    if (!buffer) return;
+    boardAt(delay, (wait) => {
+      const context = audioContext;
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.start(context.currentTime + wait);
+      trackBoard(source);
+    });
+  },
+  stop: () => {
+    boardSoundsFrom += 1;
+    boardNodes.forEach((node) => {
+      try { node.stop(); } catch (_) { /* Already ended. */ }
+    });
+    boardNodes.clear();
+  },
+};
 
 // ---------- Pets ----------
 

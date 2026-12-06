@@ -19,7 +19,7 @@ The videos come from this YouTube playlist:
   are the lowercased name with spaces as dashes).
 - The pages come in three groups, picked with three big buttons under the
   title: **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons),
-  **Games** (Puzzle, House, RPS) and **Pets** (Fish, Turtle, Puppy, Kittens).
+  **Games** (Puzzle, House, RPS, Boards) and **Pets** (Fish, Turtle, Puppy, Kittens).
   The group buttons stand like folder tabs on a shelf that holds the chosen
   group's page tabs. The chosen group's tab is taller, outlined and in the
   shelf's colour (green for Learn, yellow for Games, pink for Pets), and runs
@@ -530,6 +530,52 @@ The videos come from this YouTube playlist:
     runs on (pitch kept, at most 1.3 times) and ends it by 0.54 s; `--fit`
     does this to the recordings already made ("Rock!" and "Scissors!" were
     sped up).
+- The **Boards** tab ("Board Games") has Tic-Tac-Toe, Four in a Row and
+  Checkers on one table, all three on the screen at once and always ready to
+  play. Four in a Row is an upright wooden frame of seven columns of six; a
+  disc tapped into a column falls to the lowest hole with a bounce and a
+  clack. Checkers is the usual 8 by 8 game on the dark squares: tap a piece
+  to pick it up (dots show where it may go), then a dot; jumps are forced,
+  a jump that can go on must (the piece stays up), and a piece reaching the
+  far row is crowned and can then go both ways. X and blue go first.
+  - Each board sits on a cream mat whose outline is the colour of the side
+    to play (blue for X and blue, orange for O and orange, gold when the
+    game is over). When a game ends its line glows (the three marks, the
+    four discs, the winner's pieces), the winner is said in Randy's voice
+    ("X wins!", "Blue wins!", "It's a tie!", or "You win!" and "I win!"
+    against the computer; the computer's win has a soft note, not the
+    child's fanfare) and a "Play again" button comes up on the board. The
+    switch turned after a game ends does not change who it says won.
+  - Beside each board are two round buttons: the computer switch (a robot,
+    grey when off) and a reset button held for a second (a gold ring fills
+    round it; a quick tap, a slide off or a palm does nothing; from the
+    keyboard, Enter twice). The switch is each game's own; with it on the
+    computer plays the second side (O, or orange) after a short pause, and
+    plays kindly: it usually, not always, takes a win, blocks one and, at
+    Four in a Row and Checkers, avoids handing the child one. With it off
+    the child plays both sides. A tap lifted in the moment (0.3 s) after the
+    computer moves is let go, as it was aimed at the board before the move.
+  - Squares, columns and buttons are tapped as tiles are (a palm, a slide or
+    a long press plays nothing). A square already taken, a full column or a
+    checker that cannot move gives a soft low note and a little shake (the
+    full column's discs; the checkers that can move hop). The computer's
+    checker jumping on shows no dots, as it is not the child's to move.
+  - Saved on the device (`animal-sounds-boards-v1`) move by move, with each
+    game's switch; every game is replayed through its rules when loaded, and
+    one that does not check out starts afresh on its own. Leaving the tab or
+    a dim stops the computer's turn; it moves on return. A Checkers save may
+    be as long as the longest game the rules allow (15,552 steps).
+  - The rules are in `tictactoe-game.js`, `four-game.js` and
+    `checkers-game.js`, where the boards go in `board-layout.js` (it tries a
+    few arrangements and keeps the one with the biggest checkers squares and
+    Four in a Row holes, which share a size; Tic-Tac-Toe takes what is left,
+    its squares no smaller), all node-tested, and the tab in `board-games.js`.
+    Every square and button is made once; moves animate only by transform
+    and opacity, and nothing runs between moves. On the kiosk the squares
+    are about 44 px; on a phone held upright they are about 30 px, as all
+    three boards share the screen. The lines are recorded with
+    `../ChannelKnowledgeBase/.venv/bin/python scripts/build-board-voice.py`
+    (into `audio/boards/`; "You win!" and "I win!" are the RPS recordings).
 - The Puzzle tab stays in portrait when the device turns. It requests a native
   orientation lock where supported, and counter-rotates its play surface in
   kiosk WebViews that reject the lock. Piece sizes and completed slots stay
@@ -1034,6 +1080,45 @@ counting, games won adding up, saves trusted only as far as they check out,
 a recording for every line, every shape drawn with no broken numbers, the
 fists down on each beat and up between, and each shape's pieces holding
 every line it draws).
+Run `node tests/browser-boards.cjs` to play the Boards tab with real
+touches. On nine screens the three boards all show, nothing scrolls,
+no board, outline or button overlaps another, and every square, column and
+button is clear of the grip band, big enough (the buttons) and what a finger
+at its middle touches; turning a phone places the boards again. It plays
+each game by taps to a win and hears it said, with "Play again"; a taken
+square, a full column and a checker that cannot move play nothing; a double
+jump keeps the piece up; the games never touch each other. Each game's
+computer switch is its own, the computer plays after its pause, taps on its
+turn do nothing, and "I win!" and "You win!" are said. The reset button
+resets one game after a second's hold, keeping its switch and the other
+games, while a quick tap, a slide off or a palm does nothing, a fingertip
+that flattens as it is held still resets while a palm grown mid-hold lets
+go, and Enter twice resets from the keyboard; a palm, a slide or a long press on a square
+plays nothing and a thumb on the grip band does not block a tap; leaving or
+dimming stops the computer's turn until return; every game and switch
+survives a reload and a broken game in a save starts afresh alone; reduced
+motion stills every move; and moves animate only transform and opacity, with
+no animation or frame between moves. `ONLY=layout,play,cpu,reset,fingers,
+leave,save,motion,paint` runs some parts. Each part was shown a planted
+fault (plain clicks instead of tile taps, no save, the computer moving
+while away, a reset on a quick tap, reduced motion ignored, the buttons over
+the board, one switch for every game, an animation left running, a slide
+animating `left`, the computer's win said as "O wins", a jump that goes on
+dropping the piece, taps let through on the computer's turn, a broken game
+spoiling the whole save, the turn outline never changing, the robot tapped
+after a win cancelling "Play again" or changing who won, a full column
+shaking its invisible button, the computer's win cheered, a tap right after
+the computer's move played, dots for the computer's jump, a flattening
+finger letting go of the reset) and caught it.
+`node --test tests/*.test.js` includes the board games' rules
+(`tests/board-games.test.js`: Tic-Tac-Toe's lines, ties and turns; Four in
+a Row's drops, lines in all four directions, full columns and a full frame
+tied; Checkers' opening, forced and chained jumps, crowning ending a turn,
+kings, a side with no step losing and a long quiet game tied; each
+computer always playing a legal move, mostly taking wins and blocks but not
+always; saves replayed and only trusted as far as they check out; the three
+boards laid out apart, on the screen and with their buttons over many
+screen sizes; and a recording for every line).
 `node --test tests/*.test.js` includes the house's rules
 (`tests/house-game.test.js`: the rooms and their things, every thing having
 a home, every stage and mess keeping things apart, on the floor and clear of

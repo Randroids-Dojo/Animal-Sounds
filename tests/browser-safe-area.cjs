@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
 
 const W = 800;
 const H = 1340;
-const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", "puzzle", "house", "rps", "fish", "turtle", "puppy", "kittens"];
+const PAGES = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons", "puzzle", "house", "rps", "boards", "fish", "turtle", "puppy", "kittens"];
 
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });

@@ -2743,3 +2743,290 @@ body[data-page="rps"] #pages { height: 100%; }
   .rps-choice-art { width: 32px; height: 38px; }
 }
 
+/* ---------- Board Games ---------- */
+
+/* Tic-Tac-Toe, Four in a Row and Checkers on one table, all at once
+   (board-layout.js arranges them, board-games.js places them in px). Each
+   board sits on a cream mat whose outline is the colour of the side to
+   play: blue (X, blue) or orange (O, orange), and gold once the game is
+   over. Each board has its strip of two buttons: the computer switch and
+   the hold-to-reset button. A fixed play surface: nothing scrolls. */
+body[data-page="boards"] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: var(--play-height);
+  overflow: hidden;
+}
+
+body[data-page="boards"] #page-viewport { min-height: 0; }
+body[data-page="boards"] #pages { height: 100%; }
+
+.boards-screen {
+  height: 100%;
+  padding: 12px var(--safe-edge) var(--safe-edge);
+  touch-action: none;
+}
+
+.boards-screen[hidden],
+.boards-screen[inert] { display: none; }
+
+.boards-table {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.bg-card {
+  --turn: #FFD75E;
+  position: absolute;
+}
+
+.bg-card[data-turn="x"],
+.bg-card[data-turn="blue"] { --turn: #4E8EDB; }
+.bg-card[data-turn="o"],
+.bg-card[data-turn="orange"] { --turn: #F08A4B; }
+
+.bg-board {
+  position: absolute;
+  border-radius: calc(var(--cell) * 0.22);
+  background: var(--cream);
+  box-shadow: 0 0 0 4px var(--turn);
+}
+
+.bg-board button {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.bg-board button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: -3px;
+}
+
+/* Drawings that taps go through. */
+.bg-ttt-grid,
+.bg-ttt-line,
+.bg-four-frame,
+.bg-checkers-board,
+.bg-discs,
+.bg-pieces,
+.bg-dots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Tic-Tac-Toe. */
+.bg-cell {
+  width: calc(100% / 3);
+  height: calc(100% / 3);
+}
+
+.bg-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bg-ttt-line.on { filter: drop-shadow(0 0 calc(var(--cell) * 0.08) #FFD75E); }
+
+/* Four in a Row: the discs sit behind the frame, so they show through its
+   holes; a falling disc is hidden above the frame's top. */
+.bg-discs { overflow: hidden; }
+
+.bg-disc {
+  position: absolute;
+  width: calc(100% * 0.84 / 7.6);
+  height: calc(100% * 0.84 / 7);
+  border-radius: 50%;
+  background: #4E8EDB;
+  box-shadow: inset 0 0 0 calc(var(--cell) * 0.07) rgba(59, 53, 96, 0.22);
+}
+
+.bg-disc[data-side="orange"] { background: #F08A4B; }
+
+.bg-disc.won::after,
+.bg-piece.won::after {
+  content: "";
+  position: absolute;
+  inset: 30%;
+  border-radius: 50%;
+  background: #FFD75E;
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
+.bg-column { top: 0; }
+
+/* Checkers. */
+.bg-piece {
+  position: absolute;
+  width: calc(100% * 0.82 / 8.4);
+  height: calc(100% * 0.82 / 8.4);
+  border-radius: 50%;
+  background: #4E8EDB;
+  box-shadow: inset 0 calc(var(--cell) * -0.08) 0 rgba(59, 53, 96, 0.25), 0 0 0 1.5px var(--ink);
+}
+
+.bg-piece[data-side="orange"] { background: #F08A4B; }
+
+.bg-piece.lifted {
+  scale: 1.12;
+  box-shadow: inset 0 calc(var(--cell) * -0.08) 0 rgba(59, 53, 96, 0.25), 0 0 0 1.5px var(--ink), 0 0 0 calc(1.5px + var(--cell) * 0.07) #FFD75E;
+}
+
+.bg-crown {
+  display: none;
+  position: absolute;
+  inset: 18%;
+  width: 64%;
+  height: 64%;
+}
+
+.bg-piece.king .bg-crown { display: block; }
+.bg-piece.king.won::after { inset: auto 34% 8%; height: 18%; }
+
+.bg-dot {
+  position: absolute;
+  width: calc(100% * 0.32 / 8.4);
+  height: calc(100% * 0.32 / 8.4);
+  border-radius: 50%;
+  background: #FFD75E;
+  box-shadow: 0 0 0 2px var(--ink);
+  translate: -50% -50%;
+}
+
+/* "You win! Play again", on the board once a game is over. */
+.bg-board .bg-again {
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 112px;
+  min-height: 56px;
+  padding: 6px 16px;
+  border: 4px solid #FFD75E;
+  border-radius: 999px;
+  background: var(--cream);
+  box-shadow: 0 4px 0 var(--ink-shadow);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  translate: -50% -50%;
+}
+
+.bg-board .bg-again[hidden] { display: none; }
+.bg-again[data-side="x"],
+.bg-again[data-side="blue"] { border-color: #4E8EDB; }
+.bg-again[data-side="o"],
+.bg-again[data-side="orange"] { border-color: #F08A4B; }
+.bg-again-text { font-size: 1.15em; font-weight: 700; }
+
+/* The strip: the computer switch and the reset button. */
+.bg-strip {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+}
+
+.bg-strip[data-dir="col"] { flex-direction: column; }
+
+.bg-strip button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: inherit;
+  appearance: none;
+  cursor: pointer;
+}
+
+/* Off, the computer sleeps grey; on, it is bright with a dot of the side
+   it plays. */
+.bg-cpu-face {
+  font-size: 22px;
+  line-height: 1;
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+
+.bg-cpu-side {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #F08A4B;
+  visibility: hidden;
+}
+
+.bg-cpu[aria-pressed="true"] { background: #FFE6A7; }
+.bg-cpu[aria-pressed="true"] .bg-cpu-face { filter: none; opacity: 1; }
+.bg-cpu[aria-pressed="true"] .bg-cpu-side { visibility: visible; }
+.bg-cpu.thinking .bg-cpu-face { animation: bg-think 0.7s ease-in-out infinite; }
+
+@keyframes bg-think {
+  50% { transform: translateY(-3px) rotate(-8deg); }
+}
+
+.bg-reset-icon,
+.bg-reset-ring {
+  position: absolute;
+  pointer-events: none;
+}
+
+.bg-reset-icon { width: 26px; height: 26px; }
+
+/* Held, a gold ring fills round the button over the second it takes. */
+.bg-reset-ring {
+  inset: -7px;
+  width: calc(100% + 14px);
+  height: calc(100% + 14px);
+  rotate: -90deg;
+}
+
+.bg-reset-ring circle {
+  fill: none;
+  stroke: #FFD75E;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 132;
+  stroke-dashoffset: 132;
+}
+
+.bg-reset.holding .bg-reset-ring circle {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1s linear;
+}
+
+.bg-reset.confirming { background: #FFE6A7; }
+.bg-reset.confirming .bg-reset-ring circle { stroke-dashoffset: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-cpu.thinking .bg-cpu-face { animation: none; }
+  .bg-reset.holding .bg-reset-ring circle { transition: none; stroke-dashoffset: 66; }
+}
