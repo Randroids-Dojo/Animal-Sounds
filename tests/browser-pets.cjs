@@ -51,6 +51,17 @@
 //   earth and a scoop, and sends the puppy over to dig; left alone it stays
 //   as dug, never sinking, and a ring shows where to dig; a rub digs too;
 //   the third bone takes a dig more; the game ends 7 s after the last dig.
+// - hose: the puppy's dirt is drawn a little more at every level (paws
+//   first, its face last) and running about makes it muddier; Hose brings a
+//   nozzle up and stays pressed in; a finger on the stage sprays water there
+//   at once (the newest finger aims it, a tap squirts, a palm does nothing);
+//   the puppy comes and leaps back and forth through the water, puddles
+//   form, water on it washes the mud off with muddy drips, and when the
+//   water stops it shakes; the stream is drawn only while it runs; unused
+//   for eight seconds, or on Hose, Feed, Bath, Bones or the dim, it is put
+//   away.
+// - hose-fit: Feed, Hose and Bath fit every screen, and the water reaches
+//   every part of the stage with nothing cut off.
 // - fingers: a palm on an animal does nothing; the grip band does nothing.
 // - life: leaving the tab or dimming stops the loop and the purr; coming
 //   back starts it again.
@@ -64,7 +75,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -86,6 +97,7 @@ const PETS = ["puppy", "turtle", "kittens"];
 const ONLY = (process.env.ONLY || "").split(",").filter(Boolean);
 const runs = (part) => !ONLY.length || ONLY.includes(part);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const lerp = (a, b, t) => a + (b - a) * t;
 // The log keeps the last 40 notes: the ones made since `mark` (a count of
 // notes from an earlier look).
 const since = (state, mark) => state.log.slice(Math.max(0, state.log.length - (state.notes - mark)));
@@ -1193,7 +1205,8 @@ async function checkYarn(browser) {
   {
     await t.clearSounds();
     const mark = state.notes;
-    const ball = yarnAt(t, state);
+    const ball = stringEnd(t, state);
+    assert.ok(Math.hypot(ball.x - yarnAt(t, state).x, ball.y - yarnAt(t, state).y) > state.geo.yarn.r * 2.2, "the string's end, well clear of the ball");
     await t.press(4, ball);
     const above = t.at(state, state.geo.bed.x, state.geo.bed.y + state.geo.bed.ry + K * 0.2);
     await t.glide(4, t.line(ball, above, 16), 20);
@@ -1368,6 +1381,283 @@ async function checkLeaps(browser) {
     await t.context.close();
   }
   console.log("leaps: nothing drawn through the bed or a basket, tablet and grown on a phone");
+}
+
+// The puppy getting dirty, and the hose that washes it and that it plays in.
+const HOSE = '#puppy-screen [data-pet-action="hose"]';
+
+async function checkHoseFit(browser) {
+  // Feed, Hose and Bath all fit every screen, and the water reaches every
+  // part of the stage with nothing cut off.
+  for (const viewport of VIEWPORTS) {
+    const t = await openPets(browser, viewport, "puppy");
+    const label = viewport.label;
+    const { width: W, height: H } = viewport;
+    await t.page.evaluate(() => petBoards.puppy.check("care", { needs: { mud: 0.9, hunger: 0 } }));
+    let state = await t.until(`${label}: Bath comes`, (value) => value.shownButtons.includes("bath"), 2000);
+    await wait(600);
+    const buttons = await t.page.evaluate(() => {
+      const box = (element) => {
+        const rect = element.getBoundingClientRect();
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height };
+      };
+      const header = document.querySelector(".topbar").getBoundingClientRect().bottom;
+      return [...document.querySelectorAll("#puppy-screen .pet-button:not([hidden])")].map((button) => ({
+        action: button.dataset.petAction, box: box(button), word: box(button.querySelector("span")), picture: box(button.querySelector("img")), header,
+      }));
+    });
+    assert.deepEqual(buttons.map((button) => button.action), ["feed", "hose", "bath"], `${label}: Feed, Hose and Bath`);
+    const within = (inner, outer) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+    buttons.forEach(({ action, box, word, picture, header }) => {
+      assert.ok(box.left >= BAND - 1 && box.right <= W - BAND + 1 && box.bottom <= H - BAND + 1 && box.top >= header, `${label}: ${action} is clear of the band ${JSON.stringify(box)}`);
+      assert.ok(box.height >= 48 && box.width >= 64, `${label}: ${action} is big enough to touch ${JSON.stringify(box)}`);
+      assert.ok(within(word, box) && within(picture, box), `${label}: ${action}'s picture and word are inside it ${JSON.stringify({ box, word, picture })}`);
+    });
+    buttons.forEach((one, index) => buttons.slice(index + 1).forEach((other) => {
+      const apart = one.box.right <= other.box.left + 1 || other.box.right <= one.box.left + 1 || one.box.bottom <= other.box.top + 1 || other.box.bottom <= one.box.top + 1;
+      assert.ok(apart, `${label}: ${one.action} and ${other.action} do not overlap`);
+    }));
+    await t.tapButton(HOSE);
+    state = await t.until(`${label}: the hose comes out`, (value) => value.hose.show === 1, 2000);
+    await t.assertArt(`${label} hose out`);
+    // The corners (the game's button has the top right one) and the middle.
+    for (const [fx, fy] of [[0.02, 0.02], [0.02, 0.98], [0.98, 0.98], [0.98, 0.55], [0.5, 0.5]]) {
+      const point = t.at(state, state.width * fx, state.height * fy);
+      await t.press(1, point);
+      await t.until(`${label}: the water lands at ${fx}, ${fy}`, (value) => value.hose.spraying && value.hose.head === 1 && value.hose.aim
+        && Math.hypot(value.hose.land.x - value.hose.aim.x, value.hose.land.y - value.hose.aim.y) < 2, 2000);
+      await wait(120);
+      await t.assertArt(`${label} the hose at ${fx}, ${fy}`);
+      const top = await t.page.evaluate(() => {
+        const board = petBoards.puppy.debug();
+        return board.hose.tip.y;
+      });
+      assert.ok(top > 0, `${label}: the nozzle's tip is on the stage (${top})`);
+      await t.lift(1);
+    }
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("hose-fit: Feed, Hose and Bath fit every screen; the water reaches every part of the stage, nothing cut off");
+}
+
+async function checkHose(browser) {
+  const t = await openPets(browser, TABLET, "puppy");
+  let state = await t.until("the puppy settles", (value) => value.state === "idle" && value.puppy.hop === 0, 3000);
+  const L = state.geo.unit;
+  const mid = (state.geo.top + state.geo.bottom) / 2;
+  const near = (a, b, within = 3) => a && Math.hypot(a.x - b.x, a.y - b.y) <= within;
+  const onStage = (point) => ({ x: point.x - state.origin.left, y: point.y - state.origin.top });
+
+  // Dirt is drawn a little more at every level, from the paws first to the
+  // face last; soaked, the coat looks it.
+  const dirt = await t.page.evaluate(() => petBoards.puppy.check("dirt"));
+  const levels = dirt.levels;
+  const total = levels[levels.length - 1].diff;
+  levels.slice(1).forEach((level, index) => {
+    const before = levels[index];
+    assert.ok(level.diff > before.diff, `dirtier to see at ${level.mud} than at ${before.mud} (${before.diff} to ${level.diff})`);
+    assert.ok(level.diff - before.diff <= total * 0.3, `no sudden jump in dirt from ${before.mud} to ${level.mud} (${level.diff - before.diff} of ${total})`);
+  });
+  const level = (mud) => levels.find((one) => one.mud === mud);
+  assert.ok(level(0.1).legs > 0 && level(0.1).coat > 0, `a little dirt shows at once, on its paws and coat ${JSON.stringify(level(0.1))}`);
+  assert.equal(level(0.4).head, 0, "its face stays clean until it is quite dirty");
+  assert.ok(level(1).head > 0, "and gets muddy at the last");
+  assert.ok(level(1).legs > level(0.3).legs * 1.2, `its legs get muddier too ${JSON.stringify([level(0.3), level(1)])}`);
+  assert.ok(dirt.wet.coat > 0, `a soaked coat looks it ${JSON.stringify(dirt.wet)}`);
+
+  // Running about makes it muddier; sitting still does not.
+  await t.page.evaluate(() => petBoards.puppy.check("care", { needs: { mud: 0, hunger: 0, play: 0 } }));
+  const sitting = (await t.debug()).care.needs.mud;
+  await wait(1500);
+  const sat = (await t.debug()).care.needs.mud;
+  assert.ok(sat - sitting < 0.001, `sitting still keeps it about as clean (${sitting} to ${sat})`);
+  for (let run = 0; run < 4; run += 1) {
+    state = await t.debug();
+    const side = state.puppy.x < state.width / 2 ? state.geo.right : state.geo.left;
+    await t.tap(t.at(state, side, lerp(state.geo.top, state.geo.bottom, run % 2 ? 0.7 : 0.3)));
+    await t.until(`it runs across the yard (${run})`, (value) => value.state === "idle" && value.puppy.hop === 0, 5000);
+  }
+  const ran = (await t.debug()).care.needs.mud;
+  assert.ok(ran - sat > 0.006, `running about muddies it (${sat} to ${ran})`);
+
+  // Hose: the nozzle comes up and the button stays pressed in.
+  await t.clearSounds();
+  await t.tapButton(HOSE);
+  state = await t.until("the hose comes out", (value) => value.hose.on && value.hose.show === 1, 2000);
+  assert.equal(state.hose.pressed, true, "Hose is pressed in");
+  assert.ok((await t.sounds()).includes("puppy.valve true"), "the tap squeaks on");
+  assert.equal(state.hose.spraying, false, "no water until a finger says where");
+
+  // A finger on the grass: water at once, there.
+  const grass = t.at(state, state.puppy.x < state.width / 2 ? state.geo.right - 20 : state.geo.left + 20, lerp(state.geo.top, state.geo.bottom, 0.35));
+  await t.press(1, grass);
+  await wait(110);
+  state = await t.debug();
+  assert.equal(state.hose.spraying, true, "the water comes the moment a finger lands, not after a rest");
+  state = await t.until("the water lands under the finger", (value) => value.hose.head === 1 && near(value.hose.land, onStage(grass)), 1000);
+  // The puppy comes to play in it: back and forth through the water.
+  state = await t.until("the puppy comes to play in the water", (value) => value.state === "frolic", 2000);
+  state = await t.until("it leaps through the water, back and forth", (value) => value.puppy.frolic?.leaps >= 2, 7000);
+  assert.ok(Math.abs(state.puppy.x - state.hose.land.x) < L * 1.1, `it plays where the water lands ${JSON.stringify({ puppy: state.puppy.x, land: state.hose.land })}`);
+  assert.ok(state.puddles.some((one) => Math.abs(one.x - state.hose.land.x) < L * 0.6), `a puddle forms there ${JSON.stringify(state.puddles)}`);
+  let heard = await t.sounds();
+  assert.ok(heard.includes("puppy.spray"), "the hose hisses");
+  assert.ok(heard.includes("puppy.splash"), "it lands from a leap with a splash");
+  assert.ok(state.puppy.wet > 0.5, `it gets wet (${state.puppy.wet})`);
+
+  // The finger moves: the water follows it, and the puppy the water.
+  const other = t.at(state, state.puppy.x < state.width / 2 ? state.geo.right - 20 : state.geo.left + 20, lerp(state.geo.top, state.geo.bottom, 0.75));
+  await t.glide(1, t.line(grass, other, 8), 30);
+  state = await t.until("the water follows the finger", (value) => near(value.hose.land, onStage(other), 4), 1500);
+  state = await t.until("and the puppy follows the water", (value) => value.state === "frolic" && Math.abs(value.puppy.x - value.hose.land.x) < L * 0.8, 5000);
+
+  // Water on a muddy puppy washes it clean, with muddy drips.
+  await t.page.evaluate(() => petBoards.puppy.check("care", { needs: { mud: 0.9 } }));
+  const washMark = (await t.debug()).notes;
+  let finger = other;
+  let drips = 0;
+  let hitIt = false;
+  const washStart = Date.now();
+  for (;;) {
+    state = await t.debug();
+    if (since(state, washMark).includes("puppy clean")) break;
+    assert.ok(Date.now() - washStart < 6000, `the hose washes it within a few seconds ${JSON.stringify({ mud: state.care.needs.mud, hitting: state.hose.hitting, state: state.state })}`);
+    hitIt ||= state.hose.hitting === "puppy";
+    drips = Math.max(drips, await t.page.evaluate(() => document.querySelectorAll("#puppy-screen .pet-drop.muddy").length));
+    const r = state.rects.puppy;
+    const onIt = t.at(state, r.x, r.y);
+    await t.glide(1, t.line(finger, onIt, 2), 20);
+    finger = onIt;
+    await wait(120);
+  }
+  assert.ok(hitIt, "the water landed on it");
+  assert.ok(drips > 0, "muddy water drips off it");
+  assert.ok(state.puppy.wet > 0.8, `soaked (${state.puppy.wet})`);
+  assert.ok(state.care.needs.mud < 0.01, `it is clean (${state.care.needs.mud})`);
+  heard = await t.sounds();
+  assert.ok(heard.includes("puppy.splash"), "a splash on it");
+
+  // Lifted: the water stops, and the puppy shakes itself off.
+  await t.lift(1);
+  state = await t.until("the water stops when the finger lifts", (value) => !value.hose.spraying, 400);
+  state = await t.until("the puppy shakes itself", (value) => value.state === "shake", 2500);
+  state = await t.until("then it is damp, not soaked", (value) => value.state === "idle", 3000);
+  assert.ok(state.puppy.wet <= 0.26, `damp after a shake (${state.puppy.wet})`);
+  await wait(400);
+  state = await t.until("the stream has fallen away", (value) => value.hose.head === 0, 1000);
+  assert.ok(!(await t.page.locator("#puppy-screen .pet-sprite.water").isVisible()), "no stream without water");
+
+  // A tap is a short squirt.
+  let sprays = state.hose.sprays;
+  await t.press(1, grass);
+  await wait(40);
+  await t.lift(1);
+  await wait(120);
+  state = await t.debug();
+  assert.equal(state.hose.sprays, sprays + 1, "a tap squirts");
+  assert.equal(state.hose.spraying, true, "a squirt, not a blink");
+  state = await t.until("the squirt stops by itself", (value) => !value.hose.spraying, 800);
+
+  // Two fingers: the newest aims it; lifted, the other takes over.
+  const left = t.at(state, state.geo.left, mid);
+  const right = t.at(state, state.geo.right, mid);
+  await t.press(1, left);
+  await wait(150);
+  await t.press(2, right);
+  state = await t.until("the newest finger aims it", (value) => near(value.hose.aim, onStage(right)), 600);
+  await t.lift(2);
+  state = await t.until("lifted, the other finger aims it again", (value) => near(value.hose.aim, onStage(left)) && value.hose.spraying, 600);
+  await t.lift(1);
+  state = await t.until("both lifted, it stops", (value) => !value.hose.spraying, 600);
+
+  // A palm sprays nothing.
+  sprays = state.hose.sprays;
+  await t.press(6, grass, { radiusX: 50, radiusY: 50 });
+  await wait(300);
+  await t.lift(6);
+  await wait(100);
+  assert.equal((await t.debug()).hose.sprays, sprays, "a palm sprays nothing");
+
+  // Out but unused, nothing is drawn again; spraying, the stream flows
+  // about twenty times a second at most.
+  await wait(1500);
+  let first = await t.debug();
+  await wait(1500);
+  let second = await t.debug();
+  assert.equal(second.redraws.water - first.redraws.water, 0, "no stream drawn while the hose waits");
+  assert.ok(second.redraws.hose - first.redraws.hose <= 1, `the nozzle stays drawn while it waits (${second.redraws.hose - first.redraws.hose})`);
+  await t.press(1, grass);
+  await wait(500);
+  first = await t.debug();
+  await wait(2000);
+  second = await t.debug();
+  const flows = (second.redraws.water - first.redraws.water) / ((second.clock - first.clock) || 1);
+  assert.ok(flows >= 8 && flows <= BUSY_DRAWS_PER_S, `the stream flows, drawn about twenty times a second at most (${flows.toFixed(1)})`);
+  await t.lift(1);
+  await t.until("stops", (value) => !value.hose.spraying, 600);
+
+  // Left alone a while, it is put away.
+  await wait(5500);
+  assert.equal((await t.debug()).hose.on, true, "not put away too soon");
+  await t.clearSounds();
+  state = await t.until("unused a while, the hose is put away", (value) => !value.hose.on, 5000);
+  assert.ok(state.hose.idle >= 7.5, `after about eight seconds (${state.hose.idle.toFixed(1)})`);
+  assert.equal(state.hose.pressed, false, "Hose pops back out");
+  assert.ok((await t.sounds()).includes("puppy.valve false"), "the tap squeaks off");
+  state = await t.until("the nozzle goes down", (value) => value.hose.show === 0, 1500);
+  assert.ok(!(await t.page.locator("#puppy-screen .pet-sprite.hose").isVisible()), "the nozzle is gone");
+  // Fingers are fingers again: a tap on the puppy is a tap on it.
+  state = await t.until("the puppy is free", (value) => value.state === "idle", 3000);
+  const markTap = state.notes;
+  await t.tap(t.at(state, state.rects.puppy.x, state.rects.puppy.y));
+  state = await t.debug();
+  assert.ok(since(state, markTap).includes("tap puppy"), "a tap on the puppy is a tap again");
+
+  // Hose again puts it away; Feed, Bath and Bones put it away too.
+  await t.tapButton(HOSE);
+  await t.until("out", (value) => value.hose.on, 1000);
+  await t.tapButton(HOSE);
+  state = await t.until("Hose again puts it away", (value) => !value.hose.on && !value.hose.pressed, 1000);
+  await t.tapButton(HOSE);
+  await t.until("out", (value) => value.hose.on, 1000);
+  await t.tapButton('#puppy-screen [data-pet-action="feed"]');
+  state = await t.until("Feed puts it away and the puppy goes to eat", (value) => !value.hose.on && ["toBowl", "eat"].includes(value.state), 1500);
+  await t.until("it eats up", (value) => value.state === "idle" && value.bowl.kibble === 0, 10000);
+  await t.page.evaluate(() => petBoards.puppy.check("care", { needs: { mud: 0.9 } }));
+  await t.until("Bath comes", (value) => value.shownButtons.includes("bath"), 2000);
+  await t.tapButton(HOSE);
+  await t.until("out", (value) => value.hose.on, 1000);
+  await t.tapButton('#puppy-screen [data-pet-action="bath"]');
+  state = await t.until("Bath puts it away and brings the tub", (value) => !value.hose.on && value.tub.shown, 1500);
+  await t.tapButton(HOSE);
+  state = await t.until("the hose takes over from the tub", (value) => value.hose.on && !value.tub.shown, 1500);
+  await t.until("the puppy is out of the tub", (value) => !["toTub", "bath"].includes(value.state), 1500);
+  await t.tapButton('#puppy-screen [data-pet-action="game"]');
+  state = await t.until("Bones puts it away", (value) => !value.hose.on && value.game, 1500);
+  assert.ok(!(await t.page.locator(HOSE).isVisible()), "Hose steps aside for the game");
+  await t.open("turtle");
+  await t.open("puppy");
+
+  // Dimmed mid-spray: the hose is put away at once, the puddles go.
+  state = await t.debug();
+  await t.tapButton(HOSE);
+  await t.until("out", (value) => value.hose.on, 1000);
+  await t.press(1, grass);
+  await t.until("spraying", (value) => value.hose.spraying && value.puddles.length > 0, 1500);
+  await t.page.evaluate(() => showIdleDim());
+  await wait(200);
+  await t.lift(1);
+  await t.wake();
+  await t.page.waitForFunction(() => petBoards.puppy.debug().running);
+  state = await t.debug();
+  assert.ok(!state.hose.on && !state.hose.spraying && state.hose.show === 0 && state.hose.head === 0, `dimmed, the hose was put away ${JSON.stringify(state.hose)}`);
+  assert.deepEqual(state.puddles, [], "and the puddles dried");
+  assert.notEqual(state.state, "frolic");
+  assert.equal(await t.page.locator(HOSE).getAttribute("aria-pressed"), "false");
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("hose: dirt drawn a little at a time and from running; the hose sprays where a finger is, at once; the puppy leaps through the water and is washed clean, then shakes; squirts, two fingers, palms, paint, put away by itself and by the other buttons and dimming");
 }
 
 async function checkFingers(browser) {
@@ -1632,6 +1922,8 @@ async function busyRedraws(browser, uncapped) {
     if (runs("care")) await checkCare(browser);
     if (runs("games")) await checkGames(browser);
     if (runs("bones")) await checkBones(browser);
+    if (runs("hose")) await checkHose(browser);
+    if (runs("hose-fit")) await checkHoseFit(browser);
     if (runs("kittens")) await checkKittens(browser);
     if (runs("yarn")) await checkYarn(browser);
     if (runs("leaps")) await checkLeaps(browser);

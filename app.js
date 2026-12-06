@@ -2949,6 +2949,13 @@ const petSounds = {
     bubble: () => tone("sine", 500 + Math.random() * 500, 1400 + Math.random() * 600, 0.06, 0.03),
     // A shake that sprays the water off.
     shake: () => noise(0.7, 0.04, { filter: "highpass", frequency: 2400, wobble: 14 }),
+    // The hose's tap turned on (up) or off (down), and its spray: a short
+    // hiss, made again and again while the water runs.
+    valve: (on) => {
+      tone("sine", on ? 700 : 1100, on ? 1100 : 600, 0.12, 0.04);
+      noise(0.14, 0.025, { delay: 0.04, filter: "highpass", frequency: 3200 });
+    },
+    spray: () => noise(0.36, 0.03, { filter: "bandpass", frequency: 2400 + Math.random() * 700, q: 0.45 }),
     // A bone pokes up, and each dig at it scoops out a little earth.
     pop: () => tone("sine", 300, 700, 0.09, 0.05),
     scoop: () => noise(0.07, 0.06, { filter: "lowpass", frequency: 800 + Math.random() * 300 }),

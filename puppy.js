@@ -8,9 +8,16 @@
 //   back. A tap on the ball kicks it.
 // - Tap the grass or rest a finger on it: the puppy runs there.
 // - Feed: kibble pours into the bowl and the puppy eats it.
+// - Hose: a nozzle comes up from the bottom of the stage, and every finger
+//   on the stage is where the water goes (the newest finger wins; a tap is a
+//   short squirt). Water on the puppy washes the mud off, and it frolics:
+//   it runs to where the water lands and leaps back and forth through it,
+//   snapping at the drops, then shakes itself dry. Puddles form and dry up.
+//   Tap Hose again, or leave it a while, and it is put away.
 // - It is cared for like the goldfish (pet-care.js, saved on the device):
-//   hungry twice a day (Feed), muddy every couple of days and after digging
-//   (Bath: into a tub of bubbles, stroked clean, then a shake), and keen to
+//   hungry twice a day (Feed), muddier by the hour, from running about and
+//   from digging (Bath: into a tub of bubbles, stroked clean, then a shake;
+//   or the hose), and keen to
 //   play every few hours (fetch, a belly rub or Bones). What it needs shows
 //   in a bubble over it; a tap on it says how it is (pet-talk.js); it grows
 //   over months while cared for.
@@ -20,9 +27,12 @@
 //   takes a little more digging. Nothing is buried again; the game ends when
 //   no one has dug for a while.
 const Puppy = (() => {
-  const { INK, TAU, MOTION_GAP, clamp, lerp, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { INK, TAU, MOTION_GAP, clamp, lerp, easeOut, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
   const FUR = "#EDBB78";
   const FUR_FAR = "#D9A15F";
+  // Soaked, the coat goes darker.
+  const FUR_WET = "#C48A4E";
+  const FUR_FAR_WET = "#AD763F";
   const SPOT = "#C98A4B";
   const CREAM = "#FFF4DE";
   const EAR = "#9C6236";
@@ -32,6 +42,11 @@ const Puppy = (() => {
   const COLLAR = "#4FA3D9";
   const TAG = "#F2C14E";
   const BALL = "#E8574B";
+  const HOSE = "#5DB760";
+  const BRASS = "#F2C14E";
+  const BRASS_DARK = "#D99A2B";
+  const WATER = "#7FC3E8";
+  const FOAM = "#E4F5FC";
   const SHADOW = "rgba(59, 53, 96, 0.16)";
 
   // Petted this long, it rolls over.
@@ -44,9 +59,34 @@ const Puppy = (() => {
   // Left alone this long with the ball lying about, it fetches it itself.
   const SELF_FETCH_AFTER = 9;
   const MUD = "#8A5A35";
+  const MUD_FAR = "#6E4628";
+  // Mud on the coat is darker than its own spots, and flecked.
+  const MUD_COAT = "#6E4527";
   // A bath washes it clean in this long, sooner when it is scrubbed.
   const BATH_FOR = 6;
   const SHAKE_FOR = 0.9;
+  // The hose: a tap squirts this long (s), and it is put away after this
+  // long unused. Under the stream a coat of mud washes off in this long, and
+  // splashing about beside it in this long. A soaked puppy dries in this
+  // long.
+  const SQUIRT_FOR = 0.4;
+  const HOSE_IDLE = 8;
+  const HOSE_CLEAN_FOR = 2.5;
+  const SPLASH_CLEAN_FOR = 8;
+  const DRY_FOR = 20;
+  // The stream's top stays this far inside the stage, and its drawing has
+  // this much room past the stage's edges for its splash.
+  const ARC_TOP = 12;
+  const WATER_MARGIN = 64;
+  // Puddles: this many at once, at most this wide (in puppy sizes, either
+  // side), kept this long after the water leaves them and then drying over
+  // this long.
+  const PUDDLES = 3;
+  const PUDDLE_MOST = 0.5;
+  const PUDDLE_KEEPS = 2.5;
+  const PUDDLE_FADE = 5;
+  // Running about on the grass muddies it this much a second.
+  const RUN_MUD = 0.004;
   // Bones: the digs the first bone takes, one more every second bone, and
   // the most any takes.
   const DIGS_FIRST = 3;
@@ -62,7 +102,32 @@ const Puppy = (() => {
   const NEED_ICONS = { hunger: "kibble", mud: "bath", play: "bone" };
   // Mud on its coat, in the order it comes: along the body (from the middle,
   // in body lengths) and across it.
-  const MUD_SPOTS = [[-0.16, 0.06, 0.08], [0.12, 0.09, 0.065], [0.02, -0.04, 0.06], [-0.26, -0.03, 0.055], [0.22, -0.05, 0.05]];
+  const MUD_SPOTS = [
+    [-0.16, 0.06, 0.08], [0.12, 0.09, 0.065], [0.02, -0.04, 0.06], [-0.26, -0.03, 0.055], [0.22, -0.05, 0.05],
+    [-0.06, 0.13, 0.05], [0.27, 0.07, 0.045], [-0.3, 0.09, 0.045], [0.09, -0.13, 0.045],
+  ];
+  // Dirt comes a little at a time, from clean (0) to filthy (1): the paws
+  // first (brown by PAWS_BY), then the legs (from LEGS_FROM), the coat all
+  // along, and the face last (from FACE_FROM).
+  const PAWS_BY = 0.33;
+  const LEGS_FROM = 0.2;
+  const FACE_FROM = 0.45;
+  // Flecks of dirt over the coat, more and more of them as it gets dirtier:
+  // [along, across, size, the mud level it shows at].
+  const FLECKS = (() => {
+    const rng = PetKit.seeded(11);
+    return Array.from({ length: 28 }, (_, index) => [
+      (rng() - 0.5) * 0.6, (rng() - 0.5) * 0.28, 0.011 + rng() * 0.011, 0.03 + (index / 28) * 0.9,
+    ]);
+  })();
+  // A colour part way from one "#RRGGBB" to another.
+  function mix(from, to, t) {
+    const k = clamp(t || 0, 0, 1);
+    const a = parseInt(from.slice(1), 16);
+    const b = parseInt(to.slice(1), 16);
+    const channel = (shift) => Math.round(lerp((a >> shift) & 255, (b >> shift) & 255, k));
+    return `rgb(${channel(16)}, ${channel(8)}, ${channel(0)})`;
+  }
 
   function capsule(ctx, points, width, fill, line) {
     ctx.beginPath();
@@ -137,19 +202,37 @@ const Puppy = (() => {
     ctx.restore();
 
     ellipse(ctx, 0, 0, 0.205, 0.19);
-    ink(ctx, FUR, line);
-    // A darker patch over the eye.
+    ink(ctx, p.fur || FUR, line);
+    // A darker patch over the eye, and, very dirty, mud on the brow.
     ctx.save();
     ellipse(ctx, 0, 0, 0.205, 0.19);
     ctx.clip();
     ellipse(ctx, 0.05, -0.1, 0.1, 0.08, -0.3);
     ctx.fillStyle = SPOT;
     ctx.fill();
+    if (p.mud > 0.7) {
+      const brow = clamp((p.mud - 0.7) / 0.2, 0.35, 1);
+      ctx.fillStyle = MUD;
+      ellipse(ctx, 0.08, -0.15, 0.06 * brow, 0.04 * brow, 0.2);
+      ctx.fill();
+    }
     ctx.restore();
 
-    // Muzzle, mouth and tongue.
+    // Muzzle (muddy from FACE_FROM: a dirty snout), mouth and tongue.
     ellipse(ctx, 0.15, 0.065, 0.12, 0.085);
     ink(ctx, CREAM, line);
+    if (p.mud > FACE_FROM) {
+      const snout = clamp((p.mud - FACE_FROM) / 0.2, 0.35, 1);
+      ctx.save();
+      ellipse(ctx, 0.15, 0.065, 0.12, 0.085);
+      ctx.clip();
+      ctx.fillStyle = MUD;
+      ellipse(ctx, 0.21, 0.1, 0.075 * snout, 0.05 * snout, -0.3);
+      ctx.fill();
+      ellipse(ctx, 0.1, 0.13, 0.04 * snout, 0.03 * snout);
+      ctx.fill();
+      ctx.restore();
+    }
     if (p.mouth > 0.08) {
       const open = p.mouth;
       ellipse(ctx, 0.14, 0.13, 0.075, 0.02 + 0.04 * open);
@@ -219,7 +302,7 @@ const Puppy = (() => {
     ctx.restore();
   }
 
-  function drawTail(ctx, base, direction, line) {
+  function drawTail(ctx, base, direction, line, fur = FUR) {
     const bend = direction + 0.45;
     const cx = base.x + Math.cos(bend) * 0.16;
     const cy = base.y + Math.sin(bend) * 0.16;
@@ -231,7 +314,7 @@ const Puppy = (() => {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 0.075 + line * 2;
     ctx.stroke();
-    ctx.strokeStyle = FUR;
+    ctx.strokeStyle = fur;
     ctx.lineWidth = 0.075;
     ctx.stroke();
     ellipse(ctx, tx, ty, 0.045, 0.045);
@@ -241,6 +324,8 @@ const Puppy = (() => {
   // Standing, walking or sitting (p.sit from 0 to 1), facing right, its
   // feet on y = 0. One unit is the puppy's size.
   function drawUpright(ctx, p, line) {
+    const fur = p.fur || FUR;
+    const furFar = p.furFar || FUR_FAR;
     const s = p.sit;
     const bob = -Math.abs(Math.sin(p.legPhase)) * 0.03 * p.stride;
     const body = { x: lerp(0, -0.06, s), y: lerp(-0.44, -0.4, s) + bob };
@@ -276,14 +361,17 @@ const Puppy = (() => {
     // Far legs and the tail, behind the body.
     const farFront = front(feet(Math.PI, false));
     const farBack = back(feet(0, false));
-    limb(ctx, farBack, legWidth, FUR_FAR, FUR_FAR, line);
-    limb(ctx, farFront, legWidth, FUR_FAR, FUR_FAR, line);
+    const farPaw = mix(FUR_FAR, MUD_FAR, p.mud / PAWS_BY);
+    limb(ctx, farBack, legWidth, furFar, farPaw, line);
+    legMud(ctx, farBack, p.mud, MUD_FAR);
+    limb(ctx, farFront, legWidth, furFar, farPaw, line);
+    legMud(ctx, farFront, p.mud, MUD_FAR);
     // Sitting, the tail sweeps the grass above the ground, never under it.
     // Sitting down or getting up, it swings round the back (up and to the
     // rear), not forward and down through the ground.
     // A wag down toward the grass stops with the tip on it, not in it.
     const lowest = -Math.PI - Math.asin(clamp((-0.05 - tailBase.y) / 0.3, -1, 1));
-    drawTail(ctx, tailBase, Math.max(lowest, lerp(-2.15, -Math.PI + 0.22, s) + p.wag * lerp(1, 0.5, s)), line);
+    drawTail(ctx, tailBase, Math.max(lowest, lerp(-2.15, -Math.PI + 0.22, s) + p.wag * lerp(1, 0.5, s)), line, fur);
 
     // Body, haunch and neck as one shape: outlines first, then fills, so
     // only the outside edge shows.
@@ -303,7 +391,7 @@ const Puppy = (() => {
     ctx.lineTo(head.x, head.y);
     ctx.lineWidth = 0.22 + line * 2;
     ctx.stroke();
-    ctx.fillStyle = FUR;
+    ctx.fillStyle = fur;
     shapes();
     ctx.fill();
     if (s > 0.05) {
@@ -313,7 +401,7 @@ const Puppy = (() => {
     ctx.beginPath();
     ctx.moveTo(neck.x, neck.y);
     ctx.lineTo(head.x, head.y);
-    ctx.strokeStyle = FUR;
+    ctx.strokeStyle = fur;
     ctx.lineWidth = 0.22;
     ctx.stroke();
     // Belly and a spot on the back.
@@ -327,6 +415,7 @@ const Puppy = (() => {
     ctx.fillStyle = SPOT;
     ctx.fill();
     drawMud(ctx, p.mud, body, angle);
+    drawWet(ctx, p.wet, body, angle);
     ctx.restore();
 
     // Collar and tag.
@@ -344,9 +433,11 @@ const Puppy = (() => {
     // Near legs, then the head.
     const nearBack = back(feet(Math.PI, true));
     const nearFront = front(feet(0, true));
-    const pawColor = p.mud > 0.25 ? MUD : CREAM;
-    limb(ctx, nearBack, legWidth, FUR, pawColor, line);
-    limb(ctx, nearFront, legWidth, FUR, pawColor, line);
+    const pawColor = mix(CREAM, MUD, p.mud / PAWS_BY);
+    limb(ctx, nearBack, legWidth, fur, pawColor, line);
+    legMud(ctx, nearBack, p.mud, MUD);
+    limb(ctx, nearFront, legWidth, fur, pawColor, line);
+    legMud(ctx, nearFront, p.mud, MUD);
 
     ctx.save();
     ctx.translate(head.x, head.y);
@@ -357,11 +448,22 @@ const Puppy = (() => {
 
   // On its back for a belly rub, head to the right.
   function drawRolled(ctx, p, line) {
+    const fur = p.fur || FUR;
+    const furFar = p.furFar || FUR_FAR;
     const paddle = Math.sin(p.legPhase) * 0.07;
     const wiggle = Math.sin(p.legPhase * 0.5) * 0.03;
-    limb(ctx, [0.12, -0.36, 0.17, -0.5, 0.21 + paddle, -0.64], 0.11, FUR_FAR, FUR_FAR, line, true);
-    limb(ctx, [-0.16, -0.36, -0.22, -0.5, -0.21 - paddle, -0.64], 0.11, FUR_FAR, FUR_FAR, line, true);
-    drawTail(ctx, { x: -0.33, y: -0.16 }, Math.PI + 0.15 + p.wag * 0.6, line);
+    const farPaw = mix(FUR_FAR, MUD_FAR, p.mud / PAWS_BY);
+    const legs = {
+      farFront: [0.12, -0.36, 0.17, -0.5, 0.21 + paddle, -0.64],
+      farBack: [-0.16, -0.36, -0.22, -0.5, -0.21 - paddle, -0.64],
+      nearFront: [0.2, -0.36, 0.28, -0.52, 0.29 - paddle, -0.66],
+      nearBack: [-0.1, -0.38, -0.12, -0.54, -0.09 + paddle, -0.68],
+    };
+    limb(ctx, legs.farFront, 0.11, furFar, farPaw, line, true);
+    legMud(ctx, legs.farFront, p.mud, MUD_FAR, true);
+    limb(ctx, legs.farBack, 0.11, furFar, farPaw, line, true);
+    legMud(ctx, legs.farBack, p.mud, MUD_FAR, true);
+    drawTail(ctx, { x: -0.33, y: -0.16 }, Math.PI + 0.15 + p.wag * 0.6, line, fur);
     const head = { x: 0.45, y: -0.25 + wiggle };
     ctx.strokeStyle = INK;
     ctx.lineWidth = line * 2;
@@ -373,12 +475,12 @@ const Puppy = (() => {
     ctx.lineWidth = 0.22 + line * 2;
     ctx.stroke();
     ellipse(ctx, 0, -0.24 + wiggle, 0.37, 0.19);
-    ctx.fillStyle = FUR;
+    ctx.fillStyle = fur;
     ctx.fill();
     ctx.beginPath();
     ctx.moveTo(0.22, -0.26);
     ctx.lineTo(head.x, head.y);
-    ctx.strokeStyle = FUR;
+    ctx.strokeStyle = fur;
     ctx.lineWidth = 0.22;
     ctx.stroke();
     ctx.save();
@@ -388,13 +490,17 @@ const Puppy = (() => {
     ctx.fillStyle = CREAM;
     ctx.fill();
     drawMud(ctx, p.mud, { x: 0, y: -0.24 + wiggle }, 0);
+    drawWet(ctx, p.wet, { x: 0, y: -0.24 + wiggle }, 0);
     ctx.restore();
     // A pink tummy spot to rub.
     ellipse(ctx, 0.02, -0.34 + wiggle, 0.05, 0.025);
     ctx.fillStyle = "rgba(242, 137, 154, 0.45)";
     ctx.fill();
-    limb(ctx, [0.2, -0.36, 0.28, -0.52, 0.29 - paddle, -0.66], 0.11, FUR, CREAM, line, true);
-    limb(ctx, [-0.1, -0.38, -0.12, -0.54, -0.09 + paddle, -0.68], 0.11, FUR, CREAM, line, true);
+    const pawColor = mix(CREAM, MUD, p.mud / PAWS_BY);
+    limb(ctx, legs.nearFront, 0.11, fur, pawColor, line, true);
+    legMud(ctx, legs.nearFront, p.mud, MUD, true);
+    limb(ctx, legs.nearBack, 0.11, fur, pawColor, line, true);
+    legMud(ctx, legs.nearBack, p.mud, MUD, true);
     ctx.save();
     ctx.translate(head.x, head.y);
     ctx.rotate(-0.55 + wiggle);
@@ -402,20 +508,70 @@ const Puppy = (() => {
     ctx.restore();
   }
 
-  // Mud on its coat (inside the body's outline), a splotch at a time.
+  // Mud on its coat (inside the body's outline): a film that dulls it bit
+  // by bit, and a splotch at a time.
   function drawMud(ctx, mud, body, angle) {
+    if (!(mud > 0)) return;
+    ctx.fillStyle = `rgba(138, 90, 53, ${(0.24 * mud).toFixed(3)})`;
+    ctx.fillRect(-2, -2, 4, 4);
+    const place = (along, across) => ({
+      x: body.x + Math.cos(angle) * along - Math.sin(angle) * across,
+      y: body.y + Math.sin(angle) * along + Math.cos(angle) * across,
+    });
+    ctx.fillStyle = MUD_COAT;
+    FLECKS.forEach(([along, across, r, from]) => {
+      if (mud <= from) return;
+      const at = place(along, across);
+      ellipse(ctx, at.x, at.y, r, r * 0.8, angle);
+      ctx.fill();
+    });
     if (!(mud > 0.05)) return;
     const shown = Math.ceil(mud * MUD_SPOTS.length);
-    ctx.fillStyle = MUD;
     MUD_SPOTS.slice(0, shown).forEach(([along, across, r], index) => {
       const grow = index === shown - 1 ? clamp(mud * MUD_SPOTS.length - index, 0.4, 1) : 1;
-      const x = body.x + Math.cos(angle) * along - Math.sin(angle) * across;
-      const y = body.y + Math.sin(angle) * along + Math.cos(angle) * across;
-      for (const [dx, dy, k] of [[0, 0, 1], [0.7, 0.3, 0.55], [-0.6, 0.4, 0.5]]) {
-        ellipse(ctx, x + dx * r * grow, y + dy * r * grow, r * k * grow, r * k * 0.75 * grow, angle);
+      const at = place(along, across);
+      // A splat: a blob, two lobes and a couple of drops flung off it.
+      for (const [dx, dy, k] of [[0, 0, 1], [0.7, 0.3, 0.55], [-0.6, 0.4, 0.5], [1.35, -0.35, 0.2], [-1.2, -0.45, 0.16]]) {
+        ellipse(ctx, at.x + dx * r * grow, at.y + dy * r * grow, r * k * grow, r * k * 0.75 * grow, angle);
         ctx.fill();
       }
     });
+  }
+
+  // Splashes of mud up a leg (the points limb() draws), from LEGS_FROM on;
+  // they stay inside the leg's own width.
+  function legMud(ctx, points, mud, color, up = false) {
+    if (!(mud > LEGS_FROM)) return;
+    const n = points.length;
+    const down = up ? -1 : 1;
+    const ax = points[n - 4];
+    const ay = points[n - 3];
+    const px = points[n - 2];
+    const py = points[n - 1] - down * PAW_H * 1.35;
+    const along = Math.atan2(ay - py, ax - px);
+    const grow = clamp((mud - LEGS_FROM) / 0.3, 0.35, 1);
+    ctx.fillStyle = color;
+    ellipse(ctx, lerp(px, ax, 0.22), lerp(py, ay, 0.22), 0.05 * grow, 0.036 * grow, along);
+    ctx.fill();
+    if (mud > LEGS_FROM + 0.25) {
+      const more = clamp((mud - LEGS_FROM - 0.25) / 0.25, 0.35, 1);
+      ellipse(ctx, lerp(px, ax, 0.58), lerp(py, ay, 0.58), 0.04 * more, 0.03 * more, along);
+      ctx.fill();
+    }
+  }
+
+  // A soaked coat (inside the body's outline): wet shine on it.
+  function drawWet(ctx, wet, body, angle) {
+    if (!(wet > 0.1)) return;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.8 * wet).toFixed(2)})`;
+    ctx.lineWidth = 0.022;
+    for (const [along, across, size] of [[-0.14, -0.1, 0.1], [0.12, -0.11, 0.08], [0.0, 0.06, 0.07], [-0.24, 0.06, 0.06]]) {
+      const x = body.x + Math.cos(angle) * along - Math.sin(angle) * across;
+      const y = body.y + Math.sin(angle) * along + Math.cos(angle) * across;
+      ctx.beginPath();
+      ctx.ellipse(x, y, size, size * 0.45, angle, Math.PI * 1.15, Math.PI * 1.75);
+      ctx.stroke();
+    }
   }
 
   // The tub, behind the puppy (its far rim and the water) or in front (its
@@ -459,6 +615,96 @@ const Puppy = (() => {
     }
   }
 
+  // The hose's nozzle, pointing along angle from where it is held, (0, 0),
+  // with the hose running down off the stage. n is its size.
+  function drawNozzle(ctx, n, angle, line) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(0, n * 0.2, n * 0.12, n * 0.3, n * 0.1, n * 0.5);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = n * 0.16 + line * 2;
+    ctx.stroke();
+    ctx.strokeStyle = HOSE;
+    ctx.lineWidth = n * 0.16;
+    ctx.stroke();
+    ctx.save();
+    ctx.rotate(angle);
+    // The grip, a green band and the spout.
+    ctx.beginPath();
+    ctx.rect(-n * 0.06, -n * 0.1, n * 0.32, n * 0.2);
+    ink(ctx, BRASS, line);
+    ctx.beginPath();
+    ctx.rect(n * 0.26, -n * 0.11, n * 0.06, n * 0.22);
+    ink(ctx, HOSE, line);
+    ctx.beginPath();
+    ctx.moveTo(n * 0.32, -n * 0.08);
+    ctx.lineTo(n * 0.47, -n * 0.05);
+    ctx.lineTo(n * 0.47, n * 0.05);
+    ctx.lineTo(n * 0.32, n * 0.08);
+    ctx.closePath();
+    ink(ctx, BRASS_DARK, line);
+    ctx.beginPath();
+    ctx.moveTo(0, -n * 0.05);
+    ctx.lineTo(n * 0.2, -n * 0.05);
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.6)";
+    ctx.lineWidth = n * 0.03;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // The stream along points (stage pixels), flowing (flow, seconds), and,
+  // while it is landing, a crown of drops thrown up where it lands.
+  function drawWater(ctx, points, width, line, landing, flow) {
+    polyline(ctx, points);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = width + line * 2;
+    ctx.stroke();
+    ctx.strokeStyle = WATER;
+    ctx.lineWidth = width;
+    ctx.stroke();
+    ctx.setLineDash([width * 1.4, width * 1.1]);
+    ctx.lineDashOffset = -flow * width * 14;
+    ctx.strokeStyle = FOAM;
+    ctx.lineWidth = width * 0.34;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (!landing) return;
+    const n = points.length;
+    const x = points[n - 2];
+    const y = points[n - 1];
+    for (let k = 0; k < 6; k += 1) {
+      const phase = (flow * 2.4 + k / 6) % 1;
+      const turn = -Math.PI / 2 + (k - 2.5) * 0.42;
+      const reach = width * (0.6 + phase * 2.6);
+      const r = width * 0.32 * (1 - phase * 0.5);
+      ellipse(ctx, x + Math.cos(turn) * reach, y + Math.sin(turn) * reach * 0.9 + phase * phase * width * 2.6, r, r);
+      ink(ctx, WATER, line * 0.8);
+    }
+    ellipse(ctx, x, y + width * 0.2, width * 1.1, width * 0.45);
+    ink(ctx, FOAM, line * 0.8);
+  }
+
+  // A puddle the hose has made; size is half its width.
+  function drawPuddle(ctx, size, line) {
+    ellipse(ctx, 0, 0, size, size * 0.3);
+    ctx.fillStyle = "rgba(127, 195, 232, 0.8)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(59, 53, 96, 0.3)";
+    ctx.lineWidth = line;
+    ctx.stroke();
+    ellipse(ctx, -size * 0.25, -size * 0.07, size * 0.35, size * 0.07);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.fill();
+  }
+
+  // The highest a curve from a over b to c (heights) goes.
+  function quadTop(a, b, c) {
+    const d = a - 2 * b + c;
+    const t = d > 0 ? (a - b) / d : -1;
+    if (t <= 0 || t >= 1) return Math.min(a, c);
+    return (1 - t) * (1 - t) * a + 2 * t * (1 - t) * b + t * t * c;
+  }
+
   // A bone in a mound of earth, dug out (0, an end showing, to 1, all of it
   // up) from a hole that opens as it comes.
   function drawBone(ctx, size, out, line) {
@@ -500,6 +746,7 @@ const Puppy = (() => {
   }
 
   function drawPuppy(ctx, p, unit) {
+    if (p.wet > 0) p = { ...p, fur: mix(FUR, FUR_WET, p.wet), furFar: mix(FUR_FAR, FUR_FAR_WET, p.wet) };
     ctx.save();
     ctx.scale(unit * p.face, unit);
     const line = clamp(unit * 0.011, 1.7, 3.2) / unit;
@@ -738,6 +985,9 @@ const Puppy = (() => {
     let tubBackSprite;
     let tubFrontSprite;
     let boneSprite;
+    let waterSprite;
+    let hoseSprite;
+    let hoseButton = null;
     // Feed glows a while after a sniff at an empty bowl.
     let feedWantedUntil = 0;
     const random = Math.random;
@@ -755,6 +1005,18 @@ const Puppy = (() => {
     // digs of need so far, out how far up it is drawn, rub the finger travel
     // toward the next dig, dugAt the last dig's time.
     const bone = { shown: false, x: 0, y: 0, digs: 0, need: 0, out: 0, rub: 0, dugAt: -Infinity };
+    // The hose: out (on) while its button is pressed in, coming up or going
+    // down (show, 0 to 1). Each finger on the stage aims it, by pointer id,
+    // newest last. The stream grows from the nozzle (head, 0 to 1 along it)
+    // and, once the water stops, falls away behind (tail). land is where it
+    // lands, swinging after the finger; hitting what it lands on.
+    const hose = {
+      on: false, show: 0, fingers: new Map(), aim: null, land: { x: 0, y: 0 }, x: 0, angle: -Math.PI / 2,
+      spraying: false, head: 0, tail: 0, flow: 0, squirtUntil: 0, lastAt: -Infinity, soundAt: -Infinity,
+      splashAt: -Infinity, hitting: null, sprays: 0, washing: false,
+    };
+    // Puddles where it lands: { sprite, x, y, size, life, fedAt }.
+    const puddles = [];
 
     const pup = {
       x: 0, y: 0, face: 1, sit: 1, rolled: false, stride: 0, legPhase: 0,
@@ -764,7 +1026,7 @@ const Puppy = (() => {
       state: "idle", since: 0, target: null, petting: 0, lastStroke: -10,
       nextHeart: 0, nextYip: 0, biteAt: 0, lickUntil: 0, quietSince: 0,
       hasBall: false, lead: null, pantedAt: -Infinity,
-      grow: 1, mud: 0, shake: 0,
+      grow: 1, mud: 0, shake: 0, wet: 0, frolic: null,
     };
     const ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, held: null, lastBounce: 0 };
     const bowl = { x: 0, y: 0, kibble: 0 };
@@ -936,7 +1198,7 @@ const Puppy = (() => {
     function showNeeds() {
       if (!look) return;
       const name = look.need;
-      const busyNow = game || ["toTub", "bath", "shake", "eat", "toBowl", "dig", "toBone"].includes(pup.state);
+      const busyNow = game || ["toTub", "bath", "shake", "eat", "toBowl", "dig", "toBone", "frolic"].includes(pup.state);
       kit.think(name && !busyNow ? NEED_ICONS[name] : null);
       const help = name && !game ? PetCare.help("puppy", name) : null;
       const wanted = kit.clock < feedWantedUntil ? "feed" : help;
@@ -978,11 +1240,221 @@ const Puppy = (() => {
       tend(true);
     }
 
+    // ---------- Hose ----------
+
+    function nozzleSize() {
+      return clamp(geo.unit * 0.75, 84, 190);
+    }
+
+    // Where the nozzle waits when nothing aims it.
+    function hoseRest() {
+      const n = nozzleSize();
+      return clamp(geo.width * 0.62, n * 0.6, geo.width - n * 0.6);
+    }
+
+    function startHose() {
+      if (hose.on || game || !geo) return;
+      // The tub goes: the hose does the washing now.
+      if (tub.shown) {
+        tub.shown = false;
+        tend(true);
+      }
+      if (["toTub", "bath"].includes(pup.state)) {
+        hop(0.6);
+        setState("idle");
+      }
+      if (pup.state === "follow") setState("idle");
+      pup.lead = null;
+      Object.assign(hose, { on: true, aim: null, squirtUntil: 0, lastAt: kit.clock });
+      if (hose.show === 0) {
+        hose.x = hoseRest();
+        hose.angle = -Math.PI / 2;
+      }
+      play("valve", true);
+      hoseButton?.setAttribute("aria-pressed", "true");
+      kit.note("hose on");
+      showNeeds();
+    }
+
+    function endHose() {
+      if (!hose.on) return;
+      hose.on = false;
+      hose.fingers.clear();
+      hose.squirtUntil = 0;
+      play("valve", false);
+      hoseButton?.setAttribute("aria-pressed", "false");
+      kit.note("hose off");
+    }
+
+    // A finger on the stage while the hose is out: the water goes there.
+    function aimHose(id, x, y) {
+      const L = geo.unit;
+      // Not quite to the edge, so the splash stays on the stage.
+      const point = { x: clamp(x, L * 0.1, geo.width - L * 0.1), y: clamp(y, L * 0.25, geo.height) };
+      if (!hose.fingers.has(id)) hose.squirtUntil = kit.clock + SQUIRT_FOR;
+      hose.fingers.set(id, point);
+      hose.lastAt = kit.clock;
+      pup.quietSince = kit.clock;
+    }
+
+    // The stream: from the nozzle's tip, up and over, to where it lands.
+    function hoseArc() {
+      const n = nozzleSize();
+      const pivot = { x: hose.x, y: geo.height + n * 0.06 + (1 - easeOut(hose.show)) * n * 0.7 };
+      const tip = { x: pivot.x + Math.cos(hose.angle) * n * 0.47, y: pivot.y + Math.sin(hose.angle) * n * 0.47 };
+      const end = hose.land;
+      const lift = clamp(Math.hypot(end.x - tip.x, end.y - tip.y) * 0.4, geo.unit * 0.25, geo.unit * 1.5);
+      let cy = Math.min(tip.y, end.y) - lift;
+      for (let pass = 0; pass < 3; pass += 1) {
+        const top = quadTop(tip.y, cy, end.y);
+        if (top >= ARC_TOP) break;
+        cy += (ARC_TOP - top) * 2;
+      }
+      return { pivot, tip, control: { x: lerp(tip.x, end.x, 0.5), y: cy }, end };
+    }
+
+    function arcPoint(arc, t) {
+      const u = 1 - t;
+      return [
+        u * u * arc.tip.x + 2 * t * u * arc.control.x + t * t * arc.end.x,
+        u * u * arc.tip.y + 2 * t * u * arc.control.y + t * t * arc.end.y,
+      ];
+    }
+
+    // Where the water reaches the grass.
+    function waterGround() {
+      return clampGround(hose.land.x, hose.land.y);
+    }
+
+    function updateHose(dt, clock) {
+      hose.show = toward(hose.show, hose.on ? 1 : 0, dt * 4);
+      const aimed = [...hose.fingers.values()];
+      if (aimed.length) hose.aim = aimed[aimed.length - 1];
+      const wants = hose.on && hose.aim !== null && (aimed.length > 0 || clock < hose.squirtUntil);
+      if (wants && !hose.spraying) {
+        hose.spraying = true;
+        hose.head = 0;
+        hose.tail = 0;
+        hose.land = { ...hose.aim };
+        hose.sprays += 1;
+        kit.note("hose spray");
+      } else if (!wants && hose.spraying) {
+        hose.spraying = false;
+        kit.note("hose stop");
+      }
+      if (hose.spraying) {
+        hose.head = toward(hose.head, 1, dt / 0.15);
+        hose.lastAt = clock;
+        if (clock - hose.soundAt >= 0.24) {
+          hose.soundAt = clock;
+          play("spray");
+        }
+      } else if (hose.head > 0) {
+        // The last of the water falls away from the nozzle.
+        hose.tail = toward(hose.tail, 1, dt / 0.2);
+        if (hose.tail >= 1) hose.head = hose.tail = 0;
+      }
+      hose.flow += dt;
+      // The water swings after the finger; the nozzle slides and turns to
+      // follow.
+      if (hose.aim) {
+        const k = 1 - Math.exp(-16 * dt);
+        hose.land.x += (hose.aim.x - hose.land.x) * k;
+        hose.land.y += (hose.aim.y - hose.land.y) * k;
+      }
+      const n = nozzleSize();
+      const goalX = hose.aim ? clamp(lerp(geo.width * 0.62, hose.aim.x, 0.5), n * 0.6, geo.width - n * 0.6) : hoseRest();
+      hose.x = approach(hose.x, goalX, 5, dt);
+      let goalAngle = -Math.PI / 2 + (hose.x < geo.width / 2 ? 0.25 : -0.25);
+      if (hose.aim && (hose.spraying || hose.head > 0)) {
+        const arc = hoseArc();
+        goalAngle = clamp(Math.atan2(arc.control.y - arc.tip.y, arc.control.x - arc.tip.x), -Math.PI + 0.35, -0.35);
+      }
+      hose.angle = approach(hose.angle, goalAngle, 10, dt);
+      hose.hitting = null;
+      if (hose.spraying && hose.head >= 1) water(dt, clock);
+      // Unused a while, it is put away.
+      if (hose.on && !hose.spraying && clock - hose.lastAt > HOSE_IDLE) endHose();
+      puddles.forEach((one) => {
+        if (one.life > 0 && clock - one.fedAt > PUDDLE_KEEPS) one.life = Math.max(0, one.life - dt / PUDDLE_FADE);
+      });
+    }
+
+    // The water landing: on the puppy it washes it, beside it it splashes
+    // it, and wherever it lands a puddle grows. The puppy comes to play.
+    function water(dt, clock) {
+      const L = geo.unit;
+      const s = scale() * L;
+      const ground = waterGround();
+      // On its body or head, not the grass at its feet.
+      const onPuppy = pup.rolled
+        ? insideEllipse(hose.land.x, hose.land.y, pup.x, pup.y - s * 0.3, s * 0.5, s * 0.25)
+        : insideEllipse(hose.land.x, hose.land.y, pup.x + pup.face * s * 0.05, pup.y - pup.hop - s * 0.48, s * 0.5, s * 0.36);
+      const near = !onPuppy && Math.hypot(ground.x - pup.x, (ground.y - pup.y) * 1.6) < s * 0.9;
+      hose.hitting = onPuppy ? "puppy" : near ? "near" : "ground";
+      if (onPuppy || near) {
+        pup.wet = Math.min(1, pup.wet + dt * (onPuppy ? 3 : 1.5));
+        const muddy = care.needs.mud;
+        if (muddy > 0) {
+          PetCare.relieve(care, "mud", dt / (onPuppy ? HOSE_CLEAN_FOR : SPLASH_CLEAN_FOR), kit.now());
+          pup.mud = care.needs.mud;
+          if (muddy > 0.02 && random() < dt * 9) {
+            kit.float("pet-drop muddy", pup.x + (random() - 0.5) * s * 0.6, pup.y - s * (0.15 + random() * 0.3), { drift: (random() - 0.5) * 20, rise: -(25 + random() * 20), ms: 600, size: 9 });
+          }
+          // Washed clean (not the speck of mud an hour brings, washed off
+          // as it comes).
+          if (muddy > 0.02) hose.washing = true;
+          if (care.needs.mud === 0 && hose.washing) {
+            hose.washing = false;
+            tend(true);
+            happy(2.5);
+            kit.note("puppy clean");
+            kit.float("pet-heart", pup.x, pup.y - s * 1.1, { drift: 0, rise: 70 });
+          }
+        }
+        if (onPuppy && clock - hose.splashAt > 0.5) {
+          hose.splashAt = clock;
+          play("splash");
+        }
+        if (onPuppy && random() < dt * 6) {
+          kit.float("pet-drop", hose.land.x + (random() - 0.5) * s * 0.3, hose.land.y, { drift: (random() - 0.5) * 90, rise: 25 + random() * 25, ms: 500, size: 9 });
+        }
+      }
+      // A puddle under the water: the same one grows while the water stays
+      // near it; somewhere new starts another (the driest goes).
+      const at = onPuppy ? clampGround(pup.x + pup.face * s * 0.05, pup.y + 2) : ground;
+      let puddle = puddles.find((one) => one.life > 0 && Math.hypot(one.x - at.x, (one.y - at.y) * 2) < one.size * 0.7 + L * 0.12);
+      if (!puddle) {
+        puddle = puddles.reduce((driest, one) => (one.life < driest.life ? one : driest));
+        Object.assign(puddle, { x: at.x, y: at.y, size: L * 0.1 });
+      }
+      puddle.size = toward(puddle.size, L * PUDDLE_MOST, dt * L * 0.25);
+      puddle.life = 1;
+      puddle.fedAt = clock;
+      if (canFrolic()) startFrolic();
+    }
+
+    // What it drops to come and play in the water: not its dinner or a bath.
+    function canFrolic() {
+      return !game && !tub.shown && ["idle", "go", "follow", "watch", "chase", "bring", "petted", "rolled", "shake", "sniff"].includes(pup.state);
+    }
+
+    function startFrolic() {
+      if (pup.hasBall) dropBall();
+      pup.rolled = false;
+      pup.lead = null;
+      pup.shake = 0;
+      const ground = waterGround();
+      pup.frolic = { side: pup.x >= ground.x ? 1 : -1, nextLeap: kit.clock + 0.6, leaping: false, stoppedAt: null, leaps: 0 };
+      setState("frolic");
+    }
+
     // ---------- Bones ----------
 
     function startGame() {
       if (game || !geo) return;
       if (tub.shown) endBath();
+      endHose();
       resultsUntil = 0;
       kit.gameDone();
       dropBall();
@@ -1106,6 +1578,7 @@ const Puppy = (() => {
         kit.gameDone();
       }
       updateBall(dt);
+      updateHose(dt, clock);
       const L = geo.unit;
       const stroking = clock - pup.lastStroke < 0.25;
 
@@ -1277,6 +1750,7 @@ const Puppy = (() => {
           pup.x = tub.x;
           pup.y = tub.y - L * 0.02;
           tub.foam = approach(tub.foam, stroking ? 1 : 0.3, 3, dt);
+          pup.wet = 1;
           PetCare.relieve(care, "mud", dt / BATH_FOR * (stroking ? 2.5 : 1), kit.now());
           pup.mud = care.needs.mud;
           happy(0.5);
@@ -1306,9 +1780,68 @@ const Puppy = (() => {
           }
           if (t >= SHAKE_FOR) {
             pup.shake = 0;
+            // Damp, not soaked.
+            pup.wet = Math.min(pup.wet, 0.25);
             happy(2);
             play("yip");
             setState("idle");
+          }
+          break;
+        }
+        case "frolic": {
+          // Playing in the hose's water: to one side of where it lands, a
+          // pause, then a leap through it to the other side, and again.
+          const f = pup.frolic;
+          if (!hose.spraying) {
+            // The water stopped: a look round, then a shake.
+            settle(dt, 0.3);
+            if (f.stoppedAt === null) f.stoppedAt = clock;
+            if (clock - f.stoppedAt > 0.5 && pup.hop === 0) {
+              if (pup.wet > 0.3) {
+                hop(0.5);
+                play("shake");
+                setState("shake");
+              } else setState("idle");
+            }
+            break;
+          }
+          f.stoppedAt = null;
+          happy(0.5);
+          if (hose.hitting === "puppy" && !f.leaping) {
+            // Under the water: it stands in it, faces the hose and bounces.
+            settle(dt, 0.2);
+            pup.face = hose.x > pup.x ? 1 : -1;
+            if (clock >= f.nextLeap) {
+              hop(0.55);
+              f.nextLeap = clock + 0.8 + random() * 0.8;
+              if (random() < 0.5) play("yip");
+            }
+            break;
+          }
+          const ground = waterGround();
+          const goal = clampGround(ground.x + f.side * L * 0.5, ground.y + L * 0.04);
+          if (f.leaping) {
+            runTo(goal.x, goal.y, L * 3.4, dt);
+            if (pup.hop === 0 && pup.hopV === 0) {
+              // Down with a splash.
+              f.leaping = false;
+              play("splash");
+              const s = scale() * L;
+              for (const side of [-1, 1]) kit.float("pet-drop", pup.x + side * s * 0.25, pup.y - s * 0.05, { drift: side * (40 + random() * 30), rise: 30 + random() * 20, ms: 500, size: 9 });
+            }
+          } else if (Math.hypot(goal.x - pup.x, goal.y - pup.y) > L * 0.12) runTo(goal.x, goal.y, L * 2.6, dt);
+          else {
+            settle(dt, 0.15);
+            pup.face = ground.x > pup.x ? 1 : -1;
+            if (clock >= f.nextLeap) {
+              f.side = -f.side;
+              f.leaping = true;
+              f.leaps += 1;
+              f.nextLeap = clock + 0.7 + random() * 0.7;
+              hop(0.95);
+              kit.note("puppy leap");
+              if (random() < 0.6) play(random() < 0.3 ? "bark" : "yip");
+            }
           }
           break;
         }
@@ -1344,6 +1877,11 @@ const Puppy = (() => {
           setState("idle");
       }
 
+      // Running about on the grass is muddy, unless it is wet from the hose.
+      if (pup.stride > 0.5 && pup.hop === 0 && pup.wet < 0.1 && !hose.spraying && care) PetCare.add(care, "mud", RUN_MUD * dt);
+      // It dries off, out of the water.
+      if (hose.hitting !== "puppy" && hose.hitting !== "near" && pup.state !== "bath") pup.wet = toward(pup.wet, 0, dt / DRY_FOR);
+      if (pup.state !== "frolic") pup.frolic = null;
       if (pup.state !== "eat" && pup.state !== "sniff" && pup.state !== "dig") pup.headDown = toward(pup.headDown, 0, dt * 4);
       // Hop.
       if (pup.hopV || pup.hop > 0) {
@@ -1355,7 +1893,7 @@ const Puppy = (() => {
         }
       }
       // Tail: fast when happy, petted or excited.
-      const excited = (pup.wagUntil || 0) > clock || ["petted", "rolled", "watch", "chase", "bring", "follow", "toBone", "dig"].includes(pup.state);
+      const excited = (pup.wagUntil || 0) > clock || ["petted", "rolled", "watch", "chase", "bring", "follow", "toBone", "dig", "frolic"].includes(pup.state);
       pup.wagRate = approach(pup.wagRate, excited ? 15 : 5, 4, dt);
       pup.wagAmp = approach(pup.wagAmp, excited ? 0.45 : 0.2, 4, dt);
       pup.wagPhase += pup.wagRate * dt;
@@ -1363,9 +1901,11 @@ const Puppy = (() => {
       // Face: panting, tongue, eyes.
       const panting = pup.stride > 0.3 || excited || pup.lickUntil > clock;
       const open = panting ? 0.55 + Math.sin(clock * 16) * 0.12 : 0.3;
-      pup.mouth = pup.hasBall ? 0.55 : pup.state === "eat" ? 0.15 + Math.max(0, Math.sin(clock * 12)) * 0.4 : open;
+      // Frolicking, it snaps at the drops.
+      const snapping = pup.state === "frolic" ? 0.5 + Math.max(0, Math.sin(clock * 9)) * 0.45 : open;
+      pup.mouth = pup.hasBall ? 0.55 : pup.state === "eat" ? 0.15 + Math.max(0, Math.sin(clock * 12)) * 0.4 : snapping;
       pup.tongue = !pup.hasBall && pup.state !== "eat";
-      if (pup.state === "petted" || pup.state === "rolled" || pup.state === "bath") pup.eyes = "happy";
+      if (pup.state === "petted" || pup.state === "rolled" || pup.state === "bath" || (pup.state === "frolic" && hose.hitting === "puppy")) pup.eyes = "happy";
       else if (clock < pup.blinkUntil) pup.eyes = "shut";
       else pup.eyes = "open";
       if (clock >= pup.nextBlink) {
@@ -1390,7 +1930,7 @@ const Puppy = (() => {
       const p = {
         face: pup.face, sit: pup.sit, rolled: pup.rolled, stride: pup.stride, legPhase: pup.legPhase,
         wag: pup.wag, mouth: pup.mouth, tongue: pup.tongue, eyes: pup.eyes, tilt: pup.tilt,
-        headDown: pup.headDown, ear: pup.ear, mud: pup.mud,
+        headDown: pup.headDown, ear: pup.ear, mud: pup.mud, wet: pup.wet,
       };
       const moving = pup.stride > 0.02 || pup.rolled;
       // A turn, a blink, rolling over or the tongue is drawn at once; the
@@ -1398,7 +1938,7 @@ const Puppy = (() => {
       const quick = [p.face, p.rolled ? 1 : 0, p.tongue ? 1 : 0, p.eyes].join();
       const key = [
         quick, q(s, 40), q(p.sit, 12), moving ? q(p.legPhase % TAU, 4) : 0, q(p.stride, 8),
-        q(p.wag, 14), q(p.mouth, 10), q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14), q(p.mud, 10),
+        q(p.wag, 14), q(p.mouth, 10), q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14), q(p.mud, 20), q(p.wet, 6),
       ].join();
       puppySprite.draw(key, (ctx) => {
         ctx.scale(s, s);
@@ -1478,6 +2018,40 @@ const Puppy = (() => {
       }
       bowlSprite.draw(String(bowl.kibble), (ctx) => drawBowl(ctx, L, bowl.kibble));
       bowlSprite.place(bowl.x, bowl.y, Math.round(bowl.y) + 1);
+      renderHose();
+    }
+
+    // The nozzle over everything, the stream from it, and the puddles under
+    // everything, fading as they dry.
+    function renderHose() {
+      const L = geo.unit;
+      const line = clamp(L * 0.011, 1.7, 3.2);
+      const n = nozzleSize();
+      hoseSprite.show(hose.show > 0);
+      if (hose.show > 0) {
+        hoseSprite.draw(String(q(hose.angle, 40)), (ctx) => drawNozzle(ctx, n, hose.angle, line), MOTION_GAP);
+        const arc = hoseArc();
+        hoseSprite.place(arc.pivot.x, arc.pivot.y, 960);
+      }
+      const streaming = hose.head > hose.tail;
+      waterSprite.show(streaming);
+      if (streaming) {
+        const arc = hoseArc();
+        const points = [];
+        for (let k = 0; k <= 20; k += 1) points.push(...arcPoint(arc, lerp(hose.tail, hose.head, k / 20)));
+        const width = clamp(L * 0.07, 7, 18);
+        const landing = hose.spraying && hose.head >= 1;
+        waterSprite.draw(String(q(hose.flow, 25)), (ctx) => drawWater(ctx, points, width, line, landing, hose.flow), MOTION_GAP);
+        waterSprite.place(0, 0, 955);
+      }
+      puddles.forEach((one) => {
+        one.sprite.show(one.life > 0);
+        if (one.life <= 0) return;
+        one.sprite.draw(String(q(one.size, 0.5)), (ctx) => drawPuddle(ctx, one.size, line));
+        one.sprite.place(one.x, one.y, 1);
+        const opacity = String(q(Math.min(1, one.life * 1.5), 20) / 20);
+        if (one.sprite.canvas.style.opacity !== opacity) one.sprite.canvas.style.opacity = opacity;
+      });
     }
 
     function puppyRect() {
@@ -1511,6 +2085,7 @@ const Puppy = (() => {
 
     function hit(x, y) {
       if (!geo) return null;
+      if (hose.on) return { id: "water", lead: true };
       if (game && bone.shown) {
         const r = boneRect();
         if (insideEllipse(x, y, r.x, r.y, r.rx, r.ry)) return { id: "bone", stroke: true };
@@ -1526,7 +2101,7 @@ const Puppy = (() => {
     }
 
     function busy() {
-      return ["eat", "toBowl", "sniff", "chase", "bring", "toTub", "bath", "shake", "toBone", "dig"].includes(pup.state);
+      return ["eat", "toBowl", "sniff", "chase", "bring", "toTub", "bath", "shake", "toBone", "dig", "frolic"].includes(pup.state);
     }
 
     function goTo(x, y) {
@@ -1666,6 +2241,10 @@ const Puppy = (() => {
     }
 
     function lead(id, x, y) {
+      if (hose.on) {
+        aimHose(id, x, y);
+        return;
+      }
       if (game || busy() && pup.state !== "follow") return;
       if (pup.state === "rolled") return;
       pup.lead = { id, x, y };
@@ -1680,6 +2259,7 @@ const Puppy = (() => {
     }
 
     function leadEnd(id) {
+      if (hose.fingers.delete(id)) return;
       if (pup.lead?.id !== id) return;
       const last = pup.lead;
       pup.lead = null;
@@ -1698,11 +2278,18 @@ const Puppy = (() => {
         return;
       }
       if (game) return;
+      if (name === "hose") {
+        if (hose.on) endHose();
+        else startHose();
+        return;
+      }
       if (name === "bath") {
+        endHose();
         startBath();
         return;
       }
       if (name !== "feed" || tub.shown) return;
+      endHose();
       feedWantedUntil = 0;
       bowl.kibble = KIBBLE;
       play("pour");
@@ -1749,6 +2336,16 @@ const Puppy = (() => {
       tubBackSprite.size(unit * 1.2, unit * 0.62, unit * 0.6, unit * 0.58);
       tubFrontSprite.size(unit * 1.2, unit * 0.8, unit * 0.6, unit * 0.62);
       boneSprite.size(unit * 0.62, unit * 0.62, unit * 0.31, unit * 0.48);
+      // The stream can go anywhere on the stage; drawn at one pixel a pixel.
+      waterSprite.size(W + WATER_MARGIN * 2, H + WATER_MARGIN * 2, WATER_MARGIN, WATER_MARGIN, 1);
+      const n = nozzleSize();
+      hoseSprite.size(n * 1.4, n * 1.4, n * 0.7, n * 0.7);
+      hose.x = clamp(hose.show > 0 ? hose.x : hoseRest(), n * 0.6, Math.max(n * 0.6, W - n * 0.6));
+      puddles.forEach((one) => {
+        one.sprite.size(unit * PUDDLE_MOST * 2 + 12, unit * PUDDLE_MOST * 0.6 + 12);
+        // A new size of stage: the puddles dry up.
+        one.life = 0;
+      });
       shadowSprite.size(unit * 1.1, unit * 0.2);
       const r = geo.ballRadius;
       ballSprite.size(r * 2 + 8, r * 2 + 8);
@@ -1811,9 +2408,55 @@ const Puppy = (() => {
       return { poses: poses.length, cut, sunk };
     }
 
+    // The puppy standing still, drawn at each mud level (and once soaked):
+    // how many pixels differ from it clean (by more than a hair) in its legs,
+    // coat and head, and by how much in all (0 to 1 a pixel, summed).
+    function dirtDrawn(levels = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) {
+      const { width, height, ox, oy, density } = puppySprite;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * density);
+      canvas.height = Math.round(height * density);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const unit = geo.unit;
+      const pose = { face: 1, sit: 0, rolled: false, stride: 0, legPhase: 0, wag: 0, mouth: 0.3, tongue: true, eyes: "open", tilt: 0, headDown: 0, ear: 0 };
+      const drawn = (extra) => {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(density, 0, 0, density, ox * density, oy * density);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        drawPuppy(ctx, { ...pose, ...extra }, unit);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const clean = drawn({ mud: 0, wet: 0 });
+      const area = (index) => {
+        const x = ((index % canvas.width) / density - ox) / unit;
+        const y = (Math.floor(index / canvas.width) / density - oy) / unit;
+        if (y > -0.28) return "legs";
+        // The head, clear of the body's top (and the mud on it).
+        return x > 0.25 && y < -0.62 ? "head" : "coat";
+      };
+      const compare = (data) => {
+        const out = { legs: 0, coat: 0, head: 0, diff: 0 };
+        for (let at = 0; at < data.length; at += 4) {
+          const change = Math.max(Math.abs(data[at] - clean[at]), Math.abs(data[at + 1] - clean[at + 1]), Math.abs(data[at + 2] - clean[at + 2]));
+          if (!clean[at + 3]) continue;
+          out.diff += change / 255;
+          if (change > 24) out[area(at / 4)] += 1;
+        }
+        out.diff = Math.round(out.diff);
+        return out;
+      };
+      return {
+        levels: levels.map((mud) => ({ mud, ...compare(drawn({ mud, wet: 0 })) })),
+        wet: compare(drawn({ mud: 0, wet: 1 })),
+      };
+    }
+
     const board = PetKit.board(options, {
       build(theKit) {
         kit = theKit;
+        for (let k = 0; k < PUDDLES; k += 1) puddles.push({ sprite: kit.sprite("puddle"), x: 0, y: 0, size: 0, life: 0, fedAt: -Infinity });
         shadowSprite = kit.sprite("puppy-shadow");
         bowlSprite = kit.sprite("puppy-bowl");
         boneSprite = kit.sprite("bone");
@@ -1822,7 +2465,11 @@ const Puppy = (() => {
         tubFrontSprite = kit.sprite("tub-front");
         ballShadowSprite = kit.sprite("ball-shadow");
         ballSprite = kit.sprite("ball");
-        [boneSprite, tubBackSprite, tubFrontSprite].forEach((one) => one.show(false));
+        waterSprite = kit.sprite("water");
+        hoseSprite = kit.sprite("hose");
+        [boneSprite, tubBackSprite, tubFrontSprite, waterSprite, hoseSprite, ...puddles.map((one) => one.sprite)].forEach((one) => one.show(false));
+        hoseButton = kit.button("hose");
+        hoseButton?.setAttribute("aria-pressed", "false");
         care = PetCare.restore("puppy", kit.load(), kit.now());
         kit.showBest(care.best);
       },
@@ -1865,7 +2512,11 @@ const Puppy = (() => {
         pup.headDown = 0;
         pup.lead = null;
         if (pup.state === "eat" || pup.state === "toBowl") bowl.kibble = 0;
-        // A bath finishes; a game ends quietly.
+        // The hose is put away; a bath finishes; a game ends quietly.
+        endHose();
+        Object.assign(hose, { show: 0, spraying: false, head: 0, tail: 0, aim: null, hitting: null, washing: false });
+        puddles.forEach((one) => { one.life = 0; });
+        pup.frolic = null;
         if (tub.shown) endBath();
         if (game) endGame(false);
         resultsUntil = 0;
@@ -1891,16 +2542,25 @@ const Puppy = (() => {
         // Every pose drawn on a canvas the puppy's size: the ones that
         // reach its edge (and would be cut off).
         if (name === "poses") return posesCutOff();
+        // How much the dirt changes its drawing at each mud level.
+        if (name === "dirt") return dirtDrawn(...args);
         return null;
       },
       debug: () => (geo ? {
         state: pup.state,
-        puppy: { x: pup.x, y: pup.y, face: pup.face, sit: pup.sit, rolled: pup.rolled, hop: pup.hop, hasBall: pup.hasBall, petting: pup.petting },
+        puppy: { x: pup.x, y: pup.y, face: pup.face, sit: pup.sit, rolled: pup.rolled, hop: pup.hop, hasBall: pup.hasBall, petting: pup.petting, mud: pup.mud, wet: pup.wet, frolic: pup.frolic && { ...pup.frolic } },
         ball: { x: ball.x, y: ball.y, z: ball.z, held: ball.held, moving: ballMoving() },
         bowl: { x: bowl.x, y: bowl.y, kibble: bowl.kibble },
         care: care && { needs: { ...care.needs }, best: care.best, goodMs: care.goodMs, bornAt: care.bornAt },
         look: look && { need: look.need, stage: look.stage, size: look.size, shows: { ...look.shows } },
         tub: { ...tub },
+        hose: {
+          on: hose.on, show: hose.show, spraying: hose.spraying, head: hose.head, tail: hose.tail, sprays: hose.sprays,
+          aim: hose.aim && { ...hose.aim }, land: { ...hose.land }, x: hose.x, angle: hose.angle, fingers: hose.fingers.size,
+          hitting: hose.hitting, idle: kit.clock - hose.lastAt, tip: hoseArc().tip,
+          pressed: hoseButton?.getAttribute("aria-pressed") === "true",
+        },
+        puddles: puddles.filter((one) => one.life > 0).map((one) => ({ x: one.x, y: one.y, size: one.size, life: one.life })),
         game: game && { score: game.score, quiet: kit.clock - game.quietSince, bone: bone.shown ? { x: bone.x, y: bone.y, digs: bone.digs, need: bone.need, out: bone.out } : null },
         rects: { puppy: puppyRect(), ball: ballRect(), bowl: bowlRect(), bone: game && bone.shown ? boneRect() : null },
         geo: { ...geo },

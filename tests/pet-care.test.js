@@ -31,6 +31,20 @@ test("needs build up on their own at their own pace", () => {
   assert.ok(turtle.needs.moss > 0.15 && turtle.needs.moss < 0.2, "moss creeps slowly");
 });
 
+test("a puppy gets dirtier by the hour: some mud within the hour, a bath twice a day", () => {
+  const puppy = PetCare.create("puppy", T0);
+  assert.equal(puppy.needs.mud, 0, "born clean");
+  PetCare.advance(puppy, T0 + HOUR);
+  assert.ok(puppy.needs.mud > 0.05, `mud shows within the hour (${puppy.needs.mud})`);
+  PetCare.advance(puppy, T0 + 3 * HOUR);
+  assert.ok(puppy.needs.mud > 0.2 && puppy.needs.mud < 0.5, `muddier, not yet wanting a bath, after three hours (${puppy.needs.mud})`);
+  assert.equal(PetCare.looks(puppy, T0 + 3 * HOUR).shows.mud, false);
+  PetCare.advance(puppy, T0 + 6 * HOUR);
+  assert.equal(PetCare.looks(puppy, T0 + 6 * HOUR).shows.mud, true, "wants a bath after six hours");
+  PetCare.advance(puppy, T0 + 13 * HOUR);
+  assert.equal(puppy.needs.mud, 1, "filthy by the end of the day");
+});
+
 test("one need shows at a time, most important first, with what helps", () => {
   const helps = {
     puppy: ["feed", "bath", "game"],

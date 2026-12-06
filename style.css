@@ -1728,6 +1728,53 @@ body[data-page="kittens"] #pages { height: 100%; }
   rotate: -45deg;
 }
 
+/* Mud washed off the puppy by the hose. */
+.pet-drop.muddy { background: #8A5A35; }
+
+/* Three buttons under the puppy (Feed, Hose and Bath) on a phone: each
+   picture over its word, so all three fit across. */
+@media (max-width: 460px) {
+  .pet-controls:has(> .pet-button:not([hidden]) ~ .pet-button:not([hidden]) ~ .pet-button:not([hidden])) .pet-button {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    padding: 6px 4px;
+    border-radius: 24px;
+    font-size: 1rem;
+    text-align: center;
+  }
+}
+
+/* A tiny sideways phone has no height for three words under three
+   pictures: the pictures alone (each word is still there for a screen
+   reader). */
+@media (orientation: landscape) and (max-height: 360px) {
+  .pet-controls:has(> .pet-button:not([hidden]) ~ .pet-button:not([hidden]) ~ .pet-button:not([hidden])) { gap: 6px; }
+  .pet-controls:has(> .pet-button:not([hidden]) ~ .pet-button:not([hidden]) ~ .pet-button:not([hidden])) .pet-button {
+    min-height: 48px;
+    padding: 2px 10px;
+  }
+  .pet-controls:has(> .pet-button:not([hidden]) ~ .pet-button:not([hidden]) ~ .pet-button:not([hidden])) .pet-button img {
+    width: 40px;
+    height: 40px;
+  }
+  .pet-controls:has(> .pet-button:not([hidden]) ~ .pet-button:not([hidden]) ~ .pet-button:not([hidden])) .pet-button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* The hose while it is out: pressed in, like a switch that is on. */
+.pet-button[aria-pressed="true"] {
+  background: #CDEBF7;
+  box-shadow: inset 0 3px 0 rgba(59, 53, 96, 0.2);
+}
+
 .pet-dirt {
   border-radius: 40%;
   background: #8A5A35;

@@ -26,9 +26,9 @@
       needs: {
         // Hungry twice a day.
         hunger: { perHour: 1 / 10, showAt: 0.35, help: "feed", start: 0.5 },
-        // Muddy from a roll in a puddle every couple of days, and from
-        // digging.
-        mud: { perHour: 1 / 48, showAt: 0.5, help: "bath", start: 0 },
+        // Muddier by the hour (a little more on it each hour, wanting a
+        // bath twice a day), and from running about and digging.
+        mud: { perHour: 1 / 12, showAt: 0.5, help: "bath", start: 0 },
         // Wants to play every few hours: fetch, a belly rub or Bones.
         play: { perHour: 1 / 4, showAt: 0.6, help: "game", start: 0.15 },
       },

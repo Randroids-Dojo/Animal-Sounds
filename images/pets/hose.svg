@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72">
+  <!-- A coiled garden hose spraying water. Original artwork. -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="24" cy="52" rx="15" ry="9" stroke="#3B3560" stroke-width="11"/>
+    <path d="M38 49C46 46 44 38 40 35" stroke="#3B3560" stroke-width="11"/>
+    <ellipse cx="24" cy="52" rx="15" ry="9" stroke="#5DB760" stroke-width="5"/>
+    <path d="M38 49C46 46 44 38 40 35" stroke="#5DB760" stroke-width="5"/>
+  </g>
+  <g stroke="#3B3560" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" transform="rotate(-45 40 34)">
+    <rect x="36" y="28" width="14" height="12" fill="#F2C14E"/>
+    <path d="M50 29.5h6l3 2v5l-3 2h-6Z" fill="#D99A2B"/>
+  </g>
+  <g stroke="#3B3560" stroke-width="2.5" fill="#7FC3E8">
+    <circle cx="57" cy="14" r="4"/>
+    <circle cx="65" cy="22" r="3.2"/>
+    <circle cx="64" cy="8" r="3"/>
+  </g>
+  <path d="M26 46c3-2 7-2 10 0" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity="0.7"/>
+</svg>

@@ -216,11 +216,24 @@ The videos come from this YouTube playlist:
     to throw it: the puppy chases it and brings it back (a tap kicks the
     ball, and a ball left lying is fetched after a while). **Feed** pours
     kibble into the bowl and the puppy eats it; it sniffs an empty bowl,
-    whines, and the Feed button glows. It is hungry twice a day, muddy every
-    couple of days (and a little after each bone it digs): mud splotches on
-    its coat, muddy paws and **Bath**, which brings a tub of bubbles; it sits
-    in it until it is clean (sooner when stroked), hops out and shakes the
-    water off. Every few hours it wants to play: a fetch, a belly rub or
+    whines, and the Feed button glows. It is hungry twice a day and gets
+    dirtier through the day (some mud within the hour, wanting a bath after
+    six), a little more as it runs about and after each bone it digs. The
+    dirt comes a bit at a time: its paws go brown first, then mud splashes up
+    its legs, flecks and splats build up on its coat, and last of all it gets
+    a muddy snout and brow. **Bath** brings a tub of bubbles; it sits in it
+    until it is clean (sooner when stroked), hops out and shakes the water
+    off. **Hose** (always there, and pressed in while it is out) brings a
+    nozzle up from the bottom of the stage: wherever a finger is on the
+    stage, the water goes, at once (the newest finger aims it, a tap is a
+    short squirt). The puppy comes running and leaps back and forth through
+    the water snapping at the drops, puddles form where it lands, and water
+    on the puppy washes the mud off in a few seconds, with muddy drips and a
+    soaked, shiny coat; when the water stops it shakes itself off. Left
+    unused for eight seconds, or tapped again, the hose is put away; Feed,
+    Bath, Bones and leaving the tab put it away too. On a phone with Feed,
+    Hose and Bath all showing, each picture sits over its word, and on a tiny
+    sideways phone only the pictures show. Every few hours it wants to play: a fetch, a belly rub or
     **Bones**, where a bone pokes out of a mound of earth: each tap or rub on
     it is a dig that throws up earth and brings the bone up a step (three
     digs for the first), the puppy runs over to dig with you, and it pops
@@ -280,8 +293,9 @@ The videos come from this YouTube playlist:
     sounds, kibble, the ball, the kitten yawn, the mother's trill) are made
     in Web Audio, as is any recording still loading. A recording dropped into
     `audio/pets/` and named in `PET_CLIPS` replaces its made-up sound. The
-    pets and all their pictures (kibble, lettuce, heart, bath, bone, sun,
-    brush, yarn, cat food, fly and the peekaboo basket) are original artwork.
+    pets and all their pictures (kibble, lettuce, heart, bath, hose, bone,
+    sun, brush, yarn, cat food, fly and the peekaboo basket) are original
+    artwork.
 - The **Words** tab is a wooden board with a picture and its name etched into
   the wood, one letter-shaped recess per letter, and plastic letters loose on
   the table below in scrambled rows: the name's own letters and a few extra
@@ -1154,7 +1168,8 @@ time per ring, ring size, placement and passing through), and what it says
 (`tests/fish-talk.test.js`: every
 line recorded, age wording, lines that follow its state, no line twice in a
 row over 3000 random taps), the play pets' care (`tests/pet-care.test.js`:
-a new pet hungry first, each need at its own pace, one shown at a time in
+a new pet hungry first, each need at its own pace, a puppy muddy within the
+hour and wanting a bath after six, one shown at a time in
 order with what helps, growth only with care and about 90% by its time, a
 clock set back, a year's catch-up at most, saves coming back exactly and bad
 ones starting afresh) and what they say (`tests/pet-talk.test.js`: every line
@@ -1282,8 +1297,26 @@ move every frame but are drawn about twenty times a second at most (shown
 first that the same scenes break the limit with it taken out). Bones is dug
 a step at a time, by taps and by a rub, the bone stays as dug through a 5 s
 wait (the old bone sank and ended the game by then), the third bone takes a
-dig more, and the game ends 7 s after the last dig, not before.
-`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,fingers,life,recordings,paint` runs
+dig more, and the game ends 7 s after the last dig, not before. The hose:
+the puppy's dirt, drawn at every level from clean to filthy, grows a little
+at each step with no jump (paws and coat first, its face only past half),
+and running about muddies it while sitting does not; Hose sprays the moment
+a finger lands (not after the 280 ms rest that leads the puppy), the water
+follows the finger, the newest of two fingers aims it, a tap squirts and a
+palm sprays nothing; the puppy leaps back and forth through the water (water
+at its feet is not water on it, or it would stand there), a puddle forms,
+water on it washes 0.9 of mud off within six seconds with muddy drips, and it
+shakes when the water stops; the stream is not drawn while the hose waits
+and flows at most about twenty drawings a second; and the hose is put away
+after eight seconds unused (not before), by Hose, Feed, Bath, Bones and the
+dim, the Bath's tub giving way to it. `hose-fit` checks Feed, Hose and Bath on
+every screen and sprays every corner of the stage with nothing cut off.
+Nineteen faults planted one at a time in a copy of the site (among them the
+water waiting for a resting finger, no washing, no leaps, a hose never put
+away, clean running, dirt only past half, the oldest finger aiming, the
+splash cut off at the edge, squashed buttons and the old slow mud) are each
+caught.
+`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,hose,hose-fit,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

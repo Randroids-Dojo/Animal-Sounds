@@ -15,7 +15,9 @@
 // - a finger moving over an animal strokes it;
 // - a finger moving a thing that can be carried (the puppy's ball) carries
 //   it, and letting go throws it;
-// - a finger resting or moving on the ground leads (the turtle walks to it).
+// - a finger resting or moving on the ground leads (the turtle walks to it),
+//   and one on something that leads at once (the puppy's hose) leads from
+//   the moment it lands.
 // Broad contacts (a palm, a belly) do nothing, as on the other tabs.
 //
 // Each pet is cared for like the goldfish (pet-care.js, pet-talk.js): what
@@ -188,7 +190,8 @@ const PetKit = (() => {
   //   paint(ctx, w, h)      the scene behind, painted once per size.
   //   update(dt, clock)     move things.
   //   render()              draw and place sprites.
-  //   hit(x, y)             what is there: { id, stroke?, carry? } or null.
+  //   hit(x, y)             what is there: { id, stroke?, carry?, lead? } or
+  //                         null; lead: the finger leads from the start.
   //   tap(x, y, hit)        a tap; hit as found when the finger came down.
   //   stroke(x, y, hit, moved, id), strokeEnd(id)
   //   grab(id, x, y, hit) -> true to carry it; carry(id, x, y);
@@ -465,6 +468,7 @@ const PetKit = (() => {
         samples: [{ x, y, t: event.timeStamp }],
       };
       fingers.set(event.pointerId, finger);
+      if (hit?.lead) startLead(finger);
       if (event.cancelable) event.preventDefault();
     }
 
