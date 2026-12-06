@@ -250,9 +250,10 @@ The videos come from this YouTube playlist:
     is hungry twice a day: **Feed** sets a bowl of cat food by her head and
     she eats it. The kittens want to play every few hours: **Yarn** rolls the
     ball of yarn out in front of the bed, and they leap out of the bed to bat
-    it to each other. Drag the ball itself and it dangles from the finger on
-    its thread: the kittens leap out, follow it along the floor and bat it,
-    jumping up for it when it is high (it swings away from their paws). Let
+    it to each other. Drag the ball, or the end of its loose string, and it
+    dangles from the finger on its thread: the kittens leap out, follow it
+    along the floor and bat it, jumping up for it when it is high (it swings
+    away from their paws). Let
     go (or fling it) and it drops and rolls; they chase it, one pounces and
     catches it with a mew, and they leap back to their mother. A tap on the
     ball rolls it out for a chase. Her fur gets fluffy in a day or two, tufts
@@ -753,7 +754,8 @@ Test with the kiosk locked:
       animal, throw the ball and press **Feed**: each answers at once, with
       its sound, and nothing stutters.
 - [ ] On **Kittens**, drag the ball of yarn about, over the bed and down in
-      front of it, then let go; press **Yarn** and play **Peekaboo** — the
+      front of it, then let go; pick it up again by the end of its string
+      and dangle it over the kittens; press **Yarn** and play **Peekaboo** — the
       kittens leap over the bed's rim and into the baskets and never show
       through either.
 - [ ] Tap one tile, one tab, one fish button and one Feed button ten times
@@ -1095,8 +1097,9 @@ tapped (once, however often it is tapped in the air, and without moving the
 turtle), hops alone without a croak, lands at once when the tab is left, and
 none of its looks is cut off on any screen; the kittens mew, fall asleep when full and
 wake again (a kitten dimmed mid-yawn sleeps a whole nap, one dimmed
-mid-wake drinks), and their mother purrs, dozes and trills; a dragged ball of
-yarn dangles on its thread, the kittens leap out after it, bat it, catch it
+mid-wake drinks), and their mother purrs, dozes and trills; a ball of yarn
+dragged by the ball or by the end of its loose string (which did nothing
+before) dangles on its thread, the kittens leap out after it, bat it, catch it
 when it is let go (or flung, or tapped) and leap home, Peekaboo leaves the
 ball be, and leaving mid-dangle puts everything back; and every frame of the
 kittens going to play, into and out of the baskets and after the ball is
@@ -1107,7 +1110,9 @@ that a palm, resting or moving, and the grip band do nothing, that the
 kittens' empty floor is not play, that leaving the tab or dimming stops the
 loop and the purr, that petting keeps the screen awake, that every recording
 loads (a failed one is fetched again when wanted), plays and stops, that
-nothing drawn is cut off by its canvas in any pose, that the still parts are
+nothing drawn is cut off by its canvas in any pose, that no pose of the
+puppy reaches into the grass (a leg's end under its old paws did, and the
+sitting tail's downward wag), that the still parts are
 drawn once, that resting cats are drawn about eight times a second at
 most, and that a busy puppy (fetching its ball) and turtle (eating a leaf)
 move every frame but are drawn about twenty times a second at most (shown

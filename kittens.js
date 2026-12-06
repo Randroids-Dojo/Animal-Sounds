@@ -16,7 +16,8 @@
 //   tap on the mother says how they are (pet-talk.js); the kittens grow.
 // - Peekaboo (the stage's corner): a kitten pops up from one of three
 //   baskets; tap it before it ducks. Each one counts, and comes quicker.
-// - The ball of yarn: drag it and it dangles from the finger on its thread;
+// - The ball of yarn: drag it (or the end of its loose string) and it
+//   dangles from the finger on its thread;
 //   the kittens jump out of the bed, follow it about the floor and bat it
 //   with their paws, jumping for it when it is high. Let go (or fling it)
 //   and it drops and rolls; they chase it and one pounces and catches it,
@@ -224,12 +225,33 @@ const Kittens = (() => {
       ctx.stroke();
     }
     ctx.restore();
-    // Hind leg, stretched toward the front.
-    ellipse(ctx, 0.29, 0.04, 0.15, 0.11 * breath, -0.2);
-    ink(ctx, c.fur, line);
+    // Hind leg, stretched toward the front from under her haunch. The
+    // haunch is one with her body: no outline of its own, only the crease
+    // in front of the thigh and its stripes.
     capsule(ctx, [0.34, 0.1, 0.46, 0.2], 0.07, c.fur, line);
     ellipse(ctx, 0.48, 0.215, 0.05, 0.03);
     ink(ctx, c.light, line);
+    const thigh = () => ellipse(ctx, 0.29, 0.04, 0.15, 0.11 * breath, -0.2);
+    thigh();
+    ctx.fillStyle = c.fur;
+    ctx.fill();
+    ctx.save();
+    thigh();
+    ctx.clip();
+    ctx.strokeStyle = c.stripe;
+    ctx.lineWidth = 0.03;
+    for (const x of [0.27, 0.36]) {
+      ctx.beginPath();
+      ctx.moveTo(x - 0.02, -0.08);
+      ctx.quadraticCurveTo(x + 0.035, -0.02, x + 0.005, 0.04);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.beginPath();
+    ctx.ellipse(0.29, 0.04, 0.15, 0.11 * breath, -0.2, Math.PI * 1.2, Math.PI * 0.62, true);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 1.6;
+    ctx.stroke();
     // Front legs.
     capsule(ctx, [-0.3, 0.06, -0.44, 0.16], 0.07, c.fur, line);
     ellipse(ctx, -0.46, 0.17, 0.05, 0.03);
@@ -423,6 +445,10 @@ const Kittens = (() => {
     }
   }
 
+  // The ball of yarn's loose string on the floor, a curve in ball radii
+  // from its middle.
+  const YARN_STRING = [[0.7, 0.6], [1.6, 1.4], [2.2, 0.4], [2.8, 1.1]];
+
   // A ball of yarn of radius r, rolled round by spin; its loose end trails
   // on the floor unless it dangles.
   // Its shadow is on the floor z below it (none when it is high or held).
@@ -447,9 +473,10 @@ const Kittens = (() => {
     }
     ctx.restore();
     if (!trail) return;
+    const [a, b, c, d] = YARN_STRING;
     ctx.beginPath();
-    ctx.moveTo(r * 0.7, r * 0.6);
-    ctx.bezierCurveTo(r * 1.6, r * 1.4, r * 2.2, r * 0.4, r * 2.8, r * 1.1);
+    ctx.moveTo(a[0] * r, a[1] * r);
+    ctx.bezierCurveTo(b[0] * r, b[1] * r, c[0] * r, c[1] * r, d[0] * r, d[1] * r);
     ctx.strokeStyle = "#E8879B";
     ctx.lineWidth = line;
     ctx.stroke();
@@ -1818,6 +1845,21 @@ const Kittens = (() => {
       };
     }
 
+    // Points along the ball's loose string as drawYarn draws it, from the
+    // ball out to its end.
+    function stringPoints() {
+      const r = geo.yarn.r;
+      const [a, b, c, d] = YARN_STRING;
+      const points = [];
+      for (let k = 0; k <= 8; k += 1) {
+        const t = k / 8;
+        const u = 1 - t;
+        const along = (axis) => u * u * u * a[axis] + 3 * u * u * t * b[axis] + 3 * u * t * t * c[axis] + t * t * t * d[axis];
+        points.push({ x: yarn.x + along(0) * r, y: yarn.y - yarn.z + along(1) * r });
+      }
+      return points;
+    }
+
     function hit(x, y) {
       if (!geo) return null;
       if (game) {
@@ -1828,8 +1870,13 @@ const Kittens = (() => {
         }
         return null;
       }
-      // The ball of yarn, on top: carried by its thread, or tapped away.
+      // The ball of yarn, on top: carried by its thread, or tapped away. Its
+      // loose string takes a finger too, all the way to its end.
       if (Math.hypot(x - yarn.x, y - (yarn.y - yarn.z)) <= Math.max(geo.yarn.r * 1.7, 30)) return { id: "yarn", carry: true };
+      if (yarn.mode !== "held") {
+        const reach = Math.max(geo.yarn.r * 0.7, 24);
+        if (stringPoints().some((point) => Math.hypot(x - point.x, y - point.y) <= reach)) return { id: "yarn", carry: true };
+      }
       let best = null;
       let bestDistance = Infinity;
       for (const kitten of kittens) {

@@ -23,8 +23,8 @@
 //   kitten yawns and curls up asleep with "z"s, and wakes when tapped or on
 //   its own; stroking the mother purrs until the hand stops; with all three
 //   asleep she dozes, and a tap wakes her with a trill.
-// - yarn: dragging the ball of yarn dangles it from the finger on its
-//   thread; the kittens leap out of the bed onto the floor, follow it and
+// - yarn: dragging the ball of yarn, or the end of its loose string,
+//   dangles it from the finger on its thread; the kittens leap out of the bed onto the floor, follow it and
 //   bat it (it swings away); let go, it drops and rolls, one pounces and
 //   catches it with a mew, and they leap back to their mother; a fling
 //   sends it flying, a tap rolls it out; Peekaboo leaves it be; leaving
@@ -271,6 +271,7 @@ async function checkLayout(browser) {
         const sweep = await t.page.evaluate(() => petBoards.puppy.check("poses"));
         assert.ok(sweep.poses > 2000, `${label}: the sweep drew its poses`);
         assert.deepEqual(sweep.cut.slice(0, 5), [], `${label}: no pose of the puppy is cut off (${sweep.cut.length} of ${sweep.poses})`);
+        assert.deepEqual(sweep.sunk.slice(0, 5), [], `${label}: no pose of the puppy goes into the ground, as a leg's end under its paw did (${sweep.sunk.length} of ${sweep.poses})`);
       } else if (pet === "turtle") {
         inside(state.rects.turtle, "turtle");
         assert.ok(state.geo.top <= state.geo.bottom, `${label}: the turtle has room to walk`);
@@ -1173,6 +1174,12 @@ function yarnAt(t, state) {
   return t.at(state, state.yarn.x, state.yarn.y - state.yarn.z);
 }
 
+// Near the end of the ball's loose string on the floor.
+function stringEnd(t, state) {
+  const r = state.geo.yarn.r;
+  return t.at(state, state.yarn.x + r * 2.6, state.yarn.y - state.yarn.z + r * 1.0);
+}
+
 async function checkYarn(browser) {
   const t = await openPets(browser, TABLET, "kittens");
   await t.page.evaluate(() => petBoards.kittens.check("care", { needs: { hunger: 0, play: 0.9, fluff: 0 } }));
@@ -1181,7 +1188,8 @@ async function checkYarn(browser) {
   const K = state.geo.kitten;
   const home = (value) => value.kittens.every((kitten) => kitten.place === "bed" && !kitten.leap) && value.yarn.mode !== "loose" && value.yarn.mode !== "caught";
 
-  // Taken up: it dangles from the finger on its thread, and out they come.
+  // Taken up by the end of its loose string: it dangles from the finger on
+  // its thread, and out they come.
   {
     await t.clearSounds();
     const mark = state.notes;

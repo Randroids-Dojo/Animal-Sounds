@@ -76,9 +76,50 @@ const Puppy = (() => {
     ctx.stroke();
   }
 
-  function paw(ctx, x, y, color, line) {
-    ellipse(ctx, x + 0.025, y - 0.03, 0.068, 0.038);
-    ink(ctx, color, line);
+  // How tall a paw is, in puppy sizes.
+  const PAW_H = 0.044;
+
+  function polyline(ctx, points) {
+    ctx.beginPath();
+    ctx.moveTo(points[0], points[1]);
+    for (let index = 2; index < points.length; index += 2) ctx.lineTo(points[index], points[index + 1]);
+  }
+
+  // A leg and its paw as one shape. The leg ends inside a rounded paw whose
+  // sole is on the last point, toes forward, so no leg end pokes out under
+  // it; outlines go first and fills after, so only the outside edge shows.
+  // Rolled over (up), the sole faces up.
+  function limb(ctx, points, width, fur, pawFur, line, up = false) {
+    const n = points.length;
+    const x = points[n - 2];
+    const y = points[n - 1];
+    const down = up ? -1 : 1;
+    const leg = points.slice();
+    leg[n - 1] = y - down * PAW_H * 1.35;
+    const pawShape = () => ellipse(ctx, x + 0.022, y - down * PAW_H, 0.074, PAW_H);
+    polyline(ctx, leg);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = width + line * 2;
+    ctx.stroke();
+    pawShape();
+    ctx.lineWidth = line * 2;
+    ctx.stroke();
+    polyline(ctx, leg);
+    ctx.strokeStyle = fur;
+    ctx.lineWidth = width;
+    ctx.stroke();
+    pawShape();
+    ctx.fillStyle = pawFur;
+    ctx.fill();
+    // Two toes at the front.
+    ctx.beginPath();
+    for (const toe of [0.047, 0.071]) {
+      ctx.moveTo(x + toe, y - down * 0.004);
+      ctx.lineTo(x + toe - 0.006, y - down * PAW_H * 0.85);
+    }
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 0.8;
+    ctx.stroke();
   }
 
   // The head, facing right, centred on (0, 0).
@@ -235,14 +276,14 @@ const Puppy = (() => {
     // Far legs and the tail, behind the body.
     const farFront = front(feet(Math.PI, false));
     const farBack = back(feet(0, false));
-    capsule(ctx, farBack, legWidth, FUR_FAR, line);
-    paw(ctx, farBack[4], farBack[5], FUR_FAR, line);
-    capsule(ctx, farFront, legWidth, FUR_FAR, line);
-    paw(ctx, farFront[2], farFront[3], FUR_FAR, line);
+    limb(ctx, farBack, legWidth, FUR_FAR, FUR_FAR, line);
+    limb(ctx, farFront, legWidth, FUR_FAR, FUR_FAR, line);
     // Sitting, the tail sweeps the grass above the ground, never under it.
     // Sitting down or getting up, it swings round the back (up and to the
     // rear), not forward and down through the ground.
-    drawTail(ctx, tailBase, lerp(-2.15, -Math.PI + 0.22, s) + p.wag * lerp(1, 0.5, s), line);
+    // A wag down toward the grass stops with the tip on it, not in it.
+    const lowest = -Math.PI - Math.asin(clamp((-0.05 - tailBase.y) / 0.3, -1, 1));
+    drawTail(ctx, tailBase, Math.max(lowest, lerp(-2.15, -Math.PI + 0.22, s) + p.wag * lerp(1, 0.5, s)), line);
 
     // Body, haunch and neck as one shape: outlines first, then fills, so
     // only the outside edge shows.
@@ -304,10 +345,8 @@ const Puppy = (() => {
     const nearBack = back(feet(Math.PI, true));
     const nearFront = front(feet(0, true));
     const pawColor = p.mud > 0.25 ? MUD : CREAM;
-    capsule(ctx, nearBack, legWidth, FUR, line);
-    paw(ctx, nearBack[4], nearBack[5], pawColor, line);
-    capsule(ctx, nearFront, legWidth, FUR, line);
-    paw(ctx, nearFront[2], nearFront[3], pawColor, line);
+    limb(ctx, nearBack, legWidth, FUR, pawColor, line);
+    limb(ctx, nearFront, legWidth, FUR, pawColor, line);
 
     ctx.save();
     ctx.translate(head.x, head.y);
@@ -320,10 +359,8 @@ const Puppy = (() => {
   function drawRolled(ctx, p, line) {
     const paddle = Math.sin(p.legPhase) * 0.07;
     const wiggle = Math.sin(p.legPhase * 0.5) * 0.03;
-    capsule(ctx, [0.12, -0.36, 0.17, -0.5, 0.22 + paddle, -0.62], 0.11, FUR_FAR, line);
-    paw(ctx, 0.2 + paddle, -0.6, FUR_FAR, line);
-    capsule(ctx, [-0.16, -0.36, -0.22, -0.5, -0.2 - paddle, -0.62], 0.11, FUR_FAR, line);
-    paw(ctx, -0.22 - paddle, -0.6, FUR_FAR, line);
+    limb(ctx, [0.12, -0.36, 0.17, -0.5, 0.21 + paddle, -0.64], 0.11, FUR_FAR, FUR_FAR, line, true);
+    limb(ctx, [-0.16, -0.36, -0.22, -0.5, -0.21 - paddle, -0.64], 0.11, FUR_FAR, FUR_FAR, line, true);
     drawTail(ctx, { x: -0.33, y: -0.16 }, Math.PI + 0.15 + p.wag * 0.6, line);
     const head = { x: 0.45, y: -0.25 + wiggle };
     ctx.strokeStyle = INK;
@@ -356,10 +393,8 @@ const Puppy = (() => {
     ellipse(ctx, 0.02, -0.34 + wiggle, 0.05, 0.025);
     ctx.fillStyle = "rgba(242, 137, 154, 0.45)";
     ctx.fill();
-    capsule(ctx, [0.2, -0.36, 0.28, -0.52, 0.3 - paddle, -0.64], 0.11, FUR, line);
-    paw(ctx, 0.28 - paddle, -0.62, CREAM, line);
-    capsule(ctx, [-0.1, -0.38, -0.12, -0.54, -0.08 + paddle, -0.66], 0.11, FUR, line);
-    paw(ctx, -0.1 + paddle, -0.64, CREAM, line);
+    limb(ctx, [0.2, -0.36, 0.28, -0.52, 0.29 - paddle, -0.66], 0.11, FUR, CREAM, line, true);
+    limb(ctx, [-0.1, -0.38, -0.12, -0.54, -0.09 + paddle, -0.68], 0.11, FUR, CREAM, line, true);
     ctx.save();
     ctx.translate(head.x, head.y);
     ctx.rotate(-0.55 + wiggle);
@@ -1728,6 +1763,12 @@ const Puppy = (() => {
       canvas.height = Math.round(height * density);
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       const cut = [];
+      // Standing, walking or sitting, nothing goes into the ground (a leg's
+      // end showing under its paw did): the deepest ink below the feet's
+      // line, past the outline's own width, in pixels.
+      const sunk = [];
+      const outline = clamp(geo.unit * 0.011, 1.7, 3.2);
+      const ground = Math.ceil((oy + outline + 1) * density);
       const poses = [];
       for (let sit = 0; sit <= 1.0001; sit += 0.1) {
         for (const wag of [-1, -0.5, 0, 0.5, 1]) {
@@ -1758,9 +1799,16 @@ const Puppy = (() => {
           ctx.getImageData(0, 0, 1, canvas.height), ctx.getImageData(canvas.width - 1, 0, 1, canvas.height),
         ];
         const sides = ["top", "bottom", "left", "right"].filter((side, index) => edges[index].data.some((value, at) => at % 4 === 3 && value > 24));
-        if (sides.length) cut.push({ sides: sides.join(" "), ...Object.fromEntries(Object.entries(pose).map(([key, value]) => [key, typeof value === "number" ? +value.toFixed(2) : value])) });
+        const named = () => Object.fromEntries(Object.entries(pose).map(([key, value]) => [key, typeof value === "number" ? +value.toFixed(2) : value]));
+        if (sides.length) cut.push({ sides: sides.join(" "), ...named() });
+        if (!pose.rolled && ground < canvas.height) {
+          const below = ctx.getImageData(0, ground, canvas.width, canvas.height - ground).data;
+          let deepest = -1;
+          for (let at = 3; at < below.length; at += 4) if (below[at] > 24) deepest = Math.max(deepest, Math.floor((at - 3) / 4 / canvas.width));
+          if (deepest >= 0) sunk.push({ px: +((deepest + 1) / density).toFixed(1), ...named() });
+        }
       }
-      return { poses: poses.length, cut };
+      return { poses: poses.length, cut, sunk };
     }
 
     const board = PetKit.board(options, {
