@@ -44,9 +44,13 @@
 //   saved: a reload brings it back with its best score, hours away make it
 //   hungrier, and it grows bigger with care.
 // - games: Bones, Flies and Peekaboo start with their line, hide the care
-//   buttons and show the score; a catch counts aloud; a miss ends with the
-//   score, the best and its star, saved and on the game's badge; leaving
-//   mid-game ends it quietly.
+//   buttons and show the score; a catch counts aloud; a miss (for Bones, a
+//   while with no digging) ends with the score, the best and its star,
+//   saved and on the game's badge; leaving mid-game ends it quietly.
+// - bones: each tap on the bone is a dig that brings it up a step, with
+//   earth and a scoop, and sends the puppy over to dig; left alone it stays
+//   as dug, never sinking, and a ring shows where to dig; a rub digs too;
+//   the third bone takes a dig more; the game ends 7 s after the last dig.
 // - fingers: a palm on an animal does nothing; the grip band does nothing.
 // - life: leaving the tab or dimming stops the loop and the purr; coming
 //   back starts it again.
@@ -60,7 +64,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -829,7 +833,7 @@ async function checkCare(browser) {
 
 // Each game's target: where to tap it, or null while there is none.
 const TARGET = {
-  puppy: (state) => state.game?.bone && !state.game.bone.claimed ? { x: state.game.bone.x, y: state.game.bone.y - 20 } : null,
+  puppy: (state) => state.game?.bone ? { x: state.game.bone.x, y: state.game.bone.y - 20 } : null,
   turtle: (state) => state.game?.fly && !state.game.fly.leaving ? state.game.fly : null,
   kittens: (state) => {
     const up = state.game?.up;
@@ -850,9 +854,12 @@ async function checkGames(browser) {
     assert.equal(await visibility(`#${pet}-screen [data-pet-action="game"]`), "hidden", `${pet}: the game's button steps aside`);
     assert.ok(await t.page.locator(`#${pet}-screen .pet-score`).isVisible(), `${pet}: the score shows`);
     await t.assertArt(`${pet} game`);
-    // A catch counts aloud.
+    // A catch counts aloud (a bone is dug up a dig at a time).
     const spot = TARGET[pet](state);
-    await t.tap(t.at(state, spot.x, spot.y));
+    for (let dig = 0; dig < (pet === "puppy" ? state.game.bone.need : 1); dig += 1) {
+      await t.tap(t.at(state, spot.x, spot.y));
+      await wait(120);
+    }
     state = await t.until(`${pet}: one`, (value) => value.game?.score === 1, 5000);
     assert.ok((await t.spoken()).includes("audio/fish/count-1.mp3"), `${pet}: "One!"`);
     assert.equal(await t.page.locator(`#${pet}-screen .pet-score output`).textContent(), "1");
@@ -881,6 +888,79 @@ async function checkGames(browser) {
     await t.context.close();
   }
   console.log("games: Bones, Flies and Peekaboo start, count, end with the best, save it, and end quietly when left");
+}
+
+async function checkBones(browser) {
+  const t = await openPets(browser, TABLET, "puppy");
+  await wait(600);
+  await t.tapButton('#puppy-screen [data-pet-action="game"]');
+  let state = await t.until("a bone pokes out", (value) => Boolean(value.game?.bone), 4000);
+  const bone = state.game.bone;
+  assert.equal(bone.need, 3, "the first bone takes three digs");
+  await t.assertArt("bone poking out");
+  const spot = t.at(state, bone.x, bone.y - 20);
+
+  // One dig: up a step, with earth and a scoop, and the puppy comes to dig.
+  await t.clearSounds();
+  await t.tap(spot);
+  state = await t.until("up a step", (value) => value.game.bone.digs === 1 && value.game.bone.out > 0.3, 1000);
+  assert.ok((await t.sounds()).includes("puppy.scoop"), "a scoop");
+  assert.ok(state.floats >= 3, `earth flies (${state.floats} floats)`);
+  assert.ok(["toBone", "dig"].includes(state.state), `the puppy comes to dig (${state.state})`);
+  assert.equal(state.game.score, 0, "not dug up yet");
+
+  // Left alone, it stays as dug: never sinking, never gone, and a ring shows
+  // where to dig. (The old bone sank and ended the game in under 5 s.)
+  await wait(5000);
+  state = await t.debug();
+  assert.ok(state.game, "still playing after 5 s");
+  assert.equal(state.game.bone.digs, 1, "still one dig");
+  assert.ok(Math.abs(state.game.bone.out - 1 / 3) < 0.01, `as far up as it was (${state.game.bone.out})`);
+  assert.ok(state.log.slice(-6).every((note) => !note.startsWith("game over")), "no game over");
+  await t.until("a ring where to dig", (value) => value.floats >= 1, 1500);
+  await t.assertArt("bone a third dug");
+
+  // A rub digs too: back and forth over it until it pops out.
+  await t.clearSounds();
+  const a = { x: spot.x - 30, y: spot.y };
+  const b = { x: spot.x + 30, y: spot.y };
+  await t.press(1, a);
+  for (let stroke = 0; stroke < 12; stroke += 1) {
+    state = await t.debug();
+    if (state.game.score === 1) break;
+    await t.glide(1, t.line(stroke % 2 ? b : a, stroke % 2 ? a : b, 6), 16);
+  }
+  await t.lift(1);
+  state = await t.until("rubbed out", (value) => value.game.score === 1, 1500);
+  assert.ok((await t.sounds()).filter((entry) => entry === "puppy.scoop").length >= 2, "a scoop for each rub's dig");
+
+  // The next two take three digs, then the third a dig more.
+  for (const need of [3, 4]) {
+    state = await t.until("the next bone", (value) => value.game.bone && value.game.bone.digs === 0, 4000);
+    assert.equal(state.game.bone.need, need, `the next takes ${need}`);
+    const next = t.at(state, state.game.bone.x, state.game.bone.y - 20);
+    const score = state.game.score;
+    for (let dig = 1; dig < need; dig += 1) {
+      await t.tap(next);
+      await wait(120);
+    }
+    await t.until("nearly out", (value) => value.game.bone.out > (need - 1) / need - 0.02, 1000);
+    await t.assertArt("bone nearly out");
+    await t.tap(next);
+    state = await t.until("dug up", (value) => value.game.score === score + 1, 1000);
+  }
+
+  // No more digging: the game ends 7 s after the last dig, not before.
+  state = await t.until("one more bone", (value) => Boolean(value.game?.bone), 4000);
+  await wait(5500);
+  state = await t.debug();
+  assert.ok(state.game, "still on 5.5 s after the last dig");
+  state = await t.until("over after a while", (value) => !value.game, 4000);
+  assert.ok(state.log.includes("game over 3"), `three bones: ${state.log.slice(-3)}`);
+  assert.ok(await t.page.locator("#puppy-screen .pet-results").isVisible(), "the results show");
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("bones: each dig brings the bone up a step, it never sinks, a rub digs too, the digs grow, and the game ends after a while with no digging");
 }
 
 async function checkKittens(browser) {
@@ -1543,6 +1623,7 @@ async function busyRedraws(browser, uncapped) {
     if (runs("frog")) await checkFrog(browser);
     if (runs("care")) await checkCare(browser);
     if (runs("games")) await checkGames(browser);
+    if (runs("bones")) await checkBones(browser);
     if (runs("kittens")) await checkKittens(browser);
     if (runs("yarn")) await checkYarn(browser);
     if (runs("leaps")) await checkLeaps(browser);

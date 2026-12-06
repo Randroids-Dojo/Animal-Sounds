@@ -199,7 +199,9 @@ The videos come from this YouTube playlist:
     badge, played like the fish's Rings: Randy says how to play, each catch
     counts aloud ("One!" to "Twenty!") with a chime that climbs a scale, the
     next target comes quicker (`PetKit.gameTime`), and a miss shows the score
-    and the best (a star and "New high score!" for a new best). The care
+    and the best (a star and "New high score!" for a new best). Bones has no
+    miss: a bone stays as dug however long it waits, each bone takes a dig
+    more every second one, and the game ends 7 s after the last dig. The care
     buttons step aside during a game, and leaving the tab ends it quietly.
   - The pets' 151 lines are recorded in Randy's voice in `audio/puppy/`,
     `audio/turtle/` and `audio/kittens/`. Change or add a line in
@@ -219,8 +221,10 @@ The videos come from this YouTube playlist:
     its coat, muddy paws and **Bath**, which brings a tub of bubbles; it sits
     in it until it is clean (sooner when stroked), hops out and shakes the
     water off. Every few hours it wants to play: a fetch, a belly rub or
-    **Bones**, where a bone pokes out of the grass and a tap sends the puppy
-    to dig it up.
+    **Bones**, where a bone pokes out of a mound of earth: each tap or rub on
+    it is a dig that throws up earth and brings the bone up a step (three
+    digs for the first), the puppy runs over to dig with you, and it pops
+    out with a point.
   - **Turtle** (`turtle.js`): a turtle in a garden by a pond. It peeks out
     when the tab opens. Tap it and it pulls into its shell, then peeks out
     again (however much it is tapped, out within 3.5 s); stroke its shell and
@@ -1107,7 +1111,11 @@ nothing drawn is cut off by its canvas in any pose, that the still parts are
 drawn once, that resting cats are drawn about eight times a second at
 most, and that a busy puppy (fetching its ball) and turtle (eating a leaf)
 move every frame but are drawn about twenty times a second at most (shown
-first that the same scenes break the limit with it taken out). `ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,fingers,life,recordings,paint` runs
+first that the same scenes break the limit with it taken out). Bones is dug
+a step at a time, by taps and by a rub, the bone stays as dug through a 5 s
+wait (the old bone sank and ended the game by then), the third bone takes a
+dig more, and the game ends 7 s after the last dig, not before.
+`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

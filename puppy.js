@@ -14,8 +14,11 @@
 //   play every few hours (fetch, a belly rub or Bones). What it needs shows
 //   in a bubble over it; a tap on it says how it is (pet-talk.js); it grows
 //   over months while cared for.
-// - Bones (the stage's corner): a bone pokes out of the grass; tap it and the
-//   puppy dashes over and digs it up. Each one counts, and comes quicker.
+// - Bones (the stage's corner): a bone pokes out of a mound of earth. Each
+//   tap or rub on it is a dig: earth flies, the bone comes up a step and the
+//   puppy dashes over to dig too, until it pops out. Each one counts and
+//   takes a little more digging. Nothing is buried again; the game ends when
+//   no one has dug for a while.
 const Puppy = (() => {
   const { INK, TAU, MOTION_GAP, clamp, lerp, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
   const FUR = "#EDBB78";
@@ -44,7 +47,17 @@ const Puppy = (() => {
   // A bath washes it clean in this long, sooner when it is scrubbed.
   const BATH_FOR = 6;
   const SHAKE_FOR = 0.9;
-  const DIG_FOR = 0.7;
+  // Bones: the digs the first bone takes, one more every second bone, and
+  // the most any takes.
+  const DIGS_FIRST = 3;
+  const DIGS_MOST = 7;
+  // A rub on the bone digs once for this much finger travel (units).
+  const DIG_RUB = 0.45;
+  // After the last dig, the puppy keeps at it this long (s). A pause this
+  // long shows where to dig again, and one this long ends the game.
+  const DIG_KEEPS = 0.6;
+  const DIG_HINT_AFTER = 2.5;
+  const DIG_IDLE_END = 7;
   // What each need shows in the bubble over the puppy.
   const NEED_ICONS = { hunger: "kibble", mud: "bath", play: "bone" };
   // Mud on its coat, in the order it comes: along the body (from the middle,
@@ -411,16 +424,21 @@ const Puppy = (() => {
     }
   }
 
-  // A bone half buried in a mound of earth (sink 0 to 1 pulls it under).
-  function drawBone(ctx, size, sink, line) {
+  // A bone in a mound of earth, dug out (0, an end showing, to 1, all of it
+  // up) from a hole that opens as it comes.
+  function drawBone(ctx, size, out, line) {
     ellipse(ctx, 0, 0, size * 0.42, size * 0.13);
     ink(ctx, "#9C6236", line);
+    ellipse(ctx, 0, -size * 0.02, size * (0.16 + 0.16 * out), size * (0.04 + 0.05 * out));
+    ctx.fillStyle = "#5E3A22";
+    ctx.fill();
     ctx.save();
     ctx.beginPath();
     ctx.rect(-size, -size * 1.2, size * 2, size * 1.2);
     ctx.clip();
-    ctx.translate(0, size * 0.42 * sink);
-    ctx.rotate(-0.55);
+    // End first out of the hole, tipping over as it comes.
+    ctx.translate(0, size * lerp(0.22, -0.2, out));
+    ctx.rotate(lerp(-1.1, -0.55, out));
     const end = size * 0.32;
     const knob = size * 0.11;
     for (const side of [-1, 1]) {
@@ -440,7 +458,8 @@ const Puppy = (() => {
       }
     }
     ctx.restore();
-    ellipse(ctx, 0, size * 0.02, size * 0.42, size * 0.1);
+    // The mound's near side, lower as the hole opens.
+    ellipse(ctx, 0, size * (0.02 + 0.03 * out), size * 0.42, size * (0.1 - 0.025 * out));
     ctx.fillStyle = "#B07443";
     ctx.fill();
   }
@@ -669,8 +688,8 @@ const Puppy = (() => {
   }
 
   // options as for PetKit.board, plus sound: { yip, bark, pant, whine,
-  // crunch, pour, boing, squeak, splash, bubble, shake, pop, dig, point, miss,
-  // best }.
+  // crunch, pour, boing, squeak, splash, bubble, shake, pop, scoop, point,
+  // miss, best }.
   function create(options) {
     const sound = options.sound || {};
     const play = (name, ...args) => sound[name]?.(...args);
@@ -698,7 +717,9 @@ const Puppy = (() => {
     // The Bones game and its bone.
     let game = null;
     let resultsUntil = 0;
-    const bone = { shown: false, x: 0, y: 0, born: 0, limit: 0, claimed: false, hurry: false, sink: 0 };
+    // digs of need so far, out how far up it is drawn, rub the finger travel
+    // toward the next dig, dugAt the last dig's time.
+    const bone = { shown: false, x: 0, y: 0, digs: 0, need: 0, out: 0, rub: 0, dugAt: -Infinity };
 
     const pup = {
       x: 0, y: 0, face: 1, sit: 1, rolled: false, stride: 0, legPhase: 0,
@@ -932,7 +953,7 @@ const Puppy = (() => {
       dropBall();
       ball.held = null;
       pup.rolled = false;
-      game = { score: 0, nextAt: kit.clock + 0.6, first: true, hint: -1 };
+      game = { score: 0, nextAt: kit.clock + 0.6, first: true, hint: -1, quietSince: kit.clock };
       kit.gameOn(0);
       kit.say(PetTalk.game("puppy").start);
       kit.note("game start");
@@ -944,21 +965,40 @@ const Puppy = (() => {
       const L = geo.unit;
       const area = { left: geo.left, right: geo.right, top: geo.top + L * 0.2, bottom: geo.bottom };
       const spot = PetKit.spotIn(random, area, pup.x, pup.y, L * 1.1, geo.width + geo.height);
-      const travel = Math.hypot(spot.x - pup.x, spot.y - pup.y) / (L * 3) + DIG_FOR;
-      Object.assign(bone, { shown: true, x: spot.x, y: spot.y, born: kit.clock, limit: PetKit.gameTime(travel, game.score), claimed: false, hurry: false, sink: 0 });
+      const need = Math.min(DIGS_MOST, DIGS_FIRST + Math.floor(game.score / 2));
+      Object.assign(bone, { shown: true, x: spot.x, y: spot.y, digs: 0, need, out: 0, rub: 0, dugAt: -Infinity });
+      // A pause counts from when there is something to dig.
+      game.quietSince = kit.clock;
       play("pop");
     }
 
-    function claimBone() {
-      bone.claimed = true;
-      bone.hurry = false;
+    // One dig at the bone (a tap, or a rub's worth): earth flies, the bone
+    // comes up a step, and the puppy runs over to dig too.
+    function digBone() {
+      const L = geo.unit;
+      bone.digs += 1;
+      bone.dugAt = kit.clock;
+      game.first = false;
+      game.quietSince = kit.clock;
+      play("scoop");
+      for (let k = 0; k < 3; k += 1) {
+        kit.float("pet-dirt", bone.x + (random() - 0.5) * L * 0.3, bone.y - L * 0.06, { drift: (random() - 0.5) * 140, rise: 35 + random() * 35, ms: 500, size: 8 + random() * 4 });
+      }
+      if (bone.digs >= bone.need) {
+        dugUp();
+        return;
+      }
+      if (["toBone", "dig"].includes(pup.state)) return;
       const side = bone.x >= pup.x ? 1 : -1;
-      setState("toBone", clampGround(bone.x - side * geo.unit * 0.5, bone.y - geo.unit * 0.02));
+      const spot = clampGround(bone.x - side * L * 0.5, bone.y - L * 0.02);
+      if (Math.hypot(spot.x - pup.x, spot.y - pup.y) < L * 0.15) {
+        pup.face = side;
+        setState("dig");
+      } else setState("toBone", spot);
     }
 
     function dugUp() {
       game.score += 1;
-      game.first = false;
       bone.shown = false;
       game.nextAt = kit.clock + 0.35;
       kit.gameScore(game.score);
@@ -971,6 +1011,11 @@ const Puppy = (() => {
       played(0.15);
       kit.played();
       kit.note(`bone ${game.score}`);
+      happy(1.5);
+      if (["toBone", "dig"].includes(pup.state)) {
+        pup.stride = 0;
+        setState("idle");
+      }
     }
 
     function endGame(celebrate) {
@@ -996,27 +1041,31 @@ const Puppy = (() => {
       showNeeds();
     }
 
-    function playGame(clock) {
+    function playGame(dt, clock) {
       if (!bone.shown) {
         if (clock >= game.nextAt && ["idle", "go"].includes(pup.state)) spawnBone();
         return;
       }
-      if (bone.claimed) return;
-      const age = clock - bone.born;
-      // The first bone shows where to tap until the puppy is on its way.
-      if (game.first && Math.floor(age / 1.1) !== game.hint) {
-        game.hint = Math.floor(age / 1.1);
-        kit.float("pet-ring", bone.x, bone.y - geo.unit * 0.12, { rise: 0, ms: 900, size: geo.unit * 0.6 });
+      // Up it comes, a step a dig.
+      bone.out = approach(bone.out, bone.digs / bone.need, 14, dt);
+      // Where to dig: from the start until the first dig, and after a pause.
+      const quiet = clock - game.quietSince;
+      if (game.first || quiet >= DIG_HINT_AFTER) {
+        const beat = Math.floor(quiet / 1.1);
+        if (beat !== game.hint) {
+          game.hint = beat;
+          kit.float("pet-ring", bone.x, bone.y - geo.unit * 0.12, { rise: 0, ms: 900, size: geo.unit * 0.6 });
+        }
       }
-      if (!bone.hurry && bone.limit - age < 1) bone.hurry = true;
-      bone.sink = bone.hurry ? clamp(1 - (bone.limit - age), 0, 1) : 0;
-      if (age >= bone.limit) endGame(true);
+      // The bone stays put however long it waits; only no one digging at
+      // all for a while ends the game.
+      if (quiet >= DIG_IDLE_END) endGame(true);
     }
 
     function update(dt, clock) {
       if (!geo) return;
       if (clock - tendedAt >= 1) tend(clock - savedAt >= 30);
-      if (game) playGame(clock);
+      if (game) playGame(dt, clock);
       if (resultsUntil && clock >= resultsUntil) {
         resultsUntil = 0;
         kit.gameDone();
@@ -1235,12 +1284,17 @@ const Puppy = (() => {
           }
           if (runTo(pup.target.x, pup.target.y, L * 3, dt)) {
             pup.face = bone.x >= pup.x ? 1 : -1;
-            play("dig");
             setState("dig");
           }
           break;
         }
         case "dig": {
+          // It digs while the digging goes on, then sits by the hole.
+          if (!game || !bone.shown || clock - Math.max(bone.dugAt, pup.since) >= DIG_KEEPS) {
+            pup.stride = 0;
+            setState("idle");
+            break;
+          }
           // Head down and paws going, earth flying out behind.
           settle(dt, 0);
           pup.headDown = toward(pup.headDown, 1, dt * 6);
@@ -1248,12 +1302,6 @@ const Puppy = (() => {
           pup.stride = 0.35;
           if (random() < dt * 18) {
             kit.float("pet-dirt", pup.x - pup.face * scale() * L * 0.2, pup.y - scale() * L * 0.15, { drift: -pup.face * (40 + random() * 50), rise: 30 + random() * 30, ms: 550, size: 9 });
-          }
-          if (clock - pup.since >= DIG_FOR) {
-            pup.stride = 0;
-            if (game && bone.shown) dugUp();
-            happy(1.5);
-            setState("idle");
           }
           break;
         }
@@ -1340,8 +1388,11 @@ const Puppy = (() => {
       boneSprite.show(bone.shown);
       if (bone.shown) {
         const size = L * 0.5;
-        boneSprite.draw(`${q(size, 2)}:${q(bone.sink, 10)}`, (ctx) => drawBone(ctx, size, bone.sink, clamp(L * 0.011, 1.7, 3.2)));
-        boneSprite.place(bone.x + (bone.hurry ? Math.sin(kit.clock * 30) * L * 0.02 : 0), bone.y, Math.round(bone.y) + 1);
+        const out = q(bone.out, 24) / 24;
+        boneSprite.draw(`${q(size, 2)}:${out}`, (ctx) => drawBone(ctx, size, out, clamp(L * 0.011, 1.7, 3.2)));
+        // A jolt with each dig.
+        const jolt = Math.max(0, 1 - (kit.clock - bone.dugAt) * 5) * Math.sin(kit.clock * 45) * L * 0.02;
+        boneSprite.place(bone.x + jolt, bone.y, Math.round(bone.y) + 1);
       }
       showNeeds();
       if (look?.need) {
@@ -1425,9 +1476,9 @@ const Puppy = (() => {
 
     function hit(x, y) {
       if (!geo) return null;
-      if (game && bone.shown && !bone.claimed) {
+      if (game && bone.shown) {
         const r = boneRect();
-        if (insideEllipse(x, y, r.x, r.y, r.rx, r.ry)) return { id: "bone" };
+        if (insideEllipse(x, y, r.x, r.y, r.rx, r.ry)) return { id: "bone", stroke: true };
       }
       const b = ballRect();
       if (ball.held !== "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return { id: "ball", carry: true };
@@ -1465,8 +1516,8 @@ const Puppy = (() => {
       pup.quietSince = kit.clock;
       const id = where?.id;
       if (game) {
-        // In the game, only a bone counts.
-        if (id === "bone" && bone.shown && !bone.claimed) claimBone();
+        // In the game, only a dig at the bone counts.
+        if (id === "bone" && bone.shown) digBone();
         return;
       }
       if (id === "puppy") {
@@ -1510,6 +1561,16 @@ const Puppy = (() => {
     }
 
     function stroke(x, y, where, moved) {
+      if (game) {
+        // A rub on the bone digs too.
+        if (where?.id !== "bone" || !bone.shown) return;
+        bone.rub += moved;
+        while (bone.shown && bone.rub >= geo.unit * DIG_RUB) {
+          bone.rub -= geo.unit * DIG_RUB;
+          digBone();
+        }
+        return;
+      }
       if (where?.id !== "puppy" || moved < 0.5) return;
       pup.lastStroke = kit.clock;
       pup.quietSince = kit.clock;
@@ -1792,7 +1853,7 @@ const Puppy = (() => {
         care: care && { needs: { ...care.needs }, best: care.best, goodMs: care.goodMs, bornAt: care.bornAt },
         look: look && { need: look.need, stage: look.stage, size: look.size, shows: { ...look.shows } },
         tub: { ...tub },
-        game: game && { score: game.score, bone: bone.shown ? { x: bone.x, y: bone.y, claimed: bone.claimed, hurry: bone.hurry } : null },
+        game: game && { score: game.score, quiet: kit.clock - game.quietSince, bone: bone.shown ? { x: bone.x, y: bone.y, digs: bone.digs, need: bone.need, out: bone.out } : null },
         rects: { puppy: puppyRect(), ball: ballRect(), bowl: bowlRect(), bone: game && bone.shown ? boneRect() : null },
         geo: { ...geo },
       } : {}),

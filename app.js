@@ -2621,11 +2621,9 @@ const petSounds = {
     bubble: () => tone("sine", 500 + Math.random() * 500, 1400 + Math.random() * 600, 0.06, 0.03),
     // A shake that sprays the water off.
     shake: () => noise(0.7, 0.04, { filter: "highpass", frequency: 2400, wobble: 14 }),
-    // A bone pokes up, and earth flies as it is dug.
+    // A bone pokes up, and each dig at it scoops out a little earth.
     pop: () => tone("sine", 300, 700, 0.09, 0.05),
-    dig: () => {
-      for (let index = 0; index < 5; index += 1) noise(0.05, 0.05, { delay: index * 0.12, filter: "lowpass", frequency: 900 });
-    },
+    scoop: () => noise(0.07, 0.06, { filter: "lowpass", frequency: 800 + Math.random() * 300 }),
   },
   turtle: {
     hide: () => {
