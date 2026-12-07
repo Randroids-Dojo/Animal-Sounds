@@ -15,6 +15,14 @@
 //   however much it is tapped; a stroke on its shell makes it stretch up
 //   happily; Feed drops a leaf it walks to and eats in five bites; a tap on
 //   the grass and a resting finger lead it; left alone, it wanders.
+// - swim: a tap on the pond (or, now and then, being left alone) sends the
+//   turtle down to the water: it wades in a step at a time, paddles with its
+//   head and shell out, goes right under for at least four seconds with
+//   bubbles coming up and climbs out onto the grass. Every frame in the
+//   water is watched: under the water's top it is tinted (none of its
+//   open-air colours), nothing of it shows past the pond's edge or under a
+//   lily pad, and no steps are heard. Feed or a tap on it brings it up;
+//   leaving the tab or the dim puts it back on the grass. On a phone too.
 // - frog: a little frog sits on a lily pad in the turtle's pond; a tap makes
 //   it puff its throat with a ribbit and hop to another pad (a tap in the
 //   air does nothing more, and the turtle stays put); left alone, it hops by
@@ -63,7 +71,10 @@
 //   mother cat, a kitten (sitting, drinking, asleep), the turtle and the
 //   frog (sitting, leaping): every patch of a marking colour (spots, socks,
 //   bibs, white paws, pale bellies) is irregular, not a plain oval stuck on,
-//   and the puppy's upturned soles and a batting kitten's paw show pads.
+//   and none is filled as one plain oval (big shapes partly hidden under a
+//   leg or an ear can look uneven while still being an oval, so the drawing
+//   itself is watched); the puppy's upturned soles and a batting kitten's
+//   paw show pads.
 // - hose: the puppy's dirt is drawn a little more at every level (paws
 //   first, its face last) and running about makes it muddier; Hose brings a
 //   nozzle up and stays pressed in; a finger on the stage sprays water there
@@ -88,7 +99,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -671,6 +682,220 @@ async function checkTurtle(browser) {
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("turtle: hello, hide and peek, knocks, happy stretch, leaf, walk, follow, wander");
+}
+
+// The turtle's swim, watched every frame it is drawn in the water: under
+// the water's top none of its colours shows as in the open air, nothing of
+// it shows past the pond's edge or under a lily pad (not even faintly: a
+// half-erased turtle once showed through the grass), and while it is under
+// nothing of it is above the top; paddling, its shell and head are out.
+// Also each state it goes through, how far in it has waded, and the
+// bubbles. window.swimWatch has what was seen and what was wrong.
+function watchSwim() {
+  const board = petBoards.turtle;
+  const screen = document.getElementById("turtle-screen");
+  const hex = (color) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+  // Its shell, plates, rim, skin, far skin and underside, as in the open air.
+  const dry = ["#7DB55A", "#A7D37A", "#5E9A45", "#C3DD84", "#A5C46B", "#F2D98A"].map(hex);
+  const isDry = (data, at) => dry.some(([r, g, b]) => Math.abs(data[at] - r) <= 6 && Math.abs(data[at + 1] - g) <= 6 && Math.abs(data[at + 2] - b) <= 6);
+  const bad = [];
+  const seen = { frames: 0, deepest: 0, wading: [], dryAbove: 0, paddleShown: 0, underShown: null, bubbles: 0, states: [] };
+  const counted = new WeakSet();
+  let stop = false;
+  function look() {
+    if (stop) return;
+    requestAnimationFrame(look);
+    const state = board.debug();
+    if (!state.running || !state.swim) return;
+    screen.querySelectorAll(".pet-bubble").forEach((bubble) => {
+      if (counted.has(bubble)) return;
+      counted.add(bubble);
+      seen.bubbles += 1;
+    });
+    if (seen.states.at(-1) !== state.state) seen.states.push(state.state);
+    const { swim, turtle, geo } = state;
+    const level = Math.round(swim.wading * 10);
+    if (!seen.wading.includes(level)) seen.wading.push(level);
+    if (swim.drawn <= 0.5) return;
+    seen.frames += 1;
+    seen.deepest = Math.max(seen.deepest, swim.drawn);
+    const canvas = screen.querySelector(".pet-sprite.turtle");
+    const moved = canvas.style.transform.match(/translate3d\(([-\d.]+)px, ([-\d.]+)px/);
+    const left = Number(moved[1]);
+    const top = Number(moved[2]);
+    const density = canvas.width / parseFloat(canvas.style.width);
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    const { pond, pads } = geo;
+    const surface = turtle.y;
+    // Walking, it moves a few pixels between drawings.
+    const slack = ["toPond", "walk"].includes(state.state) ? 8 : 3;
+    const step = Math.max(1, Math.round(density));
+    const wrong = {};
+    const add = (what) => { wrong[what] = (wrong[what] || 0) + 1; };
+    let dryAbove = 0;
+    let above = 0;
+    let under = 0;
+    let shown = 0;
+    for (let py = 0; py < canvas.height; py += step) {
+      const y = top + py / density;
+      for (let px = 0; px < canvas.width; px += step) {
+        const at = (py * canvas.width + px) * 4;
+        // Anything that shows at all; its own colours only where solid.
+        if (data[at + 3] < 24) continue;
+        const solid = data[at + 3] >= 200;
+        if (solid) shown += 1;
+        const x = left + px / density;
+        if (y < surface - 2) {
+          above += 1;
+          if (solid && isDry(data, at)) dryAbove += 1;
+          continue;
+        }
+        if (y <= surface + 2) continue;
+        if (solid) under += 1;
+        if (solid && isDry(data, at)) add("dry");
+        if (Math.hypot((x - pond.x) / (pond.rx + slack), (y - pond.y) / (pond.ry + slack)) > 1) add("bank");
+        if (pads.some((pad) => Math.hypot((x - pad.x) / (pad.r * 0.9), (y - pad.y) / (pad.r * 0.4)) < 1)) add("pad");
+      }
+    }
+    if (state.state === "under") {
+      if (above) wrong.above = above;
+      seen.underShown = seen.underShown === null ? under : Math.min(seen.underShown, under);
+    }
+    if (state.state === "paddle") {
+      seen.dryAbove = Math.max(seen.dryAbove, dryAbove);
+      seen.paddleShown = Math.max(seen.paddleShown, shown);
+    }
+    if (Object.keys(wrong).length && bad.length < 8) bad.push({ state: state.state, drawn: Math.round(swim.drawn), surface: Math.round(surface), ...wrong });
+  }
+  look();
+  window.swimWatch = { bad, seen, stop() { stop = true; } };
+}
+
+async function checkSwim(browser) {
+  let tabletShare = 0;
+  let phoneShare = 0;
+  const SWIMMING = ["toPond", "paddle", "dive", "under", "surface"];
+  const watched = (t) => t.page.evaluate(() => JSON.parse(JSON.stringify(window.swimWatch)));
+  const t = await openPets(browser, TABLET, "turtle");
+  let state = await t.until("it peeks out to say hello", (value) => value.state === "idle" && value.turtle.out === 1, 3000);
+  await t.page.evaluate(watchSwim);
+
+  // A tap on the pond: it walks down and wades in, paddles with its head
+  // up, goes right under for a while with bubbles coming up, comes up and
+  // climbs out.
+  {
+    const { pond } = state.geo;
+    // How far into the water it is at each step it makes heard.
+    await t.page.evaluate(() => {
+      window.stepsAt = [];
+      const set = petSounds.turtle;
+      const step = set.step;
+      set.step = (...args) => {
+        window.stepsAt.push(petBoards.turtle.debug().swim.wading);
+        return step(...args);
+      };
+    });
+    await t.tap(t.at(state, pond.x + pond.rx * 0.55, pond.y - pond.ry * 0.4));
+    await t.until("it heads for the water", (value) => value.state === "toPond", 800);
+    state = await t.until("it wades in and paddles", (value) => value.state === "paddle", 9000);
+    assert.equal(state.swim.wading, 1, "out where it swims");
+    await t.clearSounds();
+    state = await t.until("it goes under", (value) => value.state === "under", 3000);
+    const down = state.swim.clock;
+    await wait(300);
+    await t.assertArt("turtle under the water");
+    state = await t.until("it comes up again", (value) => value.state === "surface", 9000);
+    const stayed = state.swim.clock - down;
+    assert.ok(stayed >= 3.9, `it stays under a while (${stayed.toFixed(1)} s)`);
+    assert.ok((await t.sounds()).includes("turtle.plip"), "a splash as it goes under");
+    await t.until("it climbs out", (value) => value.state === "walk", 3000);
+    state = await t.until("back on the grass", (value) => value.state === "idle", 8000);
+    assert.ok(state.turtle.y >= state.geo.top && state.swim.wading === 0 && state.swim.dive === 0 && state.swim.drawn === 0, "dry on the grass");
+    const steps = await t.page.evaluate(() => window.stepsAt);
+    assert.ok(steps.some((wading) => wading < 0.2), `steps heard on the grass (${steps.length})`);
+    assert.deepEqual(steps.filter((wading) => wading >= 0.2), [], "no steps heard in the water");
+    const watch = await watched(t);
+    assert.deepEqual(watch.bad, [], "in the water: tinted under its top, nothing past the bank or under a pad, all of it under when under");
+    assert.deepEqual(watch.seen.states, ["idle", "toPond", "paddle", "dive", "under", "surface", "paddle", "walk", "idle"], "in, under, up and out");
+    assert.ok(watch.seen.wading.length >= 6, `it walks in a step at a time (${watch.seen.wading})`);
+    assert.ok(watch.seen.dryAbove > 400, `paddling, its shell and head are out of the water (${watch.seen.dryAbove})`);
+    // Seen from the bank, water makes it look shallower: right under, it
+    // still shows inside the pond, not hidden behind its front bank.
+    const share = watch.seen.underShown / watch.seen.paddleShown;
+    tabletShare = share;
+    assert.ok(share > 0.3, `under, it still shows through the water (${watch.seen.underShown} of ${watch.seen.paddleShown} pixels paddling)`);
+    assert.ok(watch.seen.bubbles >= 3, `bubbles come up (${watch.seen.bubbles})`);
+  }
+
+  // Left alone, now and then it goes for a swim by itself.
+  {
+    await t.page.evaluate(() => petBoards.turtle.check("bored", "swim"));
+    await t.until("left alone, it goes for a swim", (value) => value.state === "toPond", 1500);
+    await t.until("and goes under", (value) => value.state === "under", 9000);
+  }
+
+  // Feed while it is under: up it comes and out to the leaf.
+  {
+    await t.tapButton('#turtle-screen [data-pet-action="feed"]');
+    await t.until("a leaf falls", (value) => value.leaf.shown, 1000);
+    await t.until("up it comes for the leaf", (value) => value.state === "toLeaf", 3000);
+    state = await t.until("it eats it on the grass", (value) => value.state === "eat", 9000);
+    assert.ok(state.turtle.y >= state.geo.top && state.swim.dive === 0 && state.swim.drawn === 0, "dry, at the leaf");
+    await t.until("all eaten", (value) => !value.leaf.shown, 6000);
+    await t.until("and on with its day", (value) => value.state === "idle", 4000);
+  }
+
+  // A tap on it under the water brings it up.
+  {
+    await t.page.evaluate(() => petBoards.turtle.check("bored", "swim"));
+    state = await t.until("under again", (value) => value.state === "under", 12000);
+    const r = state.rects.turtle;
+    await t.tap(t.at(state, r.x, r.y));
+    await t.until("a tap on it brings it up", (value) => value.state === "surface", 800);
+    await t.until("and out it climbs", (value) => value.state === "idle" && value.swim.wading === 0, 9000);
+  }
+
+  // Leaving the tab, or the screen dimming, while it is under: it is back
+  // on the grass on return.
+  for (const leave of ["tab", "dim"]) {
+    await t.page.evaluate(() => petBoards.turtle.check("bored", "swim"));
+    await t.until(`under (${leave})`, (value) => value.state === "under", 12000);
+    if (leave === "tab") {
+      await t.open("puppy");
+      await t.open("turtle");
+    } else {
+      await t.page.evaluate(() => showIdleDim());
+      await t.wake();
+      await t.page.waitForFunction(() => petBoards.turtle.debug().running);
+    }
+    state = await t.debug();
+    assert.ok(!SWIMMING.includes(state.state), `not swimming after the ${leave} (${state.state})`);
+    assert.ok(state.turtle.y >= state.geo.top && state.swim.dive === 0 && state.swim.drawn === 0, `on the grass after the ${leave}`);
+    await t.until("out of its shell", (value) => value.state === "idle", 4000);
+  }
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+
+  // On a phone the pond is small: still nothing past its edge or under a
+  // lily pad.
+  {
+    const p = await openPets(browser, PHONE, "turtle");
+    state = await p.until("it peeks out", (value) => value.state === "idle" && value.turtle.out === 1, 3000);
+    await p.page.evaluate(watchSwim);
+    const { pond } = state.geo;
+    await p.tap(p.at(state, pond.x + pond.rx * 0.55, pond.y - pond.ry * 0.4));
+    await p.until("phone: under", (value) => value.state === "under", 12000);
+    await wait(1500);
+    await p.assertArt("phone: turtle under the water");
+    const watch = await watched(p);
+    assert.deepEqual(watch.bad, [], "phone: in the water, tinted, inside the pond, under no pad");
+    phoneShare = watch.seen.underShown / watch.seen.paddleShown;
+    assert.ok(phoneShare > 0.3, `phone: under, it still shows (${watch.seen.underShown} of ${watch.seen.paddleShown} pixels paddling)`);
+    assert.deepEqual(p.errors, []);
+    await p.context.close();
+  }
+  console.log(`swim: under, ${Math.round(tabletShare * 100)}% of it shows as when paddling (phone ${Math.round(phoneShare * 100)}%)`);
+  console.log("swim: a tap on the pond, or now and then alone: in it walks, paddles with its head up, goes right under a while with bubbles (tinted, inside the pond, under no lily pad) and climbs out; Feed or a tap brings it up; leaving or dimming puts it back on the grass");
 }
 
 async function checkFrog(browser) {
@@ -2220,6 +2445,7 @@ async function busyRedraws(browser, uncapped) {
     if (runs("layout")) await checkLayout(browser);
     if (runs("puppy")) await checkPuppy(browser);
     if (runs("turtle")) await checkTurtle(browser);
+    if (runs("swim")) await checkSwim(browser);
     if (runs("frog")) await checkFrog(browser);
     if (runs("care")) await checkCare(browser);
     if (runs("games")) await checkGames(browser);

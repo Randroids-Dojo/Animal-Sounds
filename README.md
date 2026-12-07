@@ -246,6 +246,14 @@ The videos come from this YouTube playlist:
     again (however much it is tapped, out within 3.5 s); stroke its shell and
     it stretches its neck up, happy. **Feed** drops a lettuce leaf, and the
     turtle walks to it and munches it in five bites. Left alone, it wanders.
+    Tap the pond and it walks down and wades in (it does this now and then
+    by itself too): it paddles with its head and shell out, goes right under
+    for 4 to 7 seconds with bubbles rising and rings on the water, then comes
+    up and climbs back onto the grass. Under the water it shows tinted and
+    squashed up toward the top (water seen from the bank looks shallower),
+    so it stays in sight inside the flat pond; **Feed**, **Sun**, a finger or
+    a tap on it brings it up, and leaving the tab or the dim puts it back on
+    the grass.
     It is hungry once a day. A few hours out of the sun and a cloud covers
     the sun: it shivers now and then, and **Sun** moves the cloud off so it
     walks to the warm stone and basks, eyes shut, until it is warm. Moss
@@ -1290,7 +1298,20 @@ fetches a thrown ball, eats its kibble, sniffs an empty bowl and whines
 again after a Feed pressed mid-sniff, and goes to kibble poured while a hand
 held the ball; a slow (400 ms) tap on the grass takes the puppy or the
 turtle all the way there; the turtle hides and peeks, stretches when stroked
-and eats a leaf in five bites; the frog croaks and hops to another pad when
+and eats a leaf in five bites; `swim` sends the turtle into the pond by a tap
+and by being left alone and watches every frame it is in the water: it wades
+in a step at a time, paddles with its shell and head out, is right under
+(nothing above the water's top) for at least four seconds with bubbles,
+shows under the water about half as much as when paddling, and climbs out;
+under the top none of its open-air colours shows, nothing of it shows past
+the pond's edge or under a lily pad (not even faintly), and no steps are
+heard. Feed and a tap on it bring it up, and leaving the tab or the dim puts
+it back on the grass, on the tablet and a phone. Sixteen faults planted one
+at a time (among them a pond tap doing nothing, a jump into the water, no
+tint, the turtle showing past the bank or half erased there, only half
+under, no squash, up again at once, the water's top jumping between
+drawings, no bubbles, steps in the water and the swim spot on a lily pad)
+are each caught; the frog croaks and hops to another pad when
 tapped (once, however often it is tapped in the air, and without moving the
 turtle), hops alone without a croak, lands at once when the tab is left, and
 none of its looks is cut off on any screen; the kittens mew, fall asleep when full and
@@ -1364,7 +1385,7 @@ water waiting for a resting finger, no washing, no leaps, a hose never put
 away, clean running, dirt only past half, the oldest finger aiming, the
 splash cut off at the edge, squashed buttons and the old slow mud) are each
 caught.
-`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint` runs
+`ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

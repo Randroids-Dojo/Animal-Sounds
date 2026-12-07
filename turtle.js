@@ -39,6 +39,23 @@ const Turtle = (() => {
   const BITE_EVERY = 0.75;
   const UNHAPPY_AFTER = 0.8;
   const WANDER_AFTER = 9;
+  // A swim in the pond. How far down it sits when right under, and how
+  // much of that paddling at the top (shares of its size); how long going
+  // under and coming up take; how long it stays down; how long it paddles
+  // before and after; and how often a wander ends in the pond.
+  const UNDER_DEEP = 0.78;
+  const PADDLE_SINK = 0.35;
+  const DIVE_FOR = 1;
+  const UNDER_FOR = [4, 7];
+  const PADDLE_FOR = 0.9;
+  const SWIM_CHANCE = 0.35;
+  const SWIMMING = ["toPond", "paddle", "dive", "under", "surface"];
+  // Under the water's top, seen from the bank, it looks this much
+  // shallower (squashed up toward the top), so a turtle right under still
+  // shows inside the flat pond rather than behind its front bank.
+  const SHALLOW = 0.45;
+  // The pond's water, over whatever is under it.
+  const WATER = "70, 150, 170";
   const FROG = "#6CC04A";
   const FROG_FAR = "#56A23C";
   const FROG_BELLY = "#E3F2B0";
@@ -841,6 +858,7 @@ const Turtle = (() => {
       blinkUntil: 0, nextBlink: 2, lastStroke: -10, nextHeart: 0, quietSince: 0,
       biteAt: 0, lead: null, nextStep: 0, placed: false,
       moss: 0, chilly: false, grow: 1, nextShiver: 0,
+      dive: 0, dived: false, underUntil: 0, nextBubble: 0, nextRing: 0, wet: 0, drawnBelow: 0, wanderTo: null,
     };
     // The leaf: falling (y above ground), lying or gone.
     const leaf = { shown: false, x: 0, y: 0, drop: 0, sway: 0, bites: 0, side: 1 };
@@ -862,8 +880,47 @@ const Turtle = (() => {
       return { x: clamp(x, geo.left, geo.right), y: clamp(y, geo.top, geo.bottom) };
     }
 
+    // Smaller the farther back it is: on the grass, and on into the pond.
     function depth(y) {
+      if (y < geo.top) return lerp(0.86, 0.72, clamp((geo.top - y) / Math.max(1, geo.top - geo.pond.y), 0, 1));
       return lerp(0.86, 1, clamp((y - geo.top) / Math.max(1, geo.bottom - geo.top), 0, 1));
+    }
+
+    // How far into the pond it has waded: 0 on the bank, 1 out where it
+    // swims.
+    function wading() {
+      const { pond } = geo;
+      return clamp((1 - Math.hypot((turtle.x - pond.x) / pond.rx, (turtle.y - pond.y) / pond.ry)) / 0.35, 0, 1);
+    }
+
+    // How far under the water's top it sits, in pixels.
+    function sunk() {
+      return wading() * lerp(PADDLE_SINK, 1, turtle.dive) * UNDER_DEEP * size();
+    }
+
+    // Where it swims: out on the pond's right, clear of the lily pads.
+    function swimSpot() {
+      const { pond } = geo;
+      return { x: pond.x + pond.rx * 0.5, y: pond.y + pond.ry * 0.3 };
+    }
+
+    // Where it climbs out to: the grass below the pond.
+    function bankSpot() {
+      const { pond } = geo;
+      return clampGround(pond.x + pond.rx * 0.6, lerp(geo.top, geo.bottom, 0.15));
+    }
+
+    // Its legs going in the water, without a step to hear.
+    function paddle(dt, speed) {
+      turtle.stride = approach(turtle.stride, 1, 6, dt);
+      turtle.phase += dt * 5 * speed;
+    }
+
+    // A splash as it goes in, under, up or out: a ring on the water.
+    function splash() {
+      play("plip");
+      ripple(turtle.x, turtle.y, false, size() * 1.3);
+      turtle.nextRing = kit.clock + 1.3;
     }
 
     function size() {
@@ -888,7 +945,7 @@ const Turtle = (() => {
       turtle.phase += (step / geo.unit) * 14;
       if (kit.clock >= turtle.nextStep) {
         turtle.nextStep = kit.clock + 0.45;
-        play("step");
+        if (wading() < 0.2) play("step");
       }
       if (distance <= step) {
         turtle.x = tx;
@@ -945,11 +1002,11 @@ const Turtle = (() => {
       setFrog("hop");
     }
 
-    // Rings spreading on the water where the frog lands (round: a ring in
-    // the air, showing where to tap).
-    function ripple(x, y, round = false) {
+    // Rings spreading on the water where the frog lands, where a finger
+    // touches it, and round the turtle swimming (round: a ring in the air,
+    // showing where to tap).
+    function ripple(x, y, round = false, width = geo.frog * 1.6) {
       if (kit.reducedMotion()) return;
-      const width = geo.frog * 1.6;
       const height = round ? width : width * 0.34;
       const ring = document.createElement("span");
       ring.className = "pet-ripple";
@@ -1214,6 +1271,11 @@ const Turtle = (() => {
 
       switch (turtle.state) {
         case "idle": {
+          // Left in the water (after a fright or a stroke): out it climbs.
+          if (wading() > 0) {
+            setState("walk", bankSpot());
+            break;
+          }
           rest(dt);
           turtle.out = toward(turtle.out, 1, dt * 3);
           turtle.neck = approach(turtle.neck, Math.max(0, Math.sin(clock * 0.7)) * 0.25, 2, dt);
@@ -1228,10 +1290,17 @@ const Turtle = (() => {
             turtle.wobble = 0.6;
           }
           if (clock - turtle.quietSince > WANDER_AFTER && clock - turtle.since > WANDER_AFTER * 0.6) {
+            turtle.quietSince = clock;
+            // Now and then off for a swim (not when cold, or in a game).
+            const swim = turtle.wanderTo ? turtle.wanderTo === "swim" : !game && !turtle.chilly && random() < SWIM_CHANCE;
+            turtle.wanderTo = null;
+            if (swim) {
+              setState("toPond", swimSpot());
+              break;
+            }
             const angle = random() * TAU;
             const distance = S * (0.5 + random() * 0.7);
             setState("walk", clampGround(turtle.x + Math.cos(angle) * distance, turtle.y + Math.sin(angle) * distance * 0.5));
-            turtle.quietSince = clock;
           }
           break;
         }
@@ -1350,6 +1419,72 @@ const Turtle = (() => {
           }
           break;
         }
+        case "toPond": {
+          // Down to the water and in, its head up as it wades.
+          turtle.out = toward(turtle.out, 1, dt * 3);
+          turtle.neck = approach(turtle.neck, wading() > 0 ? 0.6 : 0.1, 4, dt);
+          if (walkTo(turtle.target.x, turtle.target.y, S * 0.6, dt)) {
+            turtle.face = turtle.x > geo.pond.x ? -1 : 1;
+            turtle.dived = false;
+            setState("paddle");
+          }
+          break;
+        }
+        case "paddle": {
+          // Afloat with its head up, paddling: then under it goes or, back
+          // up, out it climbs.
+          turtle.out = toward(turtle.out, 1, dt * 3);
+          turtle.neck = approach(turtle.neck, 0.6, 4, dt);
+          paddle(dt, 0.6);
+          if (clock - turtle.since >= PADDLE_FOR) {
+            if (turtle.dived) setState("walk", bankSpot());
+            else {
+              turtle.underUntil = clock + DIVE_FOR + lerp(UNDER_FOR[0], UNDER_FOR[1], random());
+              splash();
+              setState("dive");
+            }
+          }
+          break;
+        }
+        case "dive": {
+          turtle.neck = approach(turtle.neck, 0.2, 3, dt);
+          turtle.dive = Math.min(1, turtle.dive + dt / DIVE_FOR);
+          paddle(dt, 1);
+          if (turtle.dive === 1) {
+            turtle.nextBubble = clock + 0.3;
+            setState("under");
+          }
+          break;
+        }
+        case "under": {
+          // Down in the water a while, drifting and paddling slowly, its
+          // breath bubbling up.
+          turtle.dive = 1;
+          turtle.neck = approach(turtle.neck, 0.2, 3, dt);
+          paddle(dt, 0.5);
+          turtle.x = swimSpot().x + Math.sin((clock - turtle.since) * 0.6) * geo.pond.rx * 0.05;
+          if (clock >= turtle.nextBubble) {
+            turtle.nextBubble = clock + 0.45 + random() * 0.45;
+            const head = headPoint();
+            const y = shownAt(head.y - turtle.y, sunk());
+            kit.float("pet-bubble", head.x + (random() - 0.5) * size() * 0.1, y, {
+              drift: (random() - 0.5) * 16, rise: Math.max(14, y - turtle.y + 10), ms: 900, size: 7 + random() * 6,
+            });
+          }
+          if (clock >= turtle.underUntil) setState("surface");
+          break;
+        }
+        case "surface": {
+          turtle.neck = approach(turtle.neck, 0.6, 3, dt);
+          turtle.dive = Math.max(0, turtle.dive - dt / DIVE_FOR);
+          paddle(dt, 1);
+          if (turtle.dive === 0) {
+            turtle.dived = true;
+            splash();
+            setState("paddle");
+          }
+          break;
+        }
         case "hide": {
           rest(dt);
           turtle.out = toward(turtle.out, 0, dt * 7);
@@ -1381,6 +1516,17 @@ const Turtle = (() => {
         default:
           setState("idle");
       }
+      // Anything else (a leaf, a finger, the sun) brings it up.
+      if (!["dive", "under", "surface"].includes(turtle.state)) turtle.dive = Math.max(0, turtle.dive - dt * 1.5);
+      // A splash as it goes in or climbs out, and rings now and then as
+      // it paddles.
+      const wet = wading();
+      if ((wet >= 0.3) !== (turtle.wet >= 0.3)) splash();
+      else if (wet >= 0.3 && turtle.dive < 0.5 && clock >= turtle.nextRing) {
+        turtle.nextRing = clock + 1.3;
+        ripple(turtle.x, turtle.y, false, size() * 1.3);
+      }
+      turtle.wet = wet;
       if (turtle.state !== "eat") {
         turtle.lunge = approach(turtle.lunge, 0, 8, dt);
         turtle.munch = approach(turtle.munch, 0, 10, dt);
@@ -1424,14 +1570,30 @@ const Turtle = (() => {
       // A turn or a blink is drawn at once; walking, munching and the head
       // going in and out about twenty times a second.
       const quick = `${t.face},${t.eyes}`;
+      // In the pond: how far under it is, and where it is on the stage
+      // (for the pond's edge round it).
+      const below = sunk();
+      const wet = below > 0.5;
+      const ax = t.x;
+      const ay = t.y + below;
       const key = [
         quick, q(s, 40), q(t.out, 24), q(t.neck, 20), moving ? q(t.phase % TAU, 4) : 0, q(t.stride, 8),
         q(t.tilt, 30), q(t.nod, 200), q(t.lunge, 16), q(t.munch, 10), q(t.peek, 8), q(t.moss, 12),
+        wet ? `${Math.round(below)},${Math.round(ax)},${Math.round(ay)}` : 0,
       ].join();
-      turtleSprite.draw(key, (ctx) => {
-        ctx.scale(S * t.face, S);
-        drawTurtle(ctx, t, clamp(S * 0.012, 1.6, 3) / S);
+      const drew = turtleSprite.draw(key, (ctx) => {
+        const paint = () => {
+          ctx.save();
+          ctx.scale(S * t.face, S);
+          drawTurtle(ctx, t, clamp(S * 0.012, 1.6, 3) / S);
+          ctx.restore();
+        };
+        if (wet) underWater(ctx, S, below, ax, ay, paint);
+        else paint();
       }, MOTION_GAP, quick);
+      // Placed as deep as it was drawn, so the water's top stays put
+      // between drawings.
+      if (drew) t.drawnBelow = wet ? below : 0;
       const F = geo.frog;
       // Its breathing a few times a second; a croak, a hop or a blink as
       // they come.
@@ -1443,8 +1605,10 @@ const Turtle = (() => {
       frogSprite.place(frog.x, frog.y, Math.round(geo.pond.y + geo.pond.ry) + 1);
       const wobble = Math.sin(kit.clock * 40) * t.wobble * S * 0.025;
       const z = Math.round(t.y);
-      turtleSprite.place(t.x + wobble, t.y, z + 2);
-      shadowSprite.show(t.state !== "bask");
+      // In the pond, in front of the frog when nearer than it.
+      const front = t.drawnBelow > 0 && t.y > frog.y ? Math.round(geo.pond.y + geo.pond.ry) + 2 : z + 2;
+      turtleSprite.place(t.x + wobble, t.y + t.drawnBelow, front);
+      shadowSprite.show(t.state !== "bask" && wading() < 0.05);
       shadowSprite.draw(String(q(s, 40)), (ctx) => {
         ellipse(ctx, 0, 0, S * 0.6, S * 0.08);
         ctx.fillStyle = SHADOW;
@@ -1467,9 +1631,76 @@ const Turtle = (() => {
       }
     }
 
+    // The turtle in the water. Above the water's top it is drawn as it is;
+    // under it, squashed up toward the top (SHALLOW) and tinted, the deeper
+    // the more, with nothing of it showing past the pond's edge. Then a
+    // ring of water round it where it goes in, the ring's back half behind
+    // it. In the sprite: the origin is (ax, ay) on the stage, `below`
+    // pixels under the water's top; paint draws the turtle there.
+    function underWater(ctx, S, below, ax, ay, paint) {
+      const { pond, unit } = geo;
+      const top = -below;
+      const reach = unit * 3;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-reach, -reach, reach * 2, reach + top);
+      ctx.clip();
+      paint();
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-reach, top, reach * 2, reach);
+      ctx.clip();
+      ctx.save();
+      ctx.translate(0, top);
+      ctx.scale(1, SHALLOW);
+      ctx.translate(0, -top);
+      paint();
+      ctx.restore();
+      ctx.globalCompositeOperation = "source-atop";
+      const shade = ctx.createLinearGradient(0, top, 0, top + S * 0.3);
+      shade.addColorStop(0, `rgba(${WATER}, 0.5)`);
+      shade.addColorStop(1, `rgba(${WATER}, 0.82)`);
+      ctx.fillStyle = shade;
+      ctx.fillRect(-reach, top, reach * 2, reach);
+      // Erased right out: an opaque fill (the tint would erase only half).
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.fillStyle = "#000";
+      ctx.beginPath();
+      ctx.rect(-reach, top, reach * 2, reach);
+      ctx.ellipse(pond.x - ax, pond.y - ay, pond.rx, pond.ry, 0, 0, TAU);
+      ctx.fill("evenodd");
+      ctx.restore();
+      // The ring, while the water's top crosses it.
+      const show = clamp((S * 0.66 - below) / (S * 0.12), 0, 1);
+      if (show <= 0) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(pond.x - ax, pond.y - ay, pond.rx, pond.ry, 0, 0, TAU);
+      ctx.clip();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.8 * show).toFixed(2)})`;
+      ctx.lineWidth = clamp(S * 0.014, 1.5, 3);
+      ctx.beginPath();
+      ctx.ellipse(0, top, S * 0.6, S * 0.07, 0, 0, Math.PI);
+      ctx.stroke();
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.beginPath();
+      ctx.ellipse(0, top, S * 0.6, S * 0.07, 0, Math.PI, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Where a point of the turtle (yl pixels from its feet) shows on the
+    // stage, sunk `below` into the water: under the water's top, squashed
+    // up toward it.
+    function shownAt(yl, below = turtle.drawnBelow) {
+      const y = below + yl;
+      return turtle.y + (y > 0 ? y * SHALLOW : y);
+    }
+
     function turtleRect() {
       const S = size();
-      return { x: turtle.x + turtle.face * S * 0.12, y: turtle.y - S * 0.34, rx: Math.max(S * 0.72, 46), ry: Math.max(S * 0.42, 40) };
+      return { x: turtle.x + turtle.face * S * 0.12, y: shownAt(-S * 0.34), rx: Math.max(S * 0.72, 46), ry: Math.max(S * 0.42, 40) };
     }
 
     function leafRect() {
@@ -1523,13 +1754,22 @@ const Turtle = (() => {
       }
       turtle.quietSince = kit.clock;
       if (where?.id === "turtle") {
-        if (turtle.state === "peek" || turtle.state === "hide" || turtle.out > 0.4) hide();
+        // Under the water: up it comes.
+        if (turtle.state === "dive" || turtle.state === "under") setState("surface");
+        else if (turtle.state === "peek" || turtle.state === "hide" || turtle.out > 0.4) hide();
         talk();
         return;
       }
       if (turtle.state === "hide" || turtle.state === "peek") return;
       if (where?.id === "leaf" || (leaf.shown && turtle.state === "eat")) {
         if (leaf.shown && leaf.drop === 0 && turtle.state !== "eat") setState("toLeaf", eatingSpot());
+        return;
+      }
+      // The pond: in it goes for a swim (a ring where the finger touched).
+      const { pond } = geo;
+      if (insideEllipse(x, y, pond.x, pond.y, pond.rx, pond.ry)) {
+        ripple(x, y);
+        if (!SWIMMING.includes(turtle.state)) setState("toPond", swimSpot());
         return;
       }
       const S = size();
@@ -1659,6 +1899,10 @@ const Turtle = (() => {
         const at = clampGround(turtle.x, turtle.y);
         turtle.x = at.x;
         turtle.y = at.y;
+        // A new size mid-swim: back on the grass.
+        if (SWIMMING.includes(turtle.state)) turtle.state = "idle";
+        turtle.dive = 0;
+        turtle.drawnBelow = 0;
         if (leaf.shown) {
           leaf.x = clamp(leaf.x, unit * 0.4, W - unit * 0.4);
           leaf.y = clamp(leaf.y, geo.top, geo.bottom);
@@ -1773,6 +2017,11 @@ const Turtle = (() => {
         turtle.neck = 0;
         turtle.peeked = false;
         if (leaf.shown && leaf.drop > 0) leaf.drop = 0;
+        // Out of the pond, onto the grass.
+        if (geo) Object.assign(turtle, clampGround(turtle.x, turtle.y));
+        turtle.dive = 0;
+        turtle.drawnBelow = 0;
+        turtle.wet = 0;
         turtle.state = "idle";
         if (game) endGame(false);
         resultsUntil = 0;
@@ -1785,8 +2034,12 @@ const Turtle = (() => {
         }
       },
       check(name, ...args) {
-        // As if left alone long enough to wander.
-        if (name === "bored") turtle.quietSince = turtle.since = kit.clock - WANDER_AFTER - 1;
+        // As if left alone long enough to wander: off for a walk or (given
+        // "swim") a swim.
+        if (name === "bored") {
+          turtle.quietSince = turtle.since = kit.clock - WANDER_AFTER - 1;
+          turtle.wanderTo = args[0] === "swim" ? "swim" : "walk";
+        }
         // As if the frog were left alone long enough to hop.
         if (name === "frog bored") frog.nextHop = frog.quietSince = kit.clock - FROG_IDLE[1];
         if (name === "frog poses") return frogPosesCutOff();
@@ -1832,12 +2085,13 @@ const Turtle = (() => {
         look: look && { need: look.need, stage: look.stage, size: look.size, shows: { ...look.shows } },
         sky: { cover: sky.cover, sunOut },
         game: game && { score: game.score, fly: fly.shown ? { x: fly.x, y: fly.y, hurry: fly.hurry, leaving: Boolean(fly.leaving) } : null },
+        swim: { wading: wading(), dive: turtle.dive, below: sunk(), drawn: turtle.drawnBelow, spot: swimSpot(), clock: kit.clock },
         rects: { turtle: turtleRect(), leaf: leaf.shown ? leafRect() : null, frog: frogRect(), fly: game && fly.shown ? flyRect() : null },
         geo: { ...geo, pond: { ...geo.pond } },
       } : {}),
     });
   }
 
-  return { create, HIDE_FOR, HIDE_AT_MOST, PEEK_FOR, BITES, BITE_EVERY, CROAK_FOR, HOP_FOR, FROG_IDLE };
+  return { create, HIDE_FOR, HIDE_AT_MOST, PEEK_FOR, BITES, BITE_EVERY, CROAK_FOR, HOP_FOR, FROG_IDLE, UNDER_FOR };
 })();
 if (typeof module !== "undefined") module.exports = Turtle;
