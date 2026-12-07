@@ -36,6 +36,11 @@
       growsBelow: { hunger: 0.85, mud: 0.9 },
       growthDays: 30,
       babySize: 0.62,
+      // It poops in the yard every so often, and a little while after a
+      // meal (unless it pooped not long before). Poops stay on the grass,
+      // piling up to `most`, until they are scooped (the scooper holds
+      // `holds`) and put in the trash.
+      poops: { everyMs: 90 * MINUTE, afterMealMs: 40 * 1000, mealGapMs: 10 * MINUTE, most: 8, holds: 3 },
     },
     turtle: {
       needs: {
@@ -81,8 +86,8 @@
 
   // A new pet is a little hungry, so feeding is the first thing to do.
   function create(kind, now = Date.now()) {
-    const { needs } = rules(kind);
-    return {
+    const { needs, poops } = rules(kind);
+    const state = {
       v: 1,
       kind,
       bornAt: now,
@@ -94,6 +99,24 @@
       // The game's best score.
       best: 0,
     };
+    if (poops) {
+      Object.assign(state, {
+        // On the grass, oldest first: where each is, as fractions across
+        // and down the yard.
+        poops: [],
+        // Come due but not yet on the grass (the scene puts them there).
+        poopsWaiting: 0,
+        // When the next one is due by itself, and after a meal (or 0).
+        poopAt: now + poops.everyMs,
+        mealPoopAt: 0,
+        // When the last one came due (0: never).
+        poopedAt: 0,
+        // In the scooper, and when the yard was last cleaned up (0: never).
+        scooped: 0,
+        cleanedAt: 0,
+      });
+    }
+    return state;
   }
 
   // Saved state can be missing, old, another pet's, or edited by hand. Times
@@ -105,16 +128,39 @@
     const bornAt = saved.bornAt;
     const needs = saved.needs && typeof saved.needs === "object" ? saved.needs : {};
     const caredAt = saved.caredAt && typeof saved.caredAt === "object" ? saved.caredAt : {};
-    return {
+    const updatedAt = Math.max(bornAt, finite(saved.updatedAt, bornAt));
+    const state = {
       v: 1,
       kind,
       bornAt,
-      updatedAt: Math.max(bornAt, finite(saved.updatedAt, bornAt)),
+      updatedAt,
       needs: Object.fromEntries(Object.keys(fresh.needs).map((name) => [name, clamp01(finite(needs[name], fresh.needs[name]))])),
       goodMs: Math.max(0, finite(saved.goodMs, 0)),
       caredAt: Object.fromEntries(Object.keys(fresh.caredAt).map((name) => [name, Math.max(0, finite(caredAt[name], 0))])),
       best: Math.max(0, Math.floor(finite(saved.best, 0))),
     };
+    const rule = rules(kind).poops;
+    if (rule) {
+      // A save from before there were poops starts the clock from its last
+      // update, so the ones due since then come at once.
+      const latest = Math.max(updatedAt, now);
+      const count = (value, most) => Math.max(0, Math.min(most, Math.floor(finite(value, 0))));
+      const poops = (Array.isArray(saved.poops) ? saved.poops : [])
+        .filter((one) => one && typeof one === "object" && Number.isFinite(one.x) && Number.isFinite(one.y))
+        .slice(0, rule.most)
+        .map((one) => ({ x: clamp01(one.x), y: clamp01(one.y) }));
+      Object.assign(state, {
+        poops,
+        poopsWaiting: count(saved.poopsWaiting, rule.most - poops.length),
+        // Never further off than one wait from now (an edited save).
+        poopAt: Math.min(finite(saved.poopAt, updatedAt + rule.everyMs), latest + rule.everyMs),
+        mealPoopAt: Math.max(0, Math.min(finite(saved.mealPoopAt, 0), latest + rule.afterMealMs)),
+        poopedAt: Math.max(0, finite(saved.poopedAt, 0)),
+        scooped: count(saved.scooped, rule.holds),
+        cleanedAt: Math.max(0, finite(saved.cleanedAt, 0)),
+      });
+    }
+    return state;
   }
 
   function cared(state) {
@@ -138,8 +184,69 @@
       });
       left -= step;
     }
+    poopsDue(state, now);
     state.updatedAt = now;
     return state;
+  }
+
+  // The poops that came due by now join the waiting ones, as many as the
+  // yard has room for. Each one, the meal's or the clock's, starts the
+  // clock again and does away with a meal's still to come.
+  function poopsDue(state, now) {
+    const rule = rules(state.kind).poops;
+    if (!rule) return;
+    const room = () => rule.most - state.poops.length - state.poopsWaiting;
+    if (state.mealPoopAt > 0 && state.mealPoopAt <= now && state.mealPoopAt < state.poopAt) {
+      if (room() > 0) state.poopsWaiting += 1;
+      state.poopedAt = state.mealPoopAt;
+      state.poopAt = state.mealPoopAt + rule.everyMs;
+      state.mealPoopAt = 0;
+    }
+    if (state.poopAt <= now) {
+      const times = Math.floor((now - state.poopAt) / rule.everyMs) + 1;
+      state.poopsWaiting += Math.max(0, Math.min(times, room()));
+      state.poopedAt = state.poopAt + (times - 1) * rule.everyMs;
+      state.poopAt += times * rule.everyMs;
+      state.mealPoopAt = 0;
+    }
+  }
+
+  // A meal was eaten: a poop comes a little while later, unless one is
+  // already on its way or it pooped not long ago. True if one is coming.
+  function ate(state, now = Date.now()) {
+    const rule = rules(state.kind).poops;
+    if (!rule || state.mealPoopAt > 0 || state.poopsWaiting > 0) return false;
+    if (state.poopedAt > 0 && now - state.poopedAt < rule.mealGapMs) return false;
+    state.mealPoopAt = now + rule.afterMealMs;
+    return true;
+  }
+
+  // A waiting poop lands on the grass at (x, y), fractions across and down
+  // the yard. False when none is waiting.
+  function placePoop(state, x, y) {
+    if (!state.poopsWaiting) return false;
+    state.poopsWaiting -= 1;
+    state.poops.push({ x: clamp01(x), y: clamp01(y) });
+    return true;
+  }
+
+  // The poop at index goes into the scooper, if it has room.
+  function scoop(state, index) {
+    const rule = rules(state.kind).poops;
+    if (!rule || state.scooped >= rule.holds || !state.poops[index]) return false;
+    state.poops.splice(index, 1);
+    state.scooped += 1;
+    return true;
+  }
+
+  // The scooper is emptied into the trash: how many went in. The yard is
+  // clean when none are left on it or still to come.
+  function trash(state, now = Date.now()) {
+    const count = state.scooped || 0;
+    if (!count) return 0;
+    state.scooped = 0;
+    if (!state.poops.length && !state.poopsWaiting) state.cleanedAt = now;
+    return count;
   }
 
   function showing(state, name) {
@@ -191,10 +298,17 @@
       ageDays: Math.max(0, Math.floor((now - state.bornAt) / DAY)),
       // Seen to in the last few minutes, by need.
       just: Object.fromEntries(Object.entries(state.caredAt).map(([name, at]) => [name, at > 0 && now - at < JUST_MS && now >= at])),
+      // Poops on the grass, in the scooper, and the yard just cleaned up.
+      poops: state.poops ? state.poops.length : 0,
+      scooped: state.scooped || 0,
+      cleaned: Boolean(state.poops) && !state.poops.length && state.cleanedAt > 0 && now - state.cleanedAt < JUST_MS && now >= state.cleanedAt,
     };
   }
 
-  const api = { KINDS, DAY, HOUR, MINUTE, JUST_MS, create, restore, advance, showing, need, help, relieve, add, cared, goodDays, looks };
+  const api = {
+    KINDS, DAY, HOUR, MINUTE, JUST_MS, create, restore, advance, showing, need, help, relieve, add, cared, goodDays, looks,
+    ate, placePoop, scoop, trash,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else globalScope.PetCare = api;
 })(typeof globalThis === "undefined" ? window : globalThis);

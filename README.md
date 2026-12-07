@@ -203,7 +203,7 @@ The videos come from this YouTube playlist:
     miss: a bone stays as dug however long it waits, each bone takes a dig
     more every second one, and the game ends 7 s after the last dig. The care
     buttons step aside during a game, and leaving the tab ends it quietly.
-  - The pets' 151 lines are recorded in Randy's voice in `audio/puppy/`,
+  - The pets' 160 lines are recorded in Randy's voice in `audio/puppy/`,
     `audio/turtle/` and `audio/kittens/`. Change or add a line in
     `pet-talk.js`, then run
     `../ChannelKnowledgeBase/.venv/bin/python scripts/build-pet-voice.py` to
@@ -240,7 +240,24 @@ The videos come from this YouTube playlist:
     never on the bowl or under the puppy): each tap or rub on
     it is a dig that throws up earth and brings the bone up a step (three
     digs for the first), the puppy runs over to dig with you, and it pops
-    out with a point.
+    out with a point. It poops: every hour and a half, and 40 s after a meal
+    (unless it pooped in the last ten minutes), it trots to a clear bit of
+    grass, squats with its eyes screwed up and a little shiver, and a poop
+    plops out behind it ("Uh oh! The puppy made a poop!"). Poops stay on the
+    grass until they are cleaned up, and the ones that came while no one was
+    there are waiting when the tab opens, up to eight, spread over the yard
+    where they can be seen and tapped: never in the bowl, behind the puppy or
+    under the ball (a poop in front of the ball takes the tap, not the
+    ball). A pooper scooper leans on a green trash can at the
+    back of the yard: drag it over poops and it scoops them up (three at
+    most; full, the can's lid lifts and Randy says "Put the poop in the
+    trash!"), then let go over the can and it tips them in, the lid clanking
+    shut; let go anywhere else and it goes back to the can with what it
+    holds. Or tap a poop and the scooper fetches it, and tap the can (or the
+    full scooper) to empty it. A clean yard is cheered ("The yard is all
+    clean!"). While poop waits, the scooper hops now and then; while it holds
+    some, the can's lid lifts. What is on the grass and in the scooper is
+    saved, and a tap on the puppy talks about it too.
   - **Turtle** (`turtle.js`): a turtle in a garden by a pond. It peeks out
     when the tab opens. Tap it and it pulls into its shell, then peeks out
     again (however much it is tapped, out within 3.5 s); stroke its shell and
@@ -1257,9 +1274,13 @@ a new pet hungry first, each need at its own pace, a puppy muddy within the
 hour and wanting a bath after six, one shown at a time in
 order with what helps, growth only with care and about 90% by its time, a
 clock set back, a year's catch-up at most, saves coming back exactly and bad
-ones starting afresh) and what they say (`tests/pet-talk.test.js`: every line
-recorded, age wording, needs every other tap, no line twice in a row over
-3000 random taps per pet). It also includes the cut geometry: shared cuts, flat
+ones starting afresh; the puppy's poops every hour and a half piling up to
+eight while away, the same in small steps as in one, one 40 s after a meal
+but not after a recent poop and never two at once, three to a scooper, the
+yard clean only with none left, and odd saved poops mended) and what they
+say (`tests/pet-talk.test.js`: every line recorded, age wording, needs every
+other tap, poop to scoop, poop in the scooper and a clean yard talked about,
+no line twice in a row over 3000 random taps per pet). It also includes the cut geometry: shared cuts, flat
 borders, knob size, and that every knob's head is wider than its neck. It also
 sweeps the layout solver across screen sizes, and checks the puzzle deck and
 that every puzzle picture has its art and name recording.
@@ -1442,7 +1463,38 @@ water waiting for a resting finger, no washing, no leaps, a hose never put
 away, clean running, dirt only past half, the oldest finger aiming, the
 splash cut off at the edge, squashed buttons and the old slow mud) are each
 caught.
-`ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint` runs
+`poop` checks the puppy's poops. A puppy left ten hours has six on the grass
+when it is opened, and one left three days a yardful of eight: there at once
+(not popping in, no squatting), each in the yard, clear of the bowl, at
+least 0.3 units from the next, drawn and saved, and the scooper hops now and
+then as a hint. A meal brings one 40 s later: the puppy trots to a clear
+spot, squats for over a second and leaves it right behind it, with a plop
+and a line from Randy. Dragged, the scooper stays where it was under the
+finger, scoops the poops it passes over (three at most; asked for a fourth,
+the can calls and Randy says where they go), opens the can's lid when held
+over it and tips them in when let go there; let go anywhere else, it goes
+back to the can still holding them, through a reload, and the can's lid
+lifts now and then as a hint. Tapped, a poop sends the scooper for it and
+the can sends it to tip them in, and a clean yard is cheered; a tap on the
+full scooper empties it; leaving in the middle of a tip finishes it; in a
+game the scooper stays put. Sixty spots the picker would choose in a fresh
+yard are all clear of the puppy, the ball and the bowl; a poop in front of
+the ball (within its wide reach) is tapped and fetched with the ball left
+alone, one under the ball is the ball's, and one behind the puppy is the
+puppy's until it moves off. On every screen the can, the scooper and a poop
+fit their canvases, the can and the scooper sit on the stage clear of the
+game's button, and a yardful is laid out as above (the picker takes the
+roomiest of 150 clear spots: with 20, a tiny phone's yardful came closer
+than 0.3 units in 9 of 25 yards). Thirty-five faults planted
+one at a time in a copy of the site (among them one poop for a long time
+away, no limit to a yardful, the scooper's load forgotten, no meal poop, no
+squat, the poop in front of it, poops in a heap, in the bowl, behind the
+puppy or under the ball, the ball taking a poop in front of it, no hints, the
+scooper jumping to the finger, a full scooper going unsaid, the lid shut over
+the can, taps that do nothing, a tip lost on leaving, the scooper picked up
+in a game and the scooper cut off) are each caught, by this part or the
+unit tests.
+`ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,poop,markings,hose,hose-fit,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

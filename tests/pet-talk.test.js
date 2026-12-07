@@ -116,3 +116,26 @@ test("no line comes twice in a row however the pet changes between taps", () => 
     }
   }
 });
+
+test("the puppy talks about its poops: to scoop, to put in the trash, and the yard all clean", () => {
+  const puppy = PetCare.create("puppy", T0);
+  PetCare.relieve(puppy, "hunger", 1, T0);
+  puppy.poopsWaiting = 2;
+  PetCare.placePoop(puppy, 0.2, 0.2);
+  PetCare.placePoop(puppy, 0.6, 0.6);
+  assert.deepEqual(factsFor(puppy, T0).status.map((fact) => fact.key), ["poopy"], "poop on the grass");
+  assert.ok(!factsFor(puppy, T0).about.some((fact) => fact.key === "happy"));
+  PetCare.scoop(puppy, 0);
+  assert.deepEqual(factsFor(puppy, T0).status.map((fact) => fact.key), ["poopy", "trash"], "and some in the scooper");
+  PetCare.scoop(puppy, 0);
+  assert.deepEqual(factsFor(puppy, T0).status.map((fact) => fact.key), ["trash"]);
+  PetCare.trash(puppy, T0);
+  const facts = factsFor(puppy, T0 + 1000);
+  assert.deepEqual(facts.status, []);
+  assert.deepEqual(facts.about.map((fact) => fact.key), ["ate", "tidy", "happy", "self", "hello"], "the yard is all clean");
+  // As it poops, it is said.
+  assert.equal(PetTalk.LINES.puppy.pooped.length, 2);
+  for (const key of ["pooped", "poopy", "trash", "tidy"]) {
+    for (const line of PetTalk.LINES.puppy[key]) assert.match(line.text, /poop|trash|clean/i, line.id);
+  }
+});

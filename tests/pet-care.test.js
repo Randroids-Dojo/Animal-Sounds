@@ -141,3 +141,125 @@ test("a save comes back exactly, and a bad one starts a new pet", () => {
   assert.equal(mended.best, 3);
   assert.equal(mended.goodMs, 0);
 });
+
+const POOPS = PetCare.KINDS.puppy.poops;
+
+test("a puppy poops every so often, and poops pile up while no one cleans them, to a yardful", () => {
+  const puppy = PetCare.create("puppy", T0);
+  assert.deepEqual([puppy.poops, puppy.poopsWaiting, puppy.scooped], [[], 0, 0], "a new puppy has none");
+  PetCare.advance(puppy, T0 + POOPS.everyMs - 1000);
+  assert.equal(puppy.poopsWaiting, 0, "not before its time");
+  PetCare.advance(puppy, T0 + POOPS.everyMs);
+  assert.equal(puppy.poopsWaiting, 1, "one when it is due");
+  assert.equal(puppy.poopedAt, T0 + POOPS.everyMs);
+  assert.equal(puppy.poopAt, T0 + 2 * POOPS.everyMs, "and the next one after another wait");
+  // Ten hours away: one every hour and a half.
+  const away = PetCare.create("puppy", T0);
+  PetCare.advance(away, T0 + 10 * HOUR);
+  assert.equal(away.poopsWaiting, Math.floor((10 * HOUR) / POOPS.everyMs), "ten hours' worth");
+  assert.equal(away.poopAt, T0 + (Math.floor((10 * HOUR) / POOPS.everyMs) + 1) * POOPS.everyMs, "the clock keeps time");
+  // Days away: the yard fills and no more come, also counting ones already
+  // on the grass.
+  const days = PetCare.create("puppy", T0);
+  PetCare.advance(days, T0 + 3 * DAY);
+  assert.equal(days.poopsWaiting, POOPS.most, "a yardful at most");
+  for (let k = 0; k < 3; k += 1) PetCare.placePoop(days, 0.5, 0.5);
+  PetCare.advance(days, T0 + 6 * DAY);
+  assert.equal(days.poops.length + days.poopsWaiting, POOPS.most, "never more than a yardful");
+  // Small steps add up the same as one big one.
+  const steps = PetCare.create("puppy", T0);
+  for (let t = T0; t <= T0 + 10 * HOUR; t += 7 * MINUTE) PetCare.advance(steps, t);
+  PetCare.advance(steps, T0 + 10 * HOUR);
+  assert.equal(steps.poopsWaiting, away.poopsWaiting);
+  // A clock that goes back brings none.
+  const back = PetCare.create("puppy", T0 + DAY);
+  PetCare.advance(back, T0);
+  assert.equal(back.poopsWaiting, 0);
+});
+
+test("a meal brings a poop a little while later, unless one came not long ago", () => {
+  const puppy = PetCare.create("puppy", T0);
+  assert.equal(PetCare.ate(puppy, T0), true, "a meal: one is on its way");
+  assert.equal(puppy.mealPoopAt, T0 + POOPS.afterMealMs);
+  assert.equal(PetCare.ate(puppy, T0 + 1000), false, "a second meal does not bring a second one");
+  PetCare.advance(puppy, T0 + POOPS.afterMealMs - 1);
+  assert.equal(puppy.poopsWaiting, 0);
+  PetCare.advance(puppy, T0 + POOPS.afterMealMs);
+  assert.equal(puppy.poopsWaiting, 1, "there it is");
+  assert.equal(puppy.mealPoopAt, 0);
+  assert.equal(puppy.poopAt, T0 + POOPS.afterMealMs + POOPS.everyMs, "and the clock starts again from it");
+  // Pooped just now, or one waiting: a meal brings none.
+  assert.equal(PetCare.ate(puppy, T0 + POOPS.afterMealMs + MINUTE), false, "one waiting");
+  PetCare.placePoop(puppy, 0.2, 0.3);
+  assert.equal(PetCare.ate(puppy, T0 + POOPS.afterMealMs + MINUTE), false, "pooped a minute ago");
+  assert.equal(PetCare.ate(puppy, T0 + POOPS.afterMealMs + POOPS.mealGapMs), true, "a while after, it does");
+  // The clock's poop coming first does away with a meal's still to come.
+  const both = PetCare.create("puppy", T0);
+  PetCare.ate(both, T0 + POOPS.everyMs - 10 * 1000);
+  PetCare.advance(both, T0 + POOPS.everyMs + POOPS.afterMealMs);
+  assert.equal(both.poopsWaiting, 1, "one poop, not two");
+  assert.equal(both.mealPoopAt, 0);
+  // Other pets do not poop.
+  const turtle = PetCare.create("turtle", T0);
+  assert.equal(PetCare.ate(turtle, T0), false);
+  PetCare.advance(turtle, T0 + 3 * DAY);
+  assert.equal(turtle.poops, undefined);
+  assert.equal(PetCare.looks(turtle, T0 + 3 * DAY).poops, 0);
+});
+
+test("poops are scooped three at a time and the yard is clean once they are all in the trash", () => {
+  const puppy = PetCare.create("puppy", T0);
+  PetCare.advance(puppy, T0 + 6 * POOPS.everyMs);
+  assert.equal(PetCare.placePoop(puppy, 1.4, -0.2), true);
+  assert.deepEqual(puppy.poops[0], { x: 1, y: 0 }, "kept in the yard");
+  while (puppy.poopsWaiting) PetCare.placePoop(puppy, 0.1 * puppy.poops.length, 0.5);
+  assert.equal(PetCare.placePoop(puppy, 0.5, 0.5), false, "none left to place");
+  assert.equal(puppy.poops.length, 6);
+  const second = puppy.poops[1];
+  assert.equal(PetCare.scoop(puppy, 1), true);
+  assert.ok(!puppy.poops.includes(second), "the one scooped is off the grass");
+  assert.equal(PetCare.scoop(puppy, 0), true);
+  assert.equal(PetCare.scoop(puppy, 0), true);
+  assert.equal(puppy.scooped, POOPS.holds);
+  assert.equal(PetCare.scoop(puppy, 0), false, "the scooper is full");
+  assert.equal(PetCare.scoop(puppy, 99), false, "no such poop");
+  let look = PetCare.looks(puppy, T0 + DAY);
+  assert.deepEqual([look.poops, look.scooped, look.cleaned], [3, 3, false]);
+  assert.equal(PetCare.trash(puppy, T0 + DAY), 3, "three in the trash");
+  assert.equal(puppy.cleanedAt, 0, "poop still on the grass: not clean");
+  assert.equal(PetCare.trash(puppy, T0 + DAY), 0, "an empty scooper puts nothing in");
+  for (let k = 0; k < 3; k += 1) PetCare.scoop(puppy, 0);
+  assert.equal(PetCare.trash(puppy, T0 + DAY + MINUTE), 3);
+  assert.equal(puppy.cleanedAt, T0 + DAY + MINUTE, "all gone: clean");
+  look = PetCare.looks(puppy, T0 + DAY + 2 * MINUTE);
+  assert.deepEqual([look.poops, look.scooped, look.cleaned], [0, 0, true]);
+  assert.equal(PetCare.looks(puppy, T0 + DAY + MINUTE + PetCare.JUST_MS).cleaned, false, "only for a while");
+});
+
+test("saved poops come back as they were, and odd ones are mended", () => {
+  const puppy = PetCare.create("puppy", T0);
+  PetCare.advance(puppy, T0 + 4 * HOUR);
+  PetCare.placePoop(puppy, 0.25, 0.75);
+  PetCare.scoop(puppy, 0);
+  PetCare.ate(puppy, T0 + 4 * HOUR);
+  const again = PetCare.restore("puppy", JSON.parse(JSON.stringify(puppy)), T0 + 4 * HOUR);
+  assert.deepEqual(again, puppy);
+  const later = T0 + DAY;
+  const mended = PetCare.restore("puppy", {
+    v: 1, kind: "puppy", bornAt: T0, updatedAt: later,
+    poops: [{ x: 2, y: -1 }, null, { x: "a", y: 0 }, ...Array.from({ length: 12 }, () => ({ x: 0.5, y: 0.5 }))],
+    poopsWaiting: 5.5, scooped: 9, poopAt: later + 30 * DAY, mealPoopAt: -4, poopedAt: "x", cleanedAt: -1,
+  }, later);
+  assert.equal(mended.poops.length, POOPS.most, "a yardful at most");
+  assert.deepEqual(mended.poops[0], { x: 1, y: 0 });
+  assert.equal(mended.poopsWaiting, 0, "no room for more");
+  assert.equal(mended.scooped, POOPS.holds);
+  assert.equal(mended.poopAt, later + POOPS.everyMs, "never more than one wait away");
+  assert.deepEqual([mended.mealPoopAt, mended.poopedAt, mended.cleanedAt], [0, 0, 0]);
+  // A save from before there were poops: the ones due since its last update
+  // come at once.
+  const old = PetCare.restore("puppy", { v: 1, kind: "puppy", bornAt: T0, updatedAt: T0, needs: { hunger: 0.2, mud: 0, play: 0 } }, T0 + 5 * HOUR);
+  assert.deepEqual([old.poops, old.poopsWaiting, old.poopAt], [[], 0, T0 + POOPS.everyMs]);
+  PetCare.advance(old, T0 + 5 * HOUR);
+  assert.equal(old.poopsWaiting, Math.floor((5 * HOUR) / POOPS.everyMs));
+});

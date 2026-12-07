@@ -2970,6 +2970,24 @@ const petSounds = {
     // A bone pokes up, and each dig at it scoops out a little earth.
     pop: () => tone("sine", 300, 700, 0.09, 0.05),
     scoop: () => noise(0.07, 0.06, { filter: "lowpass", frequency: 800 + Math.random() * 300 }),
+    // A poop lands (a soft, wet plop), the scooper scrapes one up, the
+    // trash can's lid lifts, and the poops thud in and the lid clanks shut.
+    plop: () => {
+      tone("sine", 260, 85, 0.13, 0.09);
+      noise(0.06, 0.035, { filter: "lowpass", frequency: 600 });
+      tone("sine", 520, 880, 0.05, 0.025, 0.1);
+    },
+    scrape: () => {
+      noise(0.12, 0.045, { filter: "bandpass", frequency: 2300 + Math.random() * 400, q: 1.4 });
+      tone("triangle", 700, 1050, 0.07, 0.025, 0.08);
+    },
+    lid: () => tone("triangle", 820, 1150, 0.07, 0.03),
+    trash: () => {
+      tone("sine", 150, 70, 0.16, 0.08);
+      noise(0.08, 0.03, { filter: "lowpass", frequency: 500 });
+      tone("triangle", 1180, 1120, 0.28, 0.03, 0.12);
+      tone("triangle", 1770, 1700, 0.2, 0.015, 0.12);
+    },
   },
   turtle: {
     hide: () => {

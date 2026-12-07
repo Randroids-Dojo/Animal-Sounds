@@ -67,6 +67,12 @@
 //   nothing over its front rim or sides, a full bowl filled and heaped over
 //   the rim, under two thirds full down in the bowl, less with every bite,
 //   and the bowl's inside showing as it empties.
+// - poop: the poops that came while no one was here are on the grass at
+//   once (spread out, clear of the bowl, a yardful at most); a meal brings
+//   one, squatted for and left behind the puppy; the scooper, dragged or
+//   sent by taps, scoops three at most and tips them into the can; its load
+//   survives a reload and a tip finishes on leaving; nothing cut off or in
+//   the game's way on any screen.
 // - markings: close-ups of the puppy (standing, sitting, on its back), the
 //   mother cat, a kitten (sitting, drinking, asleep), the turtle and the
 //   frog (sitting, leaping): every patch of a marking colour (spots, socks,
@@ -103,6 +109,7 @@
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
+const PetCare = require("../pet-care.js");
 
 const BASE = process.argv[2] || "http://127.0.0.1:8642";
 const BAND = 48;
@@ -2439,6 +2446,393 @@ async function busyRedraws(browser, uncapped) {
   return out;
 }
 
+// The puppy's poops: they pile up while no one is here, it squats and
+// leaves one when one comes due (and a while after a meal), and the scooper
+// scoops them (dragged over them, or sent by a tap) and tips them into the
+// trash can.
+const PUPPY_KEY = "animal-sounds-puppy-v1";
+const KIOSK = { label: "kiosk", width: 602, height: 1007 };
+
+// A puppy last seen `hours` ago with its next poop due an hour and a half
+// after that, as the page that saved it would have left it.
+function agedPuppy(hours) {
+  return (context) => context.addInitScript(([key, ago]) => {
+    if (sessionStorage.getItem("aged")) return;
+    sessionStorage.setItem("aged", "1");
+    const now = Date.now();
+    localStorage.setItem(key, JSON.stringify({
+      v: 1, kind: "puppy", bornAt: now - ago - 60000, updatedAt: now - ago, needs: { hunger: 0, mud: 0, play: 0 },
+      goodMs: 0, caredAt: { hunger: 0, mud: 0, play: 0 }, best: 0,
+      poops: [], poopsWaiting: 0, poopAt: now - ago + 90 * 60000, mealPoopAt: 0, poopedAt: 0, scooped: 0, cleanedAt: 0,
+    }));
+  }, [PUPPY_KEY, hours * 3600 * 1000]);
+}
+
+const saved = (t) => t.page.evaluate((key) => JSON.parse(localStorage.getItem(key)), PUPPY_KEY);
+
+// Poops on the grass where they should be: in the yard, clear of the bowl,
+// spread out, each drawn.
+async function assertPoopsLaidOut(t, label, state) {
+  const L = state.geo.unit;
+  const area = state.poopArea;
+  for (const one of state.poops) {
+    assert.ok(one.x >= area.left - 0.5 && one.x <= area.right + 0.5 && one.y >= area.top - 0.5 && one.y <= area.bottom + 0.5, `${label}: in the yard ${JSON.stringify(one)}`);
+    const bowl = state.rects.bowl;
+    assert.ok(((one.x - bowl.x) / bowl.rx) ** 2 + ((one.y - L * 0.06 - bowl.y) / bowl.ry) ** 2 > 1, `${label}: not in the bowl ${JSON.stringify(one)}`);
+  }
+  let closest = Infinity;
+  state.poops.forEach((a, i) => state.poops.slice(i + 1).forEach((b) => { closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y)); }));
+  if (state.poops.length > 1) assert.ok(closest >= L * 0.3, `${label}: spread out (closest two ${Math.round(closest)} px, unit ${Math.round(L)})`);
+  // Each one on the stage: a shown sprite with ink in it.
+  const drawn = await t.page.evaluate(() => [...document.querySelectorAll("#puppy-screen .pet-sprite.poop")].filter((canvas) => !canvas.hidden).map((canvas) => {
+    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+    let inked = 0;
+    for (let k = 3; k < data.length; k += 4) if (data[k] > 200) inked += 1;
+    return inked;
+  }));
+  assert.equal(drawn.length, state.poops.length, `${label}: each poop is shown`);
+  drawn.forEach((inked) => assert.ok(inked > 60, `${label}: each poop is drawn (${inked} px)`));
+}
+
+// Taps a point on something (the poop nearest a spot, the can or the
+// scooper) where the tap lands on it, not on the puppy in front of it,
+// sending the puppy away first if it covers it.
+async function tapOn(t, find, press = null) {
+  const hitAt = (x, y) => t.page.evaluate(([px, py]) => petBoards.puppy.check("hit", px, py), [x, y]);
+  const seen = [];
+  for (let tries = 0; tries < 3; tries += 1) {
+    const state = await t.debug();
+    const { r, wants } = find(state);
+    seen.push({ r, hits: [], puppy: state.rects.puppy, ball: state.rects.ball, scooper: { ...state.rects.scooper, mode: state.scooper.mode }, state: state.state });
+    for (const [dx, dy] of [[0, 0], [0, 0.6], [0.6, 0], [-0.6, 0], [0, -0.6], [0.5, 0.5], [-0.5, 0.5]]) {
+      const x = r.x + dx * (r.r ?? r.rx);
+      const y = r.y + dy * (r.r ?? r.ry);
+      const hit = await hitAt(x, y);
+      seen[tries].hits.push(hit?.id ?? null);
+      if (wants(hit)) {
+        if (press) return { state, point: { x, y } };
+        await t.tap(t.at(state, x, y));
+        return null;
+      }
+    }
+    // Covered: a tap on bare grass sends the puppy there, the clear spot
+    // furthest from what is to be tapped. (On a narrow stage no spot is a
+    // whole unit away from it, so none is ruled out for being too close.)
+    const { geo } = state;
+    const spots = [0.1, 0.5, 0.9].map((f) => geo.left + (geo.right - geo.left) * f)
+      .flatMap((x) => [0.1, 0.5, 0.9].map((f) => ({ x, y: geo.top + (geo.bottom - geo.top) * f })))
+      .sort((a, b) => Math.hypot(b.x - r.x, b.y - r.y) - Math.hypot(a.x - r.x, a.y - r.y));
+    for (const spot of spots) {
+      if (!(await hitAt(spot.x, spot.y))) {
+        await t.tap(t.at(state, spot.x, spot.y));
+        break;
+      }
+    }
+    await wait(1500);
+  }
+  throw new Error(`nothing to tap: ${JSON.stringify(seen)}`);
+}
+
+function tapPoop(t, spot) {
+  return tapOn(t, (state) => {
+    let index = -1;
+    state.poops.forEach((one, k) => {
+      if (index < 0 || Math.hypot(one.x - spot.x, one.y - spot.y) < Math.hypot(state.poops[index].x - spot.x, state.poops[index].y - spot.y)) index = k;
+    });
+    assert.ok(index >= 0, "a poop to tap");
+    return { r: state.rects.poops[index], wants: (hit) => hit?.id === "poop" && hit.index === index };
+  });
+}
+
+const tapCan = (t) => tapOn(t, (state) => ({ r: state.rects.can, wants: (hit) => hit?.id === "can" }));
+const tapScooper = (t) => tapOn(t, (state) => ({ r: state.rects.scooper, wants: (hit) => hit?.id === "scooper" }));
+// Where a finger can take hold of the scooper (stage pixels), and the
+// state then.
+// Taken just after a hint's hop, so none starts before the finger lands.
+async function scooperGrip(t) {
+  await t.until("a hint hop", (value) => value.scooper.lift > 0, 7000);
+  await t.until("the hop over", (value) => value.scooper.lift === 0, 1500);
+  return tapOn(t, (state) => ({ r: state.rects.scooper, wants: (hit) => hit?.id === "scooper" }), true);
+}
+
+async function checkPoops(browser) {
+  const L0 = PetCare.KINDS.puppy.poops;
+
+  // Away for ten hours, then for three days: the poops that came are on the
+  // grass at once (no squatting), as many as came, a yardful at most.
+  for (const [hours, count] of [[10, Math.floor((10 * 60) / 90)], [72, L0.most]]) {
+    const t = await openPets(browser, KIOSK, "puppy", agedPuppy(hours));
+    const state = await t.until(`${hours} h away: the poops are there`, (value) => value.poops?.length === count && value.poopCare.waiting === 0, 3000);
+    assert.ok(state.poops.every((one) => !one.fresh), `${hours} h: there already, not popping in`);
+    assert.ok(!["toPoop", "poop"].includes(state.state), `${hours} h: no squatting for the ones that came while away`);
+    await assertPoopsLaidOut(t, `${hours} h away`, state);
+    const kept = await saved(t);
+    assert.equal(kept.poops.length, count, `${hours} h: saved on the grass`);
+    assert.equal(kept.poopsWaiting, 0);
+    // The scooper hops now and then while poop waits.
+    await t.until(`${hours} h: the scooper hops as a hint`, (value) => value.scooper.lift > 0, 7000);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+
+  const t = await openPets(browser, KIOSK, "puppy");
+  let state = await t.debug();
+  assert.equal(state.poops.length, 0, "a new puppy has not pooped");
+  assert.deepEqual(await t.page.evaluate(() => petBoards.puppy.check("poop-art")), [], "the can, the scooper and a poop fit their canvases");
+  // The scooper leans on the can, at the back of the yard on the left.
+  assert.equal(state.scooper.mode, "rest");
+  assert.ok(state.can.x < state.geo.width * 0.3 && state.can.y < state.geo.top, `the can at the back on the left ${JSON.stringify(state.can)}`);
+  assert.ok(Math.abs(state.scooper.x - state.can.x) < state.can.w * 1.2 && Math.abs(state.scooper.y - state.can.y) < state.can.w * 0.3, "the scooper by the can");
+
+  // A meal: a poop comes a while later. Brought forward, the puppy trots to
+  // a clear spot, squats, and leaves it behind it.
+  await t.page.evaluate(() => petBoards.puppy.action("feed"));
+  state = await t.until("it eats up", (value) => value.bowl.kibble === 0 && value.state === "idle", 12000);
+  const now = await t.page.evaluate(() => Date.now());
+  assert.ok(Math.abs(state.poopCare.mealPoopAt - (now + L0.afterMealMs)) < 3000, `a poop is coming after the meal (${state.poopCare.mealPoopAt - now} ms)`);
+  await t.clearSounds();
+  await t.page.evaluate(() => { window.spokenLog.length = 0; });
+  await t.page.evaluate(() => petBoards.puppy.check("poop-due", { inMs: 3600000, mealInMs: 0 }));
+  state = await t.until("off it goes to poop", (value) => value.state === "toPoop", 4000);
+  state = await t.until("it squats", (value) => value.state === "poop", 6000);
+  const squatAt = Date.now();
+  const face = state.puppy.face;
+  state = await t.until("plop", (value) => value.poops.length === 1, 4000);
+  const squat = Date.now() - squatAt;
+  assert.ok(squat >= 1100, `a squat first (${squat} ms)`);
+  const poop = state.poops[0];
+  const s = state.geo.unit * state.look.size;
+  assert.ok(poop.fresh, "it pops as it lands");
+  assert.ok(Math.sign(poop.x - state.puppy.x) === -face || Math.abs(poop.x - state.puppy.x) < 2, `behind it (poop ${Math.round(poop.x)}, puppy ${Math.round(state.puppy.x)} facing ${face})`);
+  assert.ok(Math.abs(poop.x - state.puppy.x) < s * 0.9 && Math.abs(poop.y - state.puppy.y) < s * 0.2, "right behind it");
+  assert.ok((await t.sounds()).includes("puppy.plop"), "a plop");
+  await t.page.waitForFunction(() => window.spokenLog.some((line) => /audio\/puppy\/pooped-\d\.mp3/.test(line)), null, { timeout: 2000 });
+  state = await t.until("it trots off", (value) => !["toPoop", "poop"].includes(value.state), 2000);
+  assert.equal(state.poopCare.mealPoopAt, 0, "that was the meal's");
+  assert.equal((await saved(t)).poops.length, 1, "saved");
+  await assertPoopsLaidOut(t, "after the plop", state);
+
+  // Dragged: the scooper stays where it was under the finger, scoops the
+  // poops it passes over (three at most), and opens the can's lid when it
+  // comes over it full.
+  await t.page.evaluate(() => petBoards.puppy.check("poops", 3));
+  await t.page.evaluate(() => recordInteraction());
+  await wait(300);
+  assert.equal((await t.debug()).poops.length, 4);
+  const pan = (value) => ({ x: value.scooper.x, y: value.scooper.y });
+  let held = await scooperGrip(t);
+  state = held.state;
+  const grip = held.point;
+  const down = t.at(state, grip.x, grip.y);
+  const offset = { x: state.scooper.x - grip.x, y: state.scooper.y - grip.y };
+  const fingerFor = (point) => t.at(state, point.x - offset.x, point.y - offset.y);
+  // Sorted so the drag goes from the back of the yard to the front.
+  const order = state.poops.map((one) => ({ ...one })).sort((a, b) => a.y - b.y);
+  await t.clearSounds();
+  await t.page.evaluate(() => { window.spokenLog.length = 0; });
+  await t.press(4, down);
+  let finger = down;
+  const passes = [];
+  for (const one of order) {
+    const next = fingerFor(one);
+    await t.glide(4, t.line(finger, next, 14), 16);
+    finger = next;
+    await wait(80);
+    const value = await t.debug();
+    passes.push(value.poopCare.scooped);
+    // The pan stays where it was under the finger.
+    const expected = { x: finger.x - value.origin.left + offset.x, y: finger.y - value.origin.top + offset.y };
+    assert.ok(Math.hypot(pan(value).x - expected.x, pan(value).y - expected.y) < 3, `the scooper stays under the finger (${JSON.stringify(pan(value))} vs ${JSON.stringify(expected)})`);
+    assert.equal(value.scooper.mode, "held");
+  }
+  // (A poop on the way to the next may be scooped early.)
+  passes.forEach((count, k) => assert.ok(count >= Math.min(k + 1, 3) && count <= 3, `it scoops each it passes over, three at most: ${passes}`));
+  state = await t.until("three in the pan", (value) => value.scooper.load === 3, 1000);
+  assert.equal(state.poops.length, 1, "the fourth stays on the grass");
+  assert.equal((await t.sounds()).filter((one) => one === "puppy.scrape").length, 3, "a scrape for each");
+  assert.ok(state.log.includes("scooper full"), "full, asked for more");
+  await t.page.waitForFunction(() => window.spokenLog.some((line) => /audio\/puppy\/trash-\d\.mp3/.test(line)), null, { timeout: 2000 });
+  const canAt = t.at(state, state.rects.can.x, state.rects.can.y);
+  await t.glide(4, t.line(finger, canAt, 14), 16);
+  await t.until("the lid opens for it", (value) => value.can.open > 0.3, 1500);
+  await t.lift(4);
+  await t.clearSounds();
+  state = await t.until("it tips them in", (value) => value.scooper.mode === "dump" && value.can.falling > 0, 2000);
+  state = await t.until("in the trash, and back by the can", (value) => value.poopCare.scooped === 0 && value.scooper.mode === "rest", 4000);
+  assert.ok((await t.sounds()).includes("puppy.trash"), "they thud in and the lid shuts");
+  assert.ok(state.can.open < 0.05, "the lid is shut");
+  let kept = await saved(t);
+  assert.deepEqual([kept.poops.length, kept.scooped], [1, 0], "saved");
+
+  // Let go away from the can, it goes back to the can, still holding what
+  // it scooped, and that is still there after a reload.
+  held = await scooperGrip(t);
+  state = held.state;
+  const last = state.poops[0];
+  const lastDown = t.at(state, held.point.x, held.point.y);
+  const lastOffset = { x: state.scooper.x - held.point.x, y: state.scooper.y - held.point.y };
+  const lastAt = t.at(state, last.x - lastOffset.x, last.y - lastOffset.y);
+  await t.press(5, lastDown);
+  await t.glide(5, t.line(lastDown, lastAt, 16), 16);
+  await t.glide(5, t.line(lastAt, { x: lastAt.x + 40, y: lastAt.y + 40 }, 4), 16);
+  await t.lift(5);
+  state = await t.until("back by the can, holding it", (value) => value.scooper.mode === "rest" && value.scooper.load === 1, 2000);
+  assert.equal(state.poops.length, 0);
+  await t.page.reload();
+  await t.page.locator(".tile").first().waitFor();
+  await t.wake();
+  await t.open("puppy");
+  await t.spySpeech();
+  state = await t.until("back after the reload", (value) => value.scooper?.mode === "rest", 3000);
+  assert.deepEqual([state.poops.length, state.poopCare.scooped, state.scooper.load, state.scooper.mode], [0, 1, 1, "rest"], "the full scooper comes back");
+  // The can's lid lifts now and then as a hint.
+  await t.until("the can calls", (value) => value.can.open > 0.2, 7000);
+
+  // Tapped: a poop sends the scooper for it, the can sends it to tip them
+  // in, and a clean yard is cheered.
+  await t.page.evaluate(() => petBoards.puppy.check("poops", 2));
+  await wait(200);
+  state = await t.debug();
+  await t.page.evaluate(() => { window.spokenLog.length = 0; });
+  for (const one of state.poops) await tapPoop(t, one);
+  state = await t.until("it fetches both", (value) => value.poopCare.scooped === 3 && value.poops.length === 0 && value.scooper.mode === "rest" && value.scooper.flying === 0, 5000);
+  assert.equal(state.scooper.load, 3);
+  await tapCan(t);
+  state = await t.until("into the trash", (value) => value.poopCare.scooped === 0 && value.scooper.mode === "rest", 5000);
+  assert.ok(state.log.includes("yard clean"), "the yard is clean");
+  await t.page.waitForFunction(() => window.spokenLog.some((line) => /audio\/puppy\/tidy-\d\.mp3/.test(line)), null, { timeout: 2000 });
+  kept = await saved(t);
+  assert.ok(kept.cleanedAt > Date.now() - 10000, "saved as clean");
+  // The scooper rests with nothing waiting: no hint.
+  await wait(1500);
+  assert.equal((await t.debug()).scooper.lift, 0, "no hint with the yard clean");
+  // A tap on the full scooper sends it to the can; with four poops it
+  // fetches three and the can calls for the rest.
+  await t.page.evaluate(() => petBoards.puppy.check("poops", 4));
+  await wait(200);
+  state = await t.debug();
+  for (const one of state.poops) await tapPoop(t, one);
+  state = await t.until("three fetched", (value) => value.poopCare.scooped === 3 && value.scooper.mode === "rest" && value.scooper.flying === 0, 6000);
+  assert.equal(state.poops.length, 1, "the fourth waits");
+  assert.ok(state.log.includes("scooper full"));
+  await tapScooper(t);
+  state = await t.until("a tap on the full scooper empties it", (value) => value.poopCare.scooped === 0 && value.scooper.mode === "rest", 5000);
+
+  // In the middle of tipping them in, the tab is left: they are in the
+  // trash, and the scooper is back by the can.
+  state = await t.debug();
+  await tapPoop(t, state.poops[0]);
+  await t.until("fetched", (value) => value.poopCare.scooped === 1 && value.scooper.mode === "rest", 4000);
+  await tapCan(t);
+  await t.until("tipping", (value) => value.scooper.mode === "dump", 3000);
+  await t.open("turtle");
+  await t.open("puppy");
+  state = await t.debug();
+  assert.deepEqual([state.poopCare.scooped, state.scooper.mode, state.scooper.load, state.can.open], [0, "rest", 0, 0], "finished at once on leaving");
+  assert.equal((await saved(t)).scooped, 0);
+
+  // In a game the scooper stays put.
+  await t.page.evaluate(() => petBoards.puppy.check("poops", 1));
+  await t.page.evaluate(() => petBoards.puppy.action("game"));
+  await wait(200);
+  state = await t.debug();
+  const gameGrip = t.at(state, state.rects.scooper.x, state.rects.scooper.y);
+  await t.press(6, gameGrip);
+  await t.glide(6, t.line(gameGrip, { x: gameGrip.x + 120, y: gameGrip.y + 160 }, 10), 16);
+  await t.lift(6);
+  state = await t.debug();
+  assert.equal(state.scooper.mode, "rest", "not picked up in a game");
+  assert.ok(!state.log.includes("scooper up"), "not taken hold of in a game");
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+
+  // Poops go where they can be seen and tapped: not behind the puppy or
+  // under the ball where they are. One in front of the ball is tapped, not
+  // the ball; one under the ball is the ball's; one behind the puppy can be
+  // tapped once it moves off.
+  const k = await openPets(browser, KIOSK, "puppy");
+  await wait(1500);
+  const { picks, rects, ball } = await k.page.evaluate(() => {
+    const board = petBoards.puppy;
+    const at = board.debug();
+    return { picks: board.check("poop-spots", 60), rects: at.rects, ball: at.ball };
+  });
+  const L = (await k.debug()).geo.unit;
+  const inOval = (x, y, r) => ((x - r.x) / r.rx) ** 2 + ((y - r.y) / r.ry) ** 2 <= 1;
+  for (const pick of picks) {
+    assert.ok(!inOval(pick.x, pick.y - L * 0.04, rects.puppy), `not behind the puppy ${JSON.stringify({ pick, puppy: rects.puppy })}`);
+    assert.ok(Math.hypot(pick.x - rects.ball.x, pick.y - L * 0.04 - rects.ball.y) > rects.ball.r, `not under the ball ${JSON.stringify({ pick, ball: rects.ball })}`);
+    assert.ok(!inOval(pick.x, pick.y - L * 0.06, rects.bowl), `not in the bowl ${JSON.stringify({ pick, bowl: rects.bowl })}`);
+  }
+  const hitAt = (x, y) => k.page.evaluate(([px, py]) => petBoards.puppy.check("hit", px, py), [x, y]);
+  const putAt = (x, y) => k.page.evaluate(([px, py]) => petBoards.puppy.check("poop-at", px, py), [x, y]);
+  const front = await putAt(ball.x, ball.y + L * 0.1);
+  state = await k.debug();
+  const frontAt = state.rects.poops[front];
+  assert.ok(Math.hypot(frontAt.x - state.rects.ball.x, frontAt.y - state.rects.ball.y) < state.rects.ball.r, "the poop is within the ball's reach");
+  assert.deepEqual(await hitAt(frontAt.x, frontAt.y), { id: "poop", index: front }, "a poop in front of the ball is the poop's");
+  await k.tap(k.at(state, frontAt.x, frontAt.y));
+  state = await k.until("fetched, the ball left alone", (value) => value.poopCare.scooped === 1 && value.scooper.mode === "rest" && value.scooper.flying === 0, 4000);
+  assert.ok(Math.hypot(state.ball.x - ball.x, state.ball.y - ball.y) < 1 && !state.ball.moving, "the ball is not kicked");
+  const under = await putAt(ball.x, ball.y - L * 0.1);
+  state = await k.debug();
+  assert.equal((await hitAt(state.rects.poops[under].x, state.rects.poops[under].y))?.id, "ball", "a poop under the ball is the ball's");
+  const pup = state.puppy;
+  const behind = await putAt(pup.x, pup.y - L * 0.05);
+  state = await k.debug();
+  assert.equal((await hitAt(state.rects.poops[behind].x, state.rects.poops[behind].y))?.id, "puppy", "a poop behind the puppy is the puppy's");
+  await tapPoop(k, state.poops[behind]);
+  await k.until("reached once the puppy moves off", (value) => value.poopCare.scooped === 2, 4000);
+  assert.deepEqual(k.errors, []);
+  await k.context.close();
+
+  // On every screen: the can and the scooper in the stage and clear of the
+  // game's button, and a yardful laid out.
+  for (const viewport of VIEWPORTS) {
+    const v = await openPets(browser, viewport, "puppy");
+    await v.page.evaluate(() => petBoards.puppy.check("poops", 8));
+    await wait(300);
+    const value = await v.debug();
+    const label = `${viewport.label}`;
+    assert.deepEqual(await v.page.evaluate(() => petBoards.puppy.check("poop-art")), [], `${label}: nothing cut off`);
+    await v.assertArt(`${label} poops`);
+    await assertPoopsLaidOut(v, label, value);
+    const boxes = await v.page.evaluate(() => {
+      const box = (element) => { const r = element.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+      const screen = document.getElementById("puppy-screen");
+      return {
+        stage: box(screen.querySelector(".pet-stage")),
+        game: box(screen.querySelector(".pet-game")),
+        can: box(screen.querySelector(".pet-sprite.trash-can")),
+        scooper: box(screen.querySelector(".pet-sprite.scooper")),
+      };
+    });
+    // What is inked of each, on the page.
+    const inked = await v.page.evaluate(() => Object.fromEntries(["trash-can", "scooper"].map((name) => {
+      const canvas = document.querySelector(`#puppy-screen .pet-sprite.${name}`);
+      const r = canvas.getBoundingClientRect();
+      const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      let left = Infinity; let right = -Infinity; let top = Infinity; let bottom = -Infinity;
+      for (let k = 3; k < data.length; k += 4) {
+        if (data[k] < 24) continue;
+        const x = ((k - 3) / 4) % canvas.width;
+        const y = Math.floor((k - 3) / 4 / canvas.width);
+        left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+      const sx = r.width / canvas.width;
+      const sy = r.height / canvas.height;
+      return [name, { left: r.left + left * sx, right: r.left + (right + 1) * sx, top: r.top + top * sy, bottom: r.top + (bottom + 1) * sy }];
+    })));
+    for (const [name, box] of Object.entries(inked)) {
+      assert.ok(box.left >= boxes.stage.left && box.right <= boxes.stage.right && box.top >= boxes.stage.top && box.bottom <= boxes.stage.bottom, `${label}: the ${name} is on the stage ${JSON.stringify(box)} ${JSON.stringify(boxes.stage)}`);
+      const clear = box.right <= boxes.game.left || box.left >= boxes.game.right || box.bottom <= boxes.game.top || box.top >= boxes.game.bottom;
+      assert.ok(clear, `${label}: the ${name} is clear of the game's button`);
+    }
+    assert.deepEqual(v.errors, []);
+    await v.context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || "chrome" });
   try {
@@ -2452,6 +2846,7 @@ async function busyRedraws(browser, uncapped) {
     if (runs("bones")) await checkBones(browser);
     if (runs("bone-spots")) await checkBoneSpots(browser);
     if (runs("bowl")) await checkBowl(browser);
+    if (runs("poop")) await checkPoops(browser);
     if (runs("markings")) await checkMarkings(browser);
     if (runs("hose")) await checkHose(browser);
     if (runs("hose-fit")) await checkHoseFit(browser);

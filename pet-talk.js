@@ -43,6 +43,12 @@
       growing: ["The puppy is growing!"],
       grown: ["The puppy is all grown up!"],
       hello: ["The puppy says woof!", "Hello, puppy!", "Good puppy!"],
+      // Said as it poops, and about the poop in the yard, in the scooper,
+      // and all cleaned up.
+      pooped: ["Uh oh! The puppy made a poop!", "Oops! The puppy pooped!"],
+      poopy: ["Scoop up the poop!", "There's poop in the yard!", "Let's clean up the poop!"],
+      trash: ["Put the poop in the trash!", "Now put it in the trash can!"],
+      tidy: ["The yard is all clean!", "Good job cleaning up!"],
       gameStart: ["Tap the bone!"],
       gameEnd: ["Great digging!"],
     }),
@@ -85,6 +91,10 @@
     kittens: { hunger: ["hungry", "ate"], play: ["playful", "played"], fluff: ["fluffy", "brushed"] },
   };
 
+  // The puppy's poops, after its needs: on the grass, in the scooper (both
+  // things to do), and the yard just cleaned up (a thing done).
+  const POOP_FACTS = { puppy: { poops: "poopy", scooped: "trash", cleaned: "tidy" } };
+
   // The games count with the goldfish's recordings.
   const COUNT = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
     "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen", "Twenty"];
@@ -116,6 +126,12 @@
     const about = order
       .filter((name) => look.just[name] && !look.shows[name] && NEED_FACTS[kind][name][1])
       .map((name) => NEED_FACTS[kind][name][1]);
+    const poop = POOP_FACTS[kind];
+    if (poop) {
+      if (look.poops > 0) status.push(poop.poops);
+      if (look.scooped > 0) status.push(poop.scooped);
+      if (look.cleaned) about.push(poop.cleaned);
+    }
     if (!status.length) about.push("happy");
     const self = { key: "self", lines: [ageLine(kind, look.ageDays), own[look.stage][0]] };
     return {
@@ -181,7 +197,7 @@
     });
   }
 
-  const api = { LINES, NEED_FACTS, SHARED, game, ageLine, facts, createTalker, next, all };
+  const api = { LINES, NEED_FACTS, POOP_FACTS, SHARED, game, ageLine, facts, createTalker, next, all };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else globalScope.PetTalk = api;
 })(typeof globalThis === "undefined" ? window : globalThis);

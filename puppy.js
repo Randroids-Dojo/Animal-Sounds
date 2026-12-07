@@ -26,9 +26,16 @@
 //   puppy dashes over to dig too, until it pops out. Each one counts and
 //   takes a little more digging. Nothing is buried again; the game ends when
 //   no one has dug for a while.
+// - Poops: every so often, and a little while after a meal, it trots to a
+//   clear bit of grass, squats and leaves a poop (pet-care.js keeps the
+//   time, so the ones due while no one was here are waiting on the grass,
+//   up to eight). The pooper scooper leans on the trash can at the back:
+//   drag it over poops to scoop them up (it holds three) and let go over
+//   the can to tip them in, or tap a poop and the scooper fetches it, and
+//   tap the can (or the full scooper) to empty it.
 const Puppy = (() => {
-  const { INK, TAU, MOTION_GAP, clamp, lerp, easeOut, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
-  const { blob, tube, addEllipse, furEdge, crease, blush, pads } = PetKit;
+  const { INK, TAU, MOTION_GAP, clamp, lerp, easeOut, easeInOut, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { smoothShape, blob, tube, addEllipse, furEdge, crease, blush, pads } = PetKit;
   const FUR = "#EDBB78";
   const FUR_FAR = "#D9A15F";
   // Soaked, the coat goes darker.
@@ -105,6 +112,26 @@ const Puppy = (() => {
   const DIG_IDLE_END = 7;
   // What each need shows in the bubble over the puppy.
   const NEED_ICONS = { hunger: "kibble", mud: "bath", play: "bone" };
+  // Poops: how many the yard and the scooper hold (as pet-care's), the
+  // squat, how far behind its feet one lands (in its size), the pop as it
+  // lands, a scooped one's hop into the pan, and the tip into the can.
+  const POOP_RULES = PetCare.KINDS.puppy.poops;
+  const POOP_MOST = POOP_RULES.most;
+  const SCOOP_HOLDS = POOP_RULES.holds;
+  const SQUAT_FOR = 1.3;
+  const POOP_BEHIND = 0.42;
+  const POOP_POP = 0.45;
+  const SCOOP_FLY = 0.24;
+  const DUMP_TIP = 0.25;
+  const DUMP_EACH = 0.14;
+  const DUMP_ANGLE = 1;
+  const POOP_CHOICES = 150;
+  // Hints, at most this often: the scooper hops while poop waits, the
+  // can's lid lifts while the scooper holds some; "put it in the trash"
+  // when a full scooper is asked for more.
+  const SCOOPER_HINT_EVERY = 6;
+  const CAN_HINT_EVERY = 5;
+  const FULL_SAY_EVERY = 6;
   // Mud on its coat, in the order it comes: along the body (from the middle,
   // in body lengths) and across it.
   const MUD_SPOTS = [
@@ -870,6 +897,194 @@ const Puppy = (() => {
     ctx.fill();
   }
 
+  const POOP = "#8B5A33";
+  const POOP_CREASE = "#5E3A22";
+  const POOP_SHINE = "rgba(255, 240, 215, 0.6)";
+  const CAN = "#6DB487";
+  const CAN_DARK = "#4C9268";
+  const CAN_LID = "#83C79B";
+  const CAN_INSIDE = "#2F4A3B";
+  const PAN = "#F2C14E";
+  const PAN_DARK = "#D99A2B";
+  const STICK = "#4FA3D9";
+  const GRIP = "#E8574B";
+
+  // A poop's outline, in halves of its width, sitting on (0, 0): three
+  // soft tiers, each a little narrower, and a curl on top.
+  const POOP_SHAPE = [
+    [-0.98, -0.16], [-0.9, -0.44], [-0.6, -0.58], [-0.72, -0.72], [-0.52, -0.92], [-0.32, -0.98],
+    [-0.42, -1.12], [-0.22, -1.32], [0.06, -1.5], [0.16, -1.34], [0.38, -1.14], [0.34, -0.98],
+    [0.6, -0.9], [0.72, -0.7], [0.58, -0.58], [0.9, -0.46], [1, -0.2], [0.84, -0.01], [0, 0.04], [-0.8, -0.01],
+  ];
+
+  // A poop, `size` wide, sitting on (0, 0). squash (0 to 1) flattens it
+  // as it lands; small leaves out its shadow (one in the scooper or
+  // dropping into the can).
+  function drawPoop(ctx, size, line, squash = 0, small = false) {
+    const w = size / 2;
+    if (!small) {
+      ellipse(ctx, 0, 0, w * 1.1, w * 0.22);
+      ctx.fillStyle = SHADOW;
+      ctx.fill();
+    }
+    ctx.save();
+    ctx.scale(1 + squash * 0.3, 1 - squash * 0.35);
+    smoothShape(ctx, POOP_SHAPE.map(([x, y]) => [x * w, y * w]));
+    ink(ctx, POOP, line);
+    // Where each tier sits on the one under it.
+    crease(ctx, [[-0.62 * w, -0.58 * w], [-0.04 * w, -0.48 * w], [0.58 * w, -0.58 * w]], Math.max(1.2, line * 1.1), POOP_CREASE, 0.3);
+    crease(ctx, [[-0.34 * w, -0.98 * w], [0.02 * w, -0.9 * w], [0.36 * w, -0.98 * w]], Math.max(1.1, line), POOP_CREASE, 0.3);
+    // A shine up on the left of each tier.
+    ctx.strokeStyle = POOP_SHINE;
+    ctx.lineCap = "round";
+    ctx.lineWidth = Math.max(1.2, w * 0.1);
+    for (const [x, y, r] of [[-0.42, -0.3, 0.4], [-0.3, -0.74, 0.3], [-0.14, -1.12, 0.18]]) {
+      ctx.beginPath();
+      ctx.arc(x * w, y * w, r * w, Math.PI * 1.08, Math.PI * 1.4);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // The trash can standing on (0, 0), `w` wide. Its lid lifts (open, 0 to
+  // 1) on a hinge at its back left; falling: poops dropping in, each this
+  // far over the opening (in can widths), smaller as they go in.
+  function drawCan(ctx, w, open, line, falling = []) {
+    const h = w * 1.1;
+    const top = w * 0.5;
+    const bottom = w * 0.42;
+    const ry = w * 0.12;
+    ellipse(ctx, 0, 0, w * 0.6, w * 0.11);
+    ctx.fillStyle = SHADOW;
+    ctx.fill();
+    // The body, a little wider at the top, with a rounded foot.
+    ctx.beginPath();
+    ctx.moveTo(-top, -h);
+    ctx.lineTo(-bottom, -w * 0.08);
+    ctx.quadraticCurveTo(-bottom * 0.96, 0, -bottom * 0.8, w * 0.01);
+    ctx.quadraticCurveTo(0, w * 0.06, bottom * 0.8, w * 0.01);
+    ctx.quadraticCurveTo(bottom * 0.96, 0, bottom, -w * 0.08);
+    ctx.lineTo(top, -h);
+    ctx.ellipse(0, -h, top, ry, 0, 0, Math.PI);
+    ctx.closePath();
+    ink(ctx, CAN, line);
+    // Upright ridges, and a band near the top.
+    for (const k of [-0.5, 0, 0.5]) {
+      crease(ctx, [[k * bottom, -w * 0.12], [k * lerp(bottom, top, 0.5), -h * 0.5], [k * top, -h * 0.8]], Math.max(2, w * 0.05), CAN_DARK, 0.15);
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, -h * 0.84, lerp(bottom, top, 0.84), ry * 0.9, 0, 0.1, Math.PI - 0.1);
+    ctx.strokeStyle = CAN_DARK;
+    ctx.lineWidth = Math.max(2, w * 0.045);
+    ctx.stroke();
+    // The opening: its rim and the dark inside.
+    ellipse(ctx, 0, -h, top, ry);
+    ink(ctx, CAN_DARK, line);
+    ellipse(ctx, 0, -h + ry * 0.15, top * 0.86, ry * 0.7);
+    ctx.fillStyle = CAN_INSIDE;
+    ctx.fill();
+    for (const above of falling) {
+      const t = clamp(above / 0.9, 0, 1);
+      if (t <= 0) continue;
+      ctx.save();
+      ctx.translate(0, -h - above * w + ry * 0.4);
+      const shrink = 0.4 + 0.6 * t;
+      ctx.scale(shrink, shrink);
+      drawPoop(ctx, w * 0.32, line / shrink, 0, true);
+      ctx.restore();
+    }
+    // The lid, turned up from the back left.
+    ctx.save();
+    ctx.translate(-top - w * 0.04, -h - ry * 0.3);
+    ctx.rotate(-open * 1.3);
+    ctx.translate(top + w * 0.04, 0);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, top + w * 0.06, ry * 1.15, 0, 0, Math.PI);
+    ctx.lineTo(-top - w * 0.06, -ry * 0.2);
+    ctx.ellipse(0, -ry * 0.2, top + w * 0.06, ry * 2.3, 0, Math.PI, 0);
+    ctx.closePath();
+    ink(ctx, CAN_LID, line);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, top + w * 0.06, ry * 1.15, 0, 0.15, Math.PI - 0.15);
+    ctx.strokeStyle = CAN_DARK;
+    ctx.lineWidth = line;
+    ctx.stroke();
+    // Its handle.
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.16, -ry * 2.2);
+    ctx.bezierCurveTo(-w * 0.16, -ry * 3.6, w * 0.16, -ry * 3.6, w * 0.16, -ry * 2.2);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = w * 0.07 + line * 2;
+    ctx.stroke();
+    ctx.strokeStyle = CAN_DARK;
+    ctx.lineWidth = w * 0.07;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Where the scooper's handle ends, from its pan's lip, for a scooper `w`
+  // wide leaning `lean` (pan widths across) and turned by tilt.
+  function scooperTip(w, lean, tilt) {
+    const x = lean * w;
+    const y = -w * 2.15;
+    return { x: x * Math.cos(tilt) - y * Math.sin(tilt), y: x * Math.sin(tilt) + y * Math.cos(tilt) };
+  }
+
+  // The pooper scooper, `w` wide, its pan's lip on (0, 0): the handle goes
+  // up from the back of the pan, leaning (lean, in pan widths across), and
+  // the whole of it is turned by tilt round the lip. It holds `load` poops.
+  function drawScooper(ctx, w, load, lean, tilt, line) {
+    ctx.save();
+    ctx.rotate(tilt);
+    const tip = [lean * w, -w * 2.15];
+    const base = [0, -w * 0.4];
+    // The handle and its red grip.
+    ctx.lineCap = "round";
+    for (const [color, width, from, to] of [[STICK, w * 0.12, 0, 0.84], [GRIP, w * 0.2, 0.74, 1]]) {
+      ctx.beginPath();
+      ctx.moveTo(lerp(base[0], tip[0], from), lerp(base[1], tip[1], from));
+      ctx.lineTo(lerp(base[0], tip[0], to), lerp(base[1], tip[1], to));
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = width + line * 2;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    // The pan's back and floor.
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.5, -w * 0.06);
+    ctx.lineTo(-w * 0.44, -w * 0.42);
+    ctx.quadraticCurveTo(0, -w * 0.54, w * 0.44, -w * 0.42);
+    ctx.lineTo(w * 0.5, -w * 0.06);
+    ctx.closePath();
+    ink(ctx, PAN, line);
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.44, -w * 0.3);
+    ctx.quadraticCurveTo(0, -w * 0.4, w * 0.44, -w * 0.3);
+    ctx.strokeStyle = PAN_DARK;
+    ctx.lineWidth = line;
+    ctx.stroke();
+    // What it holds, sitting in the pan.
+    const spots = [[-0.2, -0.1, 0.36], [0.2, -0.11, 0.34], [0, -0.22, 0.32]];
+    for (let k = 0; k < Math.min(load, spots.length); k += 1) {
+      const [x, y, size] = spots[k];
+      ctx.save();
+      ctx.translate(x * w, y * w);
+      drawPoop(ctx, size * w, line * 0.8, 0, true);
+      ctx.restore();
+    }
+    // Its front lip.
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.52, -w * 0.13);
+    ctx.quadraticCurveTo(0, -w * 0.06, w * 0.52, -w * 0.13);
+    ctx.lineTo(w * 0.5, 0);
+    ctx.quadraticCurveTo(0, w * 0.06, -w * 0.5, 0);
+    ctx.closePath();
+    ink(ctx, PAN_DARK, line);
+    ctx.restore();
+  }
+
   function drawPuppy(ctx, p, unit) {
     if (p.wet > 0) p = { ...p, fur: mix(FUR, FUR_WET, p.wet), furFar: mix(FUR_FAR, FUR_FAR_WET, p.wet) };
     ctx.save();
@@ -1190,7 +1405,7 @@ const Puppy = (() => {
 
   // options as for PetKit.board, plus sound: { yip, bark, pant, whine,
   // crunch, pour, boing, squeak, splash, bubble, shake, pop, scoop, point,
-  // miss, best }.
+  // miss, best, plop, scrape, lid, trash }.
   function create(options) {
     const sound = options.sound || {};
     const play = (name, ...args) => sound[name]?.(...args);
@@ -1239,6 +1454,28 @@ const Puppy = (() => {
     };
     // Puddles where it lands: { sprite, x, y, size, life, fedAt }.
     const puddles = [];
+    // Poops on the grass, in care.poops's order, in stage pixels, and ones
+    // on their way into the scooper: { sprite, x, y, landedAt }, flying
+    // ones also { from, t0 }. Their sprites come from a pool.
+    const poopPool = [];
+    const yardPoops = [];
+    const flyingPoops = [];
+    let poopLine = 0;
+    // The trash can at the back of the yard: its lid (open, 0 to 1, going
+    // to openTo, shut again at shutAt) and the poops dropping into it
+    // ({ h: how high over the opening, in can widths, v: speed }).
+    let canSprite;
+    const can = { x: 0, y: 0, w: 0, open: 0, openTo: 0, shutAt: 0, falling: [], hopAt: -Infinity };
+    // The pooper scooper, x and y its pan's lip: resting by the can, held
+    // (in the finger `held`, offset from it), flying (fly: { from, to, t0,
+    // dur, then, home }) or tipping into the can (dump: { t0, count,
+    // dropped, done }). jobs: the poops (and "trash") taps asked for.
+    let scooperSprite;
+    const scooper = {
+      x: 0, y: 0, w: 0, rest: { x: 0, y: 0 }, mode: "rest", held: null, offset: { x: 0, y: 0 },
+      fly: null, dump: null, jobs: [], lean: -0.55, swing: 0, lastX: 0, finger: null,
+      hopAt: -Infinity, scoopedAt: -Infinity, fullAt: -Infinity, fullSaidAt: -Infinity, trashLine: 0, tidyLine: 0,
+    };
 
     const pup = {
       x: 0, y: 0, face: 1, sit: 1, rolled: false, stride: 0, legPhase: 0,
@@ -1420,7 +1657,7 @@ const Puppy = (() => {
     function showNeeds() {
       if (!look) return;
       const name = look.need;
-      const busyNow = game || ["toTub", "bath", "shake", "eat", "toBowl", "dig", "toBone", "frolic"].includes(pup.state);
+      const busyNow = game || ["toTub", "bath", "shake", "eat", "toBowl", "dig", "toBone", "frolic", "toPoop", "poop"].includes(pup.state);
       kit.think(name && !busyNow ? NEED_ICONS[name] : null);
       const help = name && !game ? PetCare.help("puppy", name) : null;
       const wanted = kit.clock < feedWantedUntil ? "feed" : help;
@@ -1832,6 +2069,604 @@ const Puppy = (() => {
       if (quiet >= DIG_IDLE_END) endGame(true);
     }
 
+    // ---------- Poops ----------
+
+    function saveCare() {
+      kit.save(care);
+      savedAt = kit.clock;
+    }
+
+    // Where poops lie: the grass, clear of the stage's sides.
+    function poopArea() {
+      const L = geo.unit;
+      const area = { left: L * 0.3, right: geo.width - L * 0.3, top: geo.top + L * 0.04, bottom: geo.bottom - L * 0.02 };
+      if (area.right < area.left) area.left = area.right = geo.width / 2;
+      return area;
+    }
+
+    // A place on the stage as saved (fractions across and down the yard),
+    // and back.
+    function yardSpot(x, y) {
+      const area = poopArea();
+      return {
+        x: area.right > area.left ? (x - area.left) / (area.right - area.left) : 0.5,
+        y: area.bottom > area.top ? (y - area.top) / (area.bottom - area.top) : 0.5,
+      };
+    }
+
+    function stageSpot(spot) {
+      const area = poopArea();
+      return { x: lerp(area.left, area.right, spot.x), y: lerp(area.top, area.bottom, spot.y) };
+    }
+
+    function poopSize(y) {
+      return geo.unit * 0.2 * depth(y);
+    }
+
+    function takePoopSprite() {
+      const free = poopPool.find((one) => !one.used);
+      if (!free) return null;
+      free.used = true;
+      return free.sprite;
+    }
+
+    function freePoopSprite(sprite) {
+      const one = poopPool.find((entry) => entry.sprite === sprite);
+      if (one) one.used = false;
+      sprite?.show(false);
+    }
+
+    // Where the next poop goes: anywhere on the grass clear of the bowl
+    // and the tub, and not hidden behind the puppy or under the ball where
+    // they are now; and of 150 such spots picked at random, the one
+    // furthest from the poops already there, so they spread over the yard.
+    function poopSpot() {
+      const L = geo.unit;
+      const area = poopArea();
+      const dish = bowlRect();
+      const body = puppyRect();
+      const toy = ball.held === "mouth" ? null : ballRect();
+      const clear = (x, y) => {
+        if (insideEllipse(x, y - L * 0.06, dish.x, dish.y, dish.rx + L * 0.12, dish.ry + L * 0.1)) return false;
+        if (tub.shown && insideEllipse(x, y, tub.x, tub.y, L * 0.7, L * 0.3)) return false;
+        const size = poopSize(y);
+        const middle = y - size * 0.38;
+        if (insideEllipse(x, middle, body.x, body.y, body.rx + size * 0.5, body.ry + size * 0.5)) return false;
+        if (toy && Math.hypot(x - toy.x, middle - toy.y) < toy.r + size * 0.5) return false;
+        return true;
+      };
+      let best = null;
+      for (let tries = 0, found = 0; found < POOP_CHOICES && tries < POOP_CHOICES * 10; tries += 1) {
+        const x = lerp(area.left, area.right, random());
+        const y = lerp(area.top, area.bottom, random());
+        if (!clear(x, y)) continue;
+        found += 1;
+        const room = yardPoops.reduce((near, one) => Math.min(near, Math.hypot(x - one.x, y - one.y)), Infinity);
+        if (!best || room > best.room) best = { x, y, room };
+      }
+      return best || { x: lerp(area.left, area.right, random()), y: lerp(area.top, area.bottom, random()) };
+    }
+
+    // The poops saved in its care, on the grass for this size of stage.
+    function syncPoops() {
+      [...yardPoops, ...flyingPoops].forEach((one) => freePoopSprite(one.sprite));
+      yardPoops.length = 0;
+      flyingPoops.length = 0;
+      care.poops.forEach((spot) => {
+        const at = stageSpot(spot);
+        yardPoops.push({ x: at.x, y: at.y, landedAt: -Infinity, sprite: takePoopSprite() });
+      });
+    }
+
+    // A waiting poop lands on the grass at (x, y); a fresh one pops.
+    function addPoop(x, y, fresh) {
+      const area = poopArea();
+      const at = { x: clamp(x, area.left, area.right), y: clamp(y, area.top, area.bottom) };
+      const spot = yardSpot(at.x, at.y);
+      if (!PetCare.placePoop(care, spot.x, spot.y)) return null;
+      const one = { x: at.x, y: at.y, landedAt: fresh ? kit.clock : -Infinity, sprite: takePoopSprite() };
+      yardPoops.push(one);
+      return one;
+    }
+
+    // The poops that came while no one was here are on the grass already.
+    function placeWaiting() {
+      if (!care?.poopsWaiting || !geo) return;
+      while (care.poopsWaiting > 0) {
+        const spot = poopSpot();
+        if (!addPoop(spot.x, spot.y, false)) break;
+      }
+      kit.note("poops waiting placed");
+      saveCare();
+    }
+
+    // One came due while someone is here: it goes and does it.
+    function canPoop() {
+      return care.poopsWaiting > 0 && !game && !tub.shown && !hose.on && ball.held === null && !pup.hasBall;
+    }
+
+    function startPoop() {
+      const spot = poopSpot();
+      const s = scale() * geo.unit;
+      // Facing the middle of the yard, so it leaves the poop toward a side.
+      const face = spot.x < geo.width / 2 ? 1 : -1;
+      pup.rolled = false;
+      pup.pottyFace = face;
+      setState("toPoop", clampGround(spot.x + face * s * POOP_BEHIND, spot.y));
+    }
+
+    // The squat is over: plop, and off it trots.
+    function plop() {
+      const s = scale() * geo.unit;
+      const one = addPoop(pup.x - pup.face * s * POOP_BEHIND, pup.y + s * 0.02, true);
+      kit.note("puppy poop");
+      if (one) {
+        play("plop");
+        saveCare();
+        const lines = PetTalk.LINES.puppy.pooped;
+        if (!kit.talking()) kit.say(lines[poopLine++ % lines.length]);
+      }
+      hop(0.5);
+      happy(1.6);
+      setState("go", clampGround(pup.x + pup.face * geo.unit * 0.6, pup.y));
+    }
+
+    // The scooper's width where it is (smaller further back), and how high
+    // a hint has it hopping.
+    function scooperSize(y = scooper.y) {
+      return scooper.w * depth(y);
+    }
+
+    function scooperLift() {
+      if (scooper.mode !== "rest") return 0;
+      const t = (kit.clock - scooper.hopAt) / 0.45;
+      return t >= 0 && t < 1 ? Math.sin(t * Math.PI) * scooperSize() * 0.3 : 0;
+    }
+
+    // How it is turned: tipped into the can, and a wiggle as it scoops.
+    function scooperTilt() {
+      const clock = kit.clock;
+      let tilt = 0;
+      const d = scooper.mode === "dump" ? scooper.dump : null;
+      if (d) {
+        tilt = d.doneAt !== undefined
+          ? -DUMP_ANGLE * (1 - clamp((clock - d.doneAt) / 0.25, 0, 1))
+          : -DUMP_ANGLE * easeOut(clamp((clock - d.t0) / DUMP_TIP, 0, 1));
+      }
+      const s = (clock - scooper.scoopedAt) / 0.3;
+      if (s >= 0 && s < 1) tilt += Math.sin(s * TAU) * 0.18 * (1 - s);
+      return tilt;
+    }
+
+    // In front of the puppy (for taps where both are), or behind it.
+    function scooperDepth() {
+      if (scooper.mode === "rest") return scooper.rest.y;
+      if (scooper.mode === "dump") return can.y;
+      return Infinity;
+    }
+
+    function scooperRect() {
+      const w = scooperSize();
+      return { x: scooper.x, y: scooper.y - scooperLift() - w * 0.25, rx: Math.max(w * 0.62, 30), ry: Math.max(w * 0.42, 26) };
+    }
+
+    function onScooper(x, y) {
+      const r = scooperRect();
+      if (insideEllipse(x, y, r.x, r.y, r.rx, r.ry)) return true;
+      // Or its handle.
+      const w = scooperSize();
+      const tilt = scooperTilt();
+      const top = scooperTip(w, scooper.lean, tilt);
+      const ax = scooper.x + w * 0.4 * Math.sin(tilt);
+      const ay = scooper.y - scooperLift() - w * 0.4 * Math.cos(tilt);
+      const bx = scooper.x + top.x;
+      const by = scooper.y - scooperLift() + top.y;
+      const along = clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / Math.max(1, (bx - ax) ** 2 + (by - ay) ** 2), 0, 1);
+      return Math.hypot(x - (ax + (bx - ax) * along), y - (ay + (by - ay) * along)) <= Math.max(w * 0.2, 22);
+    }
+
+    function canRect() {
+      return { x: can.x, y: can.y - can.w * 0.62, rx: Math.max(can.w * 0.62, 36), ry: Math.max(can.w * 0.75, 40) };
+    }
+
+    // A scooper let go here goes into the can.
+    function overCan(x, y) {
+      const r = canRect();
+      return insideEllipse(scooper.x, scooper.y, r.x, r.y, r.rx * 1.25, r.ry * 1.25) || insideEllipse(x, y, r.x, r.y, r.rx * 1.25, r.ry * 1.25);
+    }
+
+    function poopRect(one) {
+      const size = poopSize(one.y);
+      return { x: one.x, y: one.y - size * 0.38, r: Math.max(size * 0.75, 28) };
+    }
+
+    // The poop under a finger, the front one if two.
+    function poopHit(x, y) {
+      let found = null;
+      for (const one of yardPoops) {
+        const r = poopRect(one);
+        if (Math.hypot(x - r.x, y - r.y) <= r.r && (!found || one.y > found.y)) found = one;
+      }
+      return found;
+    }
+
+    // Poops in the pan, as drawn: those still on their way in or already
+    // tipped out are not.
+    function panLoad() {
+      const tipped = scooper.mode === "dump" ? scooper.dump.dropped : 0;
+      return clamp(care.scooped - flyingPoops.length - tipped, 0, SCOOP_HOLDS);
+    }
+
+    // Poops taps have sent the scooper for, not yet in it.
+    function poopsAsked() {
+      return scooper.jobs.filter((job) => job !== "trash").length + (scooper.fly?.poop ? 1 : 0);
+    }
+
+    function scoopPoop(index) {
+      if (!PetCare.scoop(care, index)) return false;
+      const [one] = yardPoops.splice(index, 1);
+      flyingPoops.push({ ...one, from: { x: one.x, y: one.y }, t0: kit.clock });
+      scooper.scoopedAt = kit.clock;
+      play("scrape");
+      kit.note(`scoop ${care.scooped}`);
+      kit.played();
+      saveCare();
+      return true;
+    }
+
+    // Full, and asked for more: the can calls, and now and then Randy says
+    // where it goes.
+    function scooperFull() {
+      if (kit.clock - scooper.fullAt < 1.2) return;
+      scooper.fullAt = kit.clock;
+      can.hopAt = kit.clock;
+      flapLid(0.4, 0.3, true);
+      kit.note("scooper full");
+      if (kit.clock - scooper.fullSaidAt >= FULL_SAY_EVERY && !kit.talking()) {
+        scooper.fullSaidAt = kit.clock;
+        const lines = PetTalk.LINES.puppy.trash;
+        kit.say(lines[scooper.trashLine++ % lines.length]);
+      }
+    }
+
+    function flapLid(open, seconds, quiet = false) {
+      can.openTo = open;
+      can.shutAt = kit.clock + seconds;
+      if (!quiet) play("lid");
+    }
+
+    // The held scooper's pan scoops up the poops it passes over.
+    function scoopUnder() {
+      const w = scooperSize();
+      for (let k = yardPoops.length - 1; k >= 0; k -= 1) {
+        const one = yardPoops[k];
+        if (!insideEllipse(one.x, one.y, scooper.x, scooper.y - w * 0.05, w * 0.7, w * 0.5)) continue;
+        if (care.scooped >= SCOOP_HOLDS) {
+          scooperFull();
+          return;
+        }
+        scoopPoop(k);
+      }
+    }
+
+    function flyTo(to, then, extra = {}) {
+      const from = { x: scooper.x, y: scooper.y };
+      const distance = Math.hypot(to.x - from.x, to.y - from.y);
+      scooper.mode = "fly";
+      scooper.held = null;
+      scooper.fly = { from, to: { x: to.x, y: to.y }, t0: kit.clock, dur: clamp(distance / (geo.unit * 4.5), 0.22, 0.6), then, ...extra };
+    }
+
+    function goRest() {
+      if (Math.hypot(scooper.x - scooper.rest.x, scooper.y - scooper.rest.y) < 1) {
+        Object.assign(scooper, { mode: "rest", fly: null, x: scooper.rest.x, y: scooper.rest.y });
+        return;
+      }
+      flyTo(scooper.rest, () => { scooper.mode = "rest"; }, { home: true });
+    }
+
+    // Busy with something a tap asked for (not just on its way back).
+    function scooperBusy() {
+      return scooper.mode === "held" || scooper.mode === "dump" || (scooper.mode === "fly" && !scooper.fly.home);
+    }
+
+    // The next thing taps asked the scooper for, or back to the can.
+    function nextJob() {
+      while (scooper.jobs.length) {
+        const job = scooper.jobs.shift();
+        if (job === "trash") {
+          if (care.scooped > 0) {
+            startDump();
+            return;
+          }
+          continue;
+        }
+        if (!yardPoops.includes(job)) continue;
+        if (care.scooped >= SCOOP_HOLDS) {
+          scooperFull();
+          scooper.jobs = scooper.jobs.filter((one) => one === "trash");
+          continue;
+        }
+        flyTo({ x: job.x, y: job.y }, () => {
+          const index = yardPoops.indexOf(job);
+          if (index >= 0) scoopPoop(index);
+          nextJob();
+        }, { poop: job });
+        return;
+      }
+      goRest();
+    }
+
+    function tapPoop(one) {
+      if (!yardPoops.includes(one) || scooper.mode === "held" || scooper.mode === "dump") return;
+      if (scooper.jobs.includes(one) || scooper.fly?.poop === one) return;
+      if (care.scooped + poopsAsked() >= SCOOP_HOLDS) {
+        scooperFull();
+        return;
+      }
+      scooper.jobs.push(one);
+      if (!scooperBusy()) nextJob();
+    }
+
+    function tapCan() {
+      if (scooper.mode === "held" || scooper.mode === "dump") return;
+      if (care.scooped + poopsAsked() > 0) {
+        if (!scooper.jobs.includes("trash")) scooper.jobs.push("trash");
+        if (!scooperBusy()) nextJob();
+        return;
+      }
+      // Nothing to put in: the lid lifts and drops.
+      flapLid(0.45, 0.35);
+    }
+
+    function tapScooper() {
+      if (scooper.mode === "held" || scooper.mode === "dump") return;
+      if (care.scooped > 0) {
+        tapCan();
+        return;
+      }
+      // Empty: it fetches the nearest poop, or just hops.
+      let near = null;
+      for (const one of yardPoops) {
+        if (!near || Math.hypot(one.x - scooper.x, one.y - scooper.y) < Math.hypot(near.x - scooper.x, near.y - scooper.y)) near = one;
+      }
+      if (near) tapPoop(near);
+      else scooper.hopAt = kit.clock;
+    }
+
+    // Up over the can, then tipped so the poops drop in.
+    function dumpSpot() {
+      const w = scooperSize(can.y);
+      return { x: can.x + can.w * 0.32, y: Math.max(can.y - can.w * 1.85, w * 1.5 + 4) };
+    }
+
+    function startDump() {
+      scooper.jobs = scooper.jobs.filter((job) => job !== "trash");
+      flyTo(dumpSpot(), () => {
+        scooper.mode = "dump";
+        scooper.dump = { t0: kit.clock, count: care.scooped, dropped: 0 };
+        can.openTo = 1;
+        can.shutAt = 0;
+        play("lid");
+      });
+    }
+
+    // In they go: the lid drops, and a clean yard is cheered.
+    function finishDump(quiet = false) {
+      const d = scooper.dump;
+      d.doneAt = kit.clock;
+      d.dropped = d.count;
+      const count = PetCare.trash(care, kit.now());
+      can.openTo = 0;
+      kit.note(`trash ${count}`);
+      saveCare();
+      if (quiet) return;
+      play("trash");
+      kit.played();
+      tend();
+      if (!look.cleaned) return;
+      kit.note("yard clean");
+      const lines = PetTalk.LINES.puppy.tidy;
+      if (!kit.talking()) kit.say(lines[scooper.tidyLine++ % lines.length]);
+      for (const side of [-1, 1]) kit.float("pet-heart", can.x + side * can.w * 0.3, can.y - can.w * 1.5, { drift: side * 20, rise: 70 });
+      happy(2);
+      if (!busy()) {
+        hop(0.7);
+        play("yip");
+      }
+    }
+
+    // Picked up where the finger came down (it has moved a little since),
+    // flying or resting, then moved to where the finger is now.
+    function grabScooper(id, x, y, where) {
+      if (game || scooper.mode === "dump") return false;
+      const downAt = where && Number.isFinite(where.x) ? where : { x, y };
+      scooper.y -= scooperLift();
+      scooper.jobs = [];
+      scooper.fly = null;
+      scooper.mode = "held";
+      scooper.held = id;
+      scooper.offset = { x: scooper.x - downAt.x, y: scooper.y - downAt.y };
+      kit.note("scooper up");
+      carryScooper(x, y);
+      return true;
+    }
+
+    function carryScooper(x, y) {
+      const w = scooper.w;
+      scooper.x = clamp(x + scooper.offset.x, w * 0.5, geo.width - w * 0.5);
+      scooper.y = clamp(y + scooper.offset.y, geo.horizon + w * 0.2, geo.height - w * 0.08);
+      scooper.finger = { x, y };
+      scoopUnder();
+    }
+
+    // Let go over the can, it tips the poops in; anywhere else, it goes
+    // back to lean on the can.
+    function dropScooper(x, y) {
+      scooper.held = null;
+      scooper.finger = null;
+      if (care.scooped > 0 && overCan(x, y)) startDump();
+      else goRest();
+    }
+
+    // Everything about the poops settles at once: a tip into the can
+    // finishes, poops on their way into the pan are in it, and the scooper
+    // leans on the can again.
+    function settleScooper() {
+      if (scooper.mode === "dump" && scooper.dump.doneAt === undefined) finishDump(true);
+      flyingPoops.forEach((one) => freePoopSprite(one.sprite));
+      flyingPoops.length = 0;
+      Object.assign(scooper, { mode: "rest", held: null, finger: null, fly: null, dump: null, jobs: [], x: scooper.rest.x, y: scooper.rest.y, lean: -0.55, swing: 0 });
+      Object.assign(can, { open: 0, openTo: 0, shutAt: 0, falling: [] });
+    }
+
+    function updatePoops(dt, clock) {
+      if (!care) return;
+      // Scooped poops land in the pan.
+      for (let k = flyingPoops.length - 1; k >= 0; k -= 1) {
+        if (clock - flyingPoops[k].t0 < SCOOP_FLY) continue;
+        freePoopSprite(flyingPoops[k].sprite);
+        flyingPoops.splice(k, 1);
+      }
+      // It leans on the can at rest and swings in a finger.
+      if (scooper.mode === "held") {
+        const vx = dt > 0 ? (scooper.x - scooper.lastX) / dt : 0;
+        scooper.swing = approach(scooper.swing, clamp(-vx / (geo.unit * 6), -0.45, 0.45), 8, dt);
+      } else scooper.swing = approach(scooper.swing, 0, 8, dt);
+      scooper.lastX = scooper.x;
+      scooper.lean = approach(scooper.lean, scooper.mode === "rest" ? -0.55 : 0.15 + scooper.swing, 10, dt);
+      if (scooper.mode === "fly") {
+        const f = scooper.fly;
+        const t = clamp((clock - f.t0) / f.dur, 0, 1);
+        const along = easeInOut(t);
+        const arc = Math.sin(t * Math.PI) * Math.min(Math.hypot(f.to.x - f.from.x, f.to.y - f.from.y) * 0.3, geo.unit * 0.5);
+        scooper.x = lerp(f.from.x, f.to.x, along);
+        scooper.y = lerp(f.from.y, f.to.y, along) - arc;
+        if (t >= 1) {
+          scooper.x = f.to.x;
+          scooper.y = f.to.y;
+          scooper.fly = null;
+          scooper.mode = f.home ? "rest" : "wait";
+          f.then?.();
+        }
+      }
+      // Arrived with nothing more to do: back to the can.
+      if (scooper.mode === "wait") goRest();
+      if (scooper.mode === "held" && !can.shutAt) {
+        // Held over the can with poop in it, the lid opens for it.
+        const finger = scooper.finger || scooper;
+        can.openTo = care.scooped > 0 && overCan(finger.x, finger.y) ? 0.55 : 0;
+      }
+      if (scooper.mode === "dump") {
+        const d = scooper.dump;
+        const t = clock - d.t0;
+        while (d.dropped < d.count && t >= DUMP_TIP + d.dropped * DUMP_EACH) {
+          d.dropped += 1;
+          can.falling.push({ h: 0.5, v: 0 });
+        }
+        if (d.doneAt === undefined && d.dropped >= d.count && t >= DUMP_TIP + d.count * DUMP_EACH + 0.2) finishDump();
+        else if (d.doneAt !== undefined && clock - d.doneAt >= 0.3) {
+          scooper.dump = null;
+          scooper.mode = "wait";
+          nextJob();
+        }
+      }
+      // What drops into the can, and its lid.
+      can.falling.forEach((one) => {
+        one.v += 10 * dt;
+        one.h -= one.v * dt;
+      });
+      can.falling = can.falling.filter((one) => one.h > 0);
+      if (can.shutAt && clock >= can.shutAt) {
+        can.shutAt = 0;
+        can.openTo = 0;
+      }
+      can.open = approach(can.open, can.openTo, 16, dt);
+      // Hints, one at a time: the can's lid lifts while the scooper holds
+      // poop, and otherwise the scooper hops while poop waits.
+      if (!game && !kit.reducedMotion() && scooper.mode === "rest") {
+        if (care.scooped > 0) {
+          if (clock - can.hopAt >= CAN_HINT_EVERY) {
+            can.hopAt = clock;
+            flapLid(0.35, 0.28, true);
+          }
+        } else if (yardPoops.length && clock - scooper.hopAt >= SCOOPER_HINT_EVERY) scooper.hopAt = clock;
+      }
+    }
+
+    // The can, the scooper and the poops.
+    function renderPoops() {
+      const L = geo.unit;
+      const line = clamp(L * 0.011, 1.7, 3.2);
+      const clock = kit.clock;
+      const open = q(can.open, 16) / 16;
+      const falling = can.falling.map((one) => q(one.h, 24) / 24);
+      canSprite.draw(`${q(can.w, 2)}:${open}:${falling.join(",")}`, (ctx) => drawCan(ctx, can.w, open, line, falling));
+      const canHop = (clock - can.hopAt) / 0.4;
+      const jump = canHop >= 0 && canHop < 1 ? Math.sin(canHop * Math.PI) * can.w * 0.06 : 0;
+      canSprite.place(can.x, can.y - jump, Math.round(can.y));
+      // Poops on the grass, a fresh one popping out and settling.
+      for (const one of yardPoops) {
+        if (!one.sprite) continue;
+        const size = poopSize(one.y);
+        const t = (clock - one.landedAt) / POOP_POP;
+        const grow = t >= 1 ? 1 : lerp(0.4, 1, easeOut(clamp(t / 0.25, 0, 1)));
+        const squash = t >= 1 ? 0 : t < 0.25 ? 0.6 * (t / 0.25) : 0.6 * Math.cos(((t - 0.25) / 0.75) * Math.PI * 1.5) * (1 - (t - 0.25) / 0.75);
+        one.sprite.show(true);
+        one.sprite.draw(`${q(size, 2)}:${q(grow, 16)}:${q(squash, 16)}`, (ctx) => drawPoop(ctx, size * grow, line, squash));
+        one.sprite.place(one.x, one.y, Math.round(one.y));
+      }
+      // The scooper.
+      const w = scooperSize();
+      const lift = scooperLift();
+      const load = panLoad();
+      const lean = q(scooper.lean, 20) / 20;
+      const tilt = q(scooperTilt(), 30) / 30;
+      scooperSprite.draw(`${q(w, 1)}:${load}:${lean}:${tilt}`, (ctx) => drawScooper(ctx, w, load, lean, tilt, line));
+      const z = scooper.mode === "rest" ? Math.round(scooper.rest.y) + 2 : scooper.mode === "dump" ? Math.round(can.y) + 2 : 950;
+      scooperSprite.place(scooper.x, scooper.y - lift, z);
+      // Scooped poops hopping into its pan.
+      for (const one of flyingPoops) {
+        const t = clamp((clock - one.t0) / SCOOP_FLY, 0, 1);
+        const x = lerp(one.from.x, scooper.x, t);
+        const y = lerp(one.from.y, scooper.y - lift - w * 0.15, t) - Math.sin(t * Math.PI) * L * 0.25;
+        const size = lerp(poopSize(one.from.y), w * 0.34, t);
+        one.sprite.show(true);
+        one.sprite.draw(`${q(size, 2)}:fly`, (ctx) => drawPoop(ctx, size, line, 0, true));
+        one.sprite.place(x, y, 951);
+      }
+    }
+
+    // Each drawing at its biggest and most turned, on a canvas its
+    // sprite's size: those that reach the edge (and would be cut off).
+    function poopArtCut() {
+      const line = clamp(geo.unit * 0.011, 1.7, 3.2);
+      const cut = [];
+      const test = (name, sprite, paint) => {
+        const { width, height, ox, oy, density } = sprite;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(width * density);
+        canvas.height = Math.round(height * density);
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.setTransform(density, 0, 0, density, ox * density, oy * density);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        paint(ctx);
+        const edges = [
+          ctx.getImageData(0, 0, canvas.width, 1), ctx.getImageData(0, canvas.height - 1, canvas.width, 1),
+          ctx.getImageData(0, 0, 1, canvas.height), ctx.getImageData(canvas.width - 1, 0, 1, canvas.height),
+        ];
+        const sides = ["top", "bottom", "left", "right"].filter((side, index) => edges[index].data.some((value, at) => at % 4 === 3 && value > 24));
+        if (sides.length) cut.push(`${name}: ${sides.join(" ")}`);
+      };
+      for (const open of [0, 0.35, 0.55, 1]) test(`can open ${open}`, canSprite, (ctx) => drawCan(ctx, can.w, open, line, [0.5, 0.25]));
+      for (const lean of [-0.6, 0.6]) {
+        for (const tilt of [-DUMP_ANGLE - 0.2, 0, 0.2]) test(`scooper lean ${lean} tilt ${tilt}`, scooperSprite, (ctx) => drawScooper(ctx, scooper.w, SCOOP_HOLDS, lean, tilt, line));
+      }
+      for (const squash of [-0.6, 0, 0.6]) test(`poop squash ${squash}`, poopPool[0].sprite, (ctx) => drawPoop(ctx, geo.unit * 0.2, line, squash));
+      return cut;
+    }
+
     function update(dt, clock) {
       if (!geo) return;
       if (clock - tendedAt >= 1) tend(clock - savedAt >= 30);
@@ -1842,6 +2677,7 @@ const Puppy = (() => {
       }
       updateBall(dt);
       updateHose(dt, clock);
+      updatePoops(dt, clock);
       const L = geo.unit;
       const stroking = clock - pup.lastStroke < 0.25;
 
@@ -1859,6 +2695,8 @@ const Puppy = (() => {
           // Kibble poured while it was busy (a hand holding the ball, a
           // belly rub): dinner once it is free.
           else if (bowl.kibble > 0 && ball.held === null && clock - pup.since > 0.6) goToBowl();
+          // A poop come due: off it goes to a clear bit of grass.
+          else if (canPoop() && clock - pup.since > 1.5) startPoop();
           break;
         }
         case "go": {
@@ -1957,6 +2795,7 @@ const Puppy = (() => {
             if (bowl.kibble <= 0) {
               bowl.kibble = 0;
               pup.lickUntil = clock + 1.1;
+              PetCare.ate(care, kit.now());
               tend(true);
               setState("idle");
               happy(2);
@@ -2108,6 +2947,19 @@ const Puppy = (() => {
           }
           break;
         }
+        case "toPoop": {
+          if (runTo(pup.target.x, pup.target.y, L * 1.5, dt)) {
+            pup.face = pup.pottyFace || pup.face;
+            setState("poop");
+          }
+          break;
+        }
+        case "poop": {
+          // A squat (eyes screwed up, a little shiver), then plop.
+          settle(dt, 0.6);
+          if (clock - pup.since >= SQUAT_FOR) plop();
+          break;
+        }
         case "toBone": {
           if (!bone.shown) {
             setState("idle");
@@ -2168,7 +3020,7 @@ const Puppy = (() => {
       const snapping = pup.state === "frolic" ? 0.5 + Math.max(0, Math.sin(clock * 9)) * 0.45 : open;
       pup.mouth = pup.hasBall ? 0.55 : pup.state === "eat" ? 0.15 + Math.max(0, Math.sin(clock * 12)) * 0.4 : snapping;
       pup.tongue = !pup.hasBall && pup.state !== "eat";
-      if (pup.state === "petted" || pup.state === "rolled" || pup.state === "bath" || (pup.state === "frolic" && hose.hitting === "puppy")) pup.eyes = "happy";
+      if (pup.state === "petted" || pup.state === "rolled" || pup.state === "bath" || pup.state === "poop" || (pup.state === "frolic" && hose.hitting === "puppy")) pup.eyes = "happy";
       else if (clock < pup.blinkUntil) pup.eyes = "shut";
       else pup.eyes = "open";
       if (clock >= pup.nextBlink) {
@@ -2210,7 +3062,9 @@ const Puppy = (() => {
       const z = Math.round(pup.y);
       // A shake after the bath: side to side, quickly.
       const shake = pup.shake > 0 ? Math.sin(kit.clock * 55) * pup.shake * L * s * 0.05 : 0;
-      puppySprite.place(pup.x + shake, pup.y - pup.hop, z + 2);
+      // A little shiver as it squats.
+      const strain = pup.state === "poop" ? Math.sin(kit.clock * 38) * L * s * 0.008 : 0;
+      puppySprite.place(pup.x + shake + strain, pup.y - pup.hop, z + 2);
       // The tub's back behind it and its front over its legs.
       tubBackSprite.show(tub.shown);
       tubFrontSprite.show(tub.shown);
@@ -2281,6 +3135,7 @@ const Puppy = (() => {
       }
       bowlSprite.draw(String(bowl.kibble), (ctx) => drawBowl(ctx, L, bowl.kibble));
       bowlSprite.place(bowl.x, bowl.y, Math.round(bowl.y) + 1);
+      renderPoops();
       renderHose();
     }
 
@@ -2354,17 +3209,32 @@ const Puppy = (() => {
         if (insideEllipse(x, y, r.x, r.y, r.rx, r.ry)) return { id: "bone", stroke: true };
       }
       const b = ballRect();
-      if (ball.held !== "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return { id: "ball", carry: true };
+      // A poop in front of the ball (the ball reaches wide for small
+      // fingers) is the poop's.
+      const poop = game ? null : poopHit(x, y);
+      if (ball.held !== "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r && !(poop && poop.y >= ball.y)) return { id: "ball", carry: true };
       const p = puppyRect();
-      if (insideEllipse(x, y, p.x, p.y, p.rx, p.ry)) return { id: "puppy", stroke: true };
+      const onPuppy = insideEllipse(x, y, p.x, p.y, p.rx, p.ry);
+      // The scooper and the poops, where the puppy isn't in front of them.
+      if (!game) {
+        // Where the finger came down, so the scooper keeps its place under
+        // it once the drag starts.
+        if (onScooper(x, y) && (!onPuppy || scooperDepth() >= pup.y)) return { id: "scooper", carry: true, x, y };
+        if (poop && (!onPuppy || poop.y >= pup.y)) return { id: "poop", poop };
+      }
+      if (onPuppy) return { id: "puppy", stroke: true };
       if (ball.held === "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return { id: "puppy", stroke: true };
+      if (!game) {
+        const c = canRect();
+        if (insideEllipse(x, y, c.x, c.y, c.rx, c.ry)) return { id: "can" };
+      }
       const w = bowlRect();
       if (insideEllipse(x, y, w.x, w.y, w.rx, w.ry)) return { id: "bowl" };
       return null;
     }
 
     function busy() {
-      return ["eat", "toBowl", "sniff", "chase", "bring", "toTub", "bath", "shake", "toBone", "dig", "frolic"].includes(pup.state);
+      return ["eat", "toBowl", "sniff", "chase", "bring", "toTub", "bath", "shake", "toBone", "dig", "frolic", "toPoop", "poop"].includes(pup.state);
     }
 
     function goTo(x, y) {
@@ -2391,6 +3261,18 @@ const Puppy = (() => {
       if (game) {
         // In the game, only a dig at the bone counts.
         if (id === "bone" && bone.shown) digBone();
+        return;
+      }
+      if (id === "poop") {
+        tapPoop(where.poop);
+        return;
+      }
+      if (id === "scooper") {
+        tapScooper();
+        return;
+      }
+      if (id === "can") {
+        tapCan();
         return;
       }
       if (id === "puppy") {
@@ -2460,7 +3342,8 @@ const Puppy = (() => {
       }
     }
 
-    function grab(id, x, y) {
+    function grab(id, x, y, where) {
+      if (where?.id === "scooper") return grabScooper(id, x, y, where);
       if (game || busy() && !["chase", "bring"].includes(pup.state)) return false;
       pup.hasBall = false;
       pup.rolled = false;
@@ -2473,6 +3356,10 @@ const Puppy = (() => {
     }
 
     function carry(id, x, y) {
+      if (scooper.held === id) {
+        carryScooper(x, y);
+        return;
+      }
       if (ball.held !== id) return;
       const at = clampGround(x, y + geo.ballRadius + geo.unit * 0.35);
       ball.x = clamp(x, geo.ballRadius, geo.width - geo.ballRadius);
@@ -2481,6 +3368,10 @@ const Puppy = (() => {
     }
 
     function drop(id, x, y, vx, vy) {
+      if (scooper.held === id) {
+        dropScooper(x, y);
+        return;
+      }
       if (ball.held !== id) return;
       ball.held = null;
       pup.quietSince = kit.clock;
@@ -2595,6 +3486,16 @@ const Puppy = (() => {
         ball.x = clamp(ball.x, geo.ballRadius, W - geo.ballRadius);
         ball.y = b.y;
       }
+      can.w = unit * 0.36;
+      can.x = clamp(Math.max(unit * 0.42, W * 0.1), can.w * 0.6, W - can.w * 0.6);
+      can.y = horizon + unit * 0.16;
+      scooper.w = unit * 0.24;
+      scooper.rest = { x: can.x + can.w * 0.5 + scooper.w * depth(can.y) * 0.55, y: can.y + unit * 0.03 };
+      settleScooper();
+      canSprite.size(can.w * 1.8, can.w * 2.5, can.w * 1.08, can.w * 2.35);
+      scooperSprite.size(scooper.w * 3.8, scooper.w * 3.3, scooper.w * 2.45, scooper.w * 2.65);
+      poopPool.forEach(({ sprite }) => sprite.size(unit * 0.36, unit * 0.27, unit * 0.18, unit * 0.21));
+      if (care) syncPoops();
       puppySprite.size(unit * 1.53, unit * 1.32, unit * 0.75, unit * 1.22);
       tubBackSprite.size(unit * 1.2, unit * 0.62, unit * 0.6, unit * 0.58);
       tubFrontSprite.size(unit * 1.2, unit * 0.8, unit * 0.6, unit * 0.62);
@@ -2774,6 +3675,13 @@ const Puppy = (() => {
       build(theKit) {
         kit = theKit;
         for (let k = 0; k < PUDDLES; k += 1) puddles.push({ sprite: kit.sprite("puddle"), x: 0, y: 0, size: 0, life: 0, fedAt: -Infinity });
+        for (let k = 0; k < POOP_MOST + SCOOP_HOLDS; k += 1) {
+          const sprite = kit.sprite("poop");
+          sprite.show(false);
+          poopPool.push({ sprite, used: false });
+        }
+        canSprite = kit.sprite("trash-can");
+        scooperSprite = kit.sprite("scooper");
         shadowSprite = kit.sprite("puppy-shadow");
         bowlSprite = kit.sprite("puppy-bowl");
         boneSprite = kit.sprite("bone");
@@ -2813,6 +3721,7 @@ const Puppy = (() => {
           happy(2);
           play("yip");
           tend(true);
+          placeWaiting();
           showNeeds();
         }
       },
@@ -2829,6 +3738,7 @@ const Puppy = (() => {
         pup.headDown = 0;
         pup.lead = null;
         if (pup.state === "eat" || pup.state === "toBowl") bowl.kibble = 0;
+        settleScooper();
         // The hose is put away; a bath finishes; a game ends quietly.
         endHose();
         Object.assign(hose, { show: 0, spraying: false, head: 0, tail: 0, aim: null, hitting: null, washing: false });
@@ -2863,6 +3773,43 @@ const Puppy = (() => {
         if (name === "dirt") return dirtDrawn(...args);
         // How the food sits in the bowl at each kibble count.
         if (name === "bowl") return bowlDrawn();
+        // This many more poops (as many as the yard has room for), on the
+        // grass at once as if they came while no one was here.
+        if (name === "poops") {
+          const [count = 1] = args;
+          const room = POOP_MOST - care.poops.length - care.poopsWaiting;
+          care.poopsWaiting += clamp(Math.floor(count), 0, room);
+          placeWaiting();
+          return yardPoops.length;
+        }
+        // The next poop due inMs from now (and a meal's, given mealInMs).
+        if (name === "poop-due") {
+          const [{ inMs = 0, mealInMs = null } = {}] = args;
+          care.poopAt = kit.now() + inMs;
+          if (mealInMs !== null) care.mealPoopAt = kit.now() + mealInMs;
+          tend(true);
+          return { waiting: care.poopsWaiting, poopAt: care.poopAt, mealPoopAt: care.mealPoopAt };
+        }
+        // The can, the scooper and a poop drawn at their most: any that
+        // would be cut off at their sprite's edge.
+        if (name === "poop-art") return poopArtCut();
+        // Where the next n poops would go (none is put there).
+        if (name === "poop-spots") return Array.from({ length: args[0] || 1 }, () => poopSpot());
+        // A poop put at (x, y) on the stage: its place on the grass, or -1.
+        if (name === "poop-at") {
+          const [x, y] = args;
+          if (care.poops.length + care.poopsWaiting >= POOP_MOST) return -1;
+          care.poopsWaiting += 1;
+          const one = addPoop(x, y, false);
+          saveCare();
+          return yardPoops.indexOf(one);
+        }
+        // What a finger landing at (x, y) on the stage would touch (and
+        // which poop, by its place on the grass).
+        if (name === "hit") {
+          const found = hit(...args);
+          return found && { id: found.id, index: found.poop ? yardPoops.indexOf(found.poop) : undefined };
+        }
         // The puppy in a pose (as for drawPuppy), zoom times bigger: a
         // canvas, its feet's middle at unit*0.7 from the left, unit*1.3
         // down.
@@ -2919,8 +3866,23 @@ const Puppy = (() => {
           pressed: hoseButton?.getAttribute("aria-pressed") === "true",
         },
         puddles: puddles.filter((one) => one.life > 0).map((one) => ({ x: one.x, y: one.y, size: one.size, life: one.life })),
+        poops: yardPoops.map((one) => ({ x: one.x, y: one.y, size: poopSize(one.y), fresh: kit.clock - one.landedAt < POOP_POP })),
+        poopCare: care && {
+          count: care.poops.length, waiting: care.poopsWaiting, scooped: care.scooped, poopAt: care.poopAt,
+          mealPoopAt: care.mealPoopAt, poopedAt: care.poopedAt, cleanedAt: care.cleanedAt, spots: care.poops.map((one) => ({ ...one })),
+        },
+        scooper: {
+          x: scooper.x, y: scooper.y, mode: scooper.mode, load: panLoad(), jobs: scooper.jobs.length, rest: { ...scooper.rest },
+          w: scooperSize(), lean: scooper.lean, tilt: scooperTilt(), lift: scooperLift(), flying: flyingPoops.length,
+          z: scooperSprite.z, hidden: scooperSprite.canvas.hidden,
+        },
+        can: { x: can.x, y: can.y, w: can.w, open: can.open, falling: can.falling.length },
+        poopArea: poopArea(),
         game: game && { score: game.score, quiet: kit.clock - game.quietSince, bone: bone.shown ? { x: bone.x, y: bone.y, digs: bone.digs, need: bone.need, out: bone.out } : null },
-        rects: { puppy: puppyRect(), ball: ballRect(), bowl: bowlRect(), bone: game && bone.shown ? boneRect() : null },
+        rects: {
+          puppy: puppyRect(), ball: ballRect(), bowl: bowlRect(), bone: game && bone.shown ? boneRect() : null,
+          scooper: scooperRect(), can: canRect(), poops: yardPoops.map(poopRect),
+        },
         geo: { ...geo },
       } : {}),
     });
