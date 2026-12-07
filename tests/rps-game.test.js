@@ -125,10 +125,14 @@ test("every line has its recording, and the count is four of them", () => {
   }
 });
 
-test("every hand shape is drawn for both sides, and each button has a picture", () => {
+// The shapes, and the looks a hand shows for a moment as it wins or loses.
+const LOOKS = [...SHAPES, "scissors-shut", "scissors-bent", "paper-wrap"];
+
+test("every hand shape and look is drawn for both sides, and each button has a picture", () => {
+  assert.deepEqual(RpsArt.LOOKS, LOOKS);
   for (const side of ["you", "me"]) {
     const arm = RpsArt.arm(side);
-    for (const shape of SHAPES) assert.match(arm, new RegExp(`data-shape="${shape}"`));
+    for (const look of LOOKS) assert.match(arm, new RegExp(`data-shape="${look}"`));
     assert.ok(!/NaN|undefined/.test(arm), `${side}'s arm has no broken numbers`);
   }
   for (const shape of SHAPES) assert.ok(!/NaN|undefined/.test(RpsArt.icon(shape)), shape);
@@ -151,7 +155,7 @@ test("the fists shake once to each word: up between beats and down on each beat"
 
 test("each shape's bounds hold all it draws, and the constants match them", () => {
   const OUTLINE = 4.5;
-  for (const shape of SHAPES) {
+  for (const shape of LOOKS) {
     const [left, top, right, bottom] = RpsArt.bounds(shape);
     const arm = RpsArt.arm("you");
     const group = arm.split(`data-shape="${shape}"`)[1].split("</g>")[0];
@@ -166,7 +170,7 @@ test("each shape's bounds hold all it draws, and the constants match them", () =
       const width = Number(match[2]);
       for (const point of match[1].split(" ")) {
         const [x, y] = point.split(",").map(Number);
-        assert.ok(x - width / 2 >= left - 0.01 && x + width / 2 <= right + 0.01 && y - width / 2 >= top - 0.01, `${shape}: the thumb at ${x},${y} is inside its bounds`);
+        assert.ok(x - width / 2 >= left - 0.01 && x + width / 2 <= right + 0.01 && y - width / 2 >= top - 0.01, `${shape}: a thumb or bent finger at ${x},${y} is inside its bounds`);
       }
     }
     assert.ok(top >= RpsArt.REACH - 1, `${shape} reaches no further than REACH (${top})`);
@@ -183,7 +187,7 @@ test("each shape's pieces hold every line it draws, and the bounds hold the piec
     const along = dx || dy ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy))) : 0;
     return Math.hypot(x - (x1 + along * dx), y - (y1 + along * dy));
   };
-  for (const shape of SHAPES) {
+  for (const shape of LOOKS) {
     const { box, capsules } = RpsArt.pieces(shape);
     const [left, top, right, bottom] = RpsArt.bounds(shape);
     assert.ok(box[0] >= left && box[1] >= top && box[2] <= right && box[3] <= bottom, `${shape}: the back of the hand is inside the bounds`);
@@ -196,6 +200,65 @@ test("each shape's pieces hold every line it draws, and the bounds hold the piec
       assert.ok(held([x1, y1], width / 2) && held([x2, y2], width / 2), `${shape}: the line from ${x1},${y1} to ${x2},${y2} is inside a piece`);
       lines += 1;
     }
-    assert.ok(lines >= 8, `${shape}: its lines were found (${lines})`);
+    // A bent finger and an open thumb are polylines: every point, and the
+    // middle of every bend, inside a piece.
+    for (const match of group.matchAll(/<polyline points="([^"]+)"[^>]*stroke-width="([\d.]+)"/g)) {
+      const width = Number(match[2]);
+      const points = match[1].split(" ").map((point) => point.split(",").map(Number));
+      points.forEach((point, index) => {
+        assert.ok(held(point, width / 2), `${shape}: a polyline point at ${point} is inside a piece`);
+        if (index) assert.ok(held([(point[0] + points[index - 1][0]) / 2, (point[1] + points[index - 1][1]) / 2], width / 2), `${shape}: a polyline's middle near ${point} is inside a piece`);
+      });
+    }
+    assert.ok(lines >= 4, `${shape}: its lines were found (${lines})`);
   }
+});
+
+test("the winner's action: out and back within its time, snips, a bonk that bends the scissors flat, a wrap", () => {
+  const { ACT_MS, SNIPS, SNIP_SHUT_MS, BONK_AT, LET_GO, LIFT, HAND, actionPose } = RpsBoard;
+  const gap = 60;
+  const front = (look) => RpsArt.bounds(look)[1] - RpsArt.REACH;
+  for (const kind of SHAPES) {
+    const at = (since) => actionPose(kind, since, gap);
+    // Starts and ends at rest, and goes over to the other hand between.
+    assert.equal(at(0).winner.ahead, 0, `${kind}: starts at rest`);
+    assert.equal(at(RpsBoard.BACK_BY).winner.ahead, 0, `${kind}: back at rest a moment before the end`);
+    assert.ok(RpsBoard.BACK_BY <= ACT_MS - 100, `${kind}: and still for a moment before the result`);
+    assert.equal(at(ACT_MS).winner.ahead, 0, `${kind}: back at rest at the end`);
+    assert.equal(at(ACT_MS + 500).winner.ahead, 0, `${kind}: and stays there`);
+    const most = Math.max(...Array.from({ length: ACT_MS / 10 }, (_, index) => at(index * 10).winner.ahead));
+    assert.ok(most > gap, `${kind}: the winner crosses the gap (${most.toFixed(1)})`);
+    // Never much past the other hand's cuff, a hand length past its
+    // fingertips.
+    assert.ok(most < gap + HAND + 30, `${kind}: but not much past the other hand's cuff (${most.toFixed(1)})`);
+    assert.ok(LET_GO < ACT_MS && LIFT > 0, kind);
+    for (let since = 0; since <= ACT_MS + 200; since += 10) {
+      const pose = at(since);
+      assert.ok(Number.isFinite(pose.winner.ahead) && Number.isFinite(pose.loser.ahead) && Number.isFinite(pose.winner.sideways) && Number.isFinite(pose.loser.sideways), `${kind} at ${since}: numbers`);
+      for (const look of [pose.winner.look, pose.loser.look]) assert.ok(look === null || LOOKS.includes(look), `${kind} at ${since}: ${look} is a look`);
+    }
+  }
+  // Scissors: shut during each snip, open between, tips past the paper's.
+  for (let since = 0; since <= ACT_MS; since += 10) {
+    const snipping = SNIPS.some((snip) => since >= snip && since < snip + SNIP_SHUT_MS);
+    assert.equal(actionPose("scissors", since, gap).winner.look, snipping ? "scissors-shut" : null, `scissors at ${since}`);
+  }
+  assert.equal(SNIPS.length, 3, "three snips");
+  const held = actionPose("scissors", 500, gap).winner.ahead;
+  assert.ok(held - gap > front("scissors") + front("paper") + 20, `the scissors' tips go well past the paper's fingertips (${held - gap})`);
+  // Rock: back first, lands on the scissors' fingertips just as they bend.
+  assert.ok(actionPose("rock", 200, gap).winner.ahead < 0, "the rock winds up");
+  assert.ok(actionPose("rock", BONK_AT - 20, gap).winner.ahead < gap + front("rock") + front("scissors"), "not on the scissors before the bonk");
+  assert.equal(actionPose("rock", BONK_AT - 1, gap).loser.look, null, "the scissors are open until the bonk");
+  const landed = actionPose("rock", BONK_AT, gap);
+  assert.ok(Math.abs(landed.winner.ahead - (gap + front("rock") + front("scissors"))) <= 3, `the rock lands on the fingertips (${landed.winner.ahead - gap})`);
+  assert.equal(landed.loser.look, "scissors-bent", "the scissors bend flat on the bonk");
+  const pressed = actionPose("rock", 800, gap).winner.ahead;
+  assert.ok(Math.abs(pressed - (gap + front("rock") + front("scissors-bent"))) <= 3, `then presses on the bent fingers (${pressed - gap})`);
+  assert.equal(actionPose("rock", ACT_MS + 2000, gap).loser.look, "scissors-bent", "the scissors stay bent");
+  // Paper: over the rock, its fingers closed round it, then lets go.
+  assert.equal(actionPose("paper", 700, gap).winner.look, "paper-wrap");
+  assert.equal(actionPose("paper", LET_GO + 10, gap).winner.look, null, "the paper lets go");
+  assert.ok(actionPose("paper", 700, gap).winner.ahead > gap + front("rock") + front("paper-wrap"), "the paper's fingers reach past the rock's knuckles");
+  assert.ok(actionPose("paper", 700, gap).loser.sideways !== 0 || actionPose("paper", 750, gap).loser.sideways !== 0, "the rock wriggles under it");
 });

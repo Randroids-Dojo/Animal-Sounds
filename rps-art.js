@@ -29,8 +29,10 @@ const RpsArt = (() => {
   // The back of the hand, from the knuckles to the wrist.
   const BACK = "M 60 270 C 54 236 46 198 50 174 C 54 153 74 147 100 147 C 128 147 148 153 151 175 C 154 200 146 236 140 270 Z";
 
-  // Fingers: [from x, from y, to x, to y, width]; the ones folded into the
-  // palm show only their first joint, as a row of knuckles.
+  // Fingers: [from x, from y, to x, to y, width], and for a finger bent at
+  // its middle joint a third point [..., then x, then y] it bends on to; the
+  // ones folded into the palm show only their first joint, as a row of
+  // knuckles.
   const FOLDED = {
     index: [66, 172, 65, 142, 28],
     middle: [91, 166, 90, 134, 28],
@@ -71,10 +73,59 @@ const RpsArt = (() => {
       nails: [0, 1],
     },
   };
+  // How a winning hand wins, and how the loser looks after (rps-board.js
+  // shows one of these in place of the hand's shape for a moment): scissors
+  // snap shut on paper, the rock bends the scissors' two fingers over, and
+  // paper closes its fingers round the rock.
+  const LOOKS = {
+    ...SHAPES,
+    "scissors-shut": {
+      ...SHAPES.scissors,
+      fingers: [
+        [68, 170, 80, 76, 25],
+        [91, 162, 95, 66, 26],
+        FOLDED.ring,
+        FOLDED.pinky,
+      ],
+    },
+    "scissors-bent": {
+      ...SHAPES.scissors,
+      fingers: [
+        [68, 170, 60, 134, 25, 40, 142],
+        [91, 162, 100, 130, 26, 122, 140],
+        FOLDED.ring,
+        FOLDED.pinky,
+      ],
+      nails: [],
+    },
+    "paper-wrap": {
+      ...SHAPES.paper,
+      fingers: [
+        [64, 172, 58, 94, 25],
+        [89, 162, 87, 78, 26],
+        [113, 164, 117, 86, 25],
+        [137, 174, 143, 116, 21],
+      ],
+      creases: [],
+      // Each fingertip curled down over the fist: a fold across the finger
+      // a little way down from its tip.
+      curls: [0, 1, 2, 3],
+      thumb: [[72, 238], [52, 212], [44, 188]],
+      nails: [],
+    },
+  };
 
   const f = (value) => Number(value.toFixed(2));
   const line = ([x1, y1, x2, y2], width, colour) => `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="${colour}" stroke-width="${f(width)}" stroke-linecap="round"/>`;
   const polyline = (points, width, colour) => `<polyline points="${points.map(([x, y]) => `${f(x)},${f(y)}`).join(" ")}" fill="none" stroke="${colour}" stroke-width="${f(width)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+  // A finger: a straight one is a capsule; a bent one runs on to its third
+  // point.
+  const digit = (finger, width, colour) => (finger.length > 5
+    ? polyline([[finger[0], finger[1]], [finger[2], finger[3]], [finger[5], finger[6]]], width, colour)
+    : line(finger, width, colour));
+  // A finger's segments, as lines [x1, y1, x2, y2].
+  const segments = (finger) => (finger.length > 5 ? [finger.slice(0, 4), [finger[2], finger[3], finger[5], finger[6]]] : [finger.slice(0, 4)]);
 
   // A nail near a straight finger's tip, turned along the finger.
   function nail([x1, y1, x2, y2, width], colour) {
@@ -90,29 +141,40 @@ const RpsArt = (() => {
   // The hand alone (no sleeve): its outline, then its colour, then nails
   // and creases.
   function handParts(shape, colours) {
-    const look = SHAPES[shape];
+    const look = LOOKS[shape];
     const thumb = [polyline(look.thumb, 27 + OUTLINE * 2, INK), polyline(look.thumb, 27, colours.skin)];
     const outline = [
       `<path d="${BACK}" fill="${INK}" stroke="${INK}" stroke-width="${OUTLINE * 2}" stroke-linejoin="round"/>`,
       ...(look.thumbOver ? [] : [thumb[0]]),
-      ...look.fingers.map((finger) => line(finger, finger[4] + OUTLINE * 2, INK)),
+      ...look.fingers.map((finger) => digit(finger, finger[4] + OUTLINE * 2, INK)),
     ];
     const fill = [
       `<path d="${BACK}" fill="${colours.skin}"/>`,
       ...(look.thumbOver ? [] : [thumb[1]]),
-      ...look.fingers.map((finger) => line(finger, finger[4], colours.skin)),
+      ...look.fingers.map((finger) => digit(finger, finger[4], colours.skin)),
     ];
     // An open thumb's edge where it joins the back of the hand.
     const [[tx, ty], [mx, my]] = look.thumb;
     const thumbEdge = look.thumbOver ? "" : `<path d="M ${f(tx + 14)} ${f(ty - 2)} Q ${f(mx + 16)} ${f(my + 4)} ${f(mx + 15)} ${f(my - 14)}" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>`;
     const nails = look.nails.map((index) => nail(look.fingers[index], colours.nail));
     const creases = look.creases.map((crease) => line(crease, 3, INK));
+    // A curled fingertip's fold: an arc across the finger, bowed toward
+    // the tip.
+    const curls = (look.curls || []).map((index) => {
+      const [x1, y1, x2, y2, width] = look.fingers[index];
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const cx = x2 - Math.cos(angle) * width * 0.55;
+      const cy = y2 - Math.sin(angle) * width * 0.55;
+      const across = [-Math.sin(angle) * width * 0.36, Math.cos(angle) * width * 0.36];
+      const bow = [Math.cos(angle) * width * 0.3, Math.sin(angle) * width * 0.3];
+      return `<path d="M ${f(cx - across[0])} ${f(cy - across[1])} Q ${f(cx + bow[0])} ${f(cy + bow[1])} ${f(cx + across[0])} ${f(cy + across[1])}" fill="none" stroke="${colours.crease}" stroke-width="3" stroke-linecap="round"/>`;
+    });
     // Knuckle dimples on the back of the hand.
     const dimples = [[78, 180], [102, 176], [126, 180]].map(([x, y]) => `<path d="M ${x - 6} ${y} Q ${x} ${y + 4} ${x + 6} ${y}" fill="none" stroke="${colours.crease}" stroke-width="3" stroke-linecap="round"/>`);
     // A thumb folded over the fingers is drawn last, with its own outline,
     // and its nail.
     const over = look.thumbOver ? [...thumb, nail([...look.thumb.at(-2), ...look.thumb.at(-1), 27], colours.nail)] : [];
-    return [...outline, ...fill, ...dimples, thumbEdge, ...nails, ...creases, ...over].join("");
+    return [...outline, ...fill, ...dimples, thumbEdge, ...nails, ...creases, ...curls, ...over].join("");
   }
 
   function sleeve(colours) {
@@ -136,13 +198,13 @@ const RpsArt = (() => {
   // ends `reach` from it.
   const BACK_POINTS = BACK.match(/-?\d+(\.\d+)?/g).map(Number).reduce((points, value, index, all) => (index % 2 ? points : [...points, [value, all[index + 1]]]), []);
   function pieces(shape) {
-    const look = SHAPES[shape];
+    const look = LOOKS[shape];
     const xs = BACK_POINTS.map(([x]) => x);
     const ys = BACK_POINTS.map(([, y]) => y);
     return {
       box: [Math.min(...xs) - OUTLINE, Math.min(...ys) - OUTLINE, Math.max(...xs) + OUTLINE, Math.max(...ys) + OUTLINE],
       capsules: [
-        ...look.fingers.map(([x1, y1, x2, y2, width]) => ({ line: [x1, y1, x2, y2], reach: width / 2 + OUTLINE })),
+        ...look.fingers.flatMap((finger) => segments(finger).map((segment) => ({ line: segment, reach: finger[4] / 2 + OUTLINE }))),
         ...look.thumb.slice(1).map((point, index) => ({ line: [...look.thumb[index], ...point], reach: 27 / 2 + OUTLINE })),
       ],
     };
@@ -192,7 +254,7 @@ const RpsArt = (() => {
   // measure (the browser's own boxes leave out the outlines).
   function arm(side) {
     const colours = SIDES[side];
-    const groups = Object.keys(SHAPES).map((shape) => {
+    const groups = Object.keys(LOOKS).map((shape) => {
       const [left, top, right, bottom] = bounds(shape);
       const box = `<rect class="rps-bounds" x="${f(left)}" y="${f(top)}" width="${f(right - left)}" height="${f(bottom - top)}" fill="none"/>`;
       return `<g class="rps-shape" data-shape="${shape}">${handParts(shape, colours)}${box}</g>`;
@@ -206,6 +268,6 @@ const RpsArt = (() => {
     return `<svg class="rps-icon" viewBox="14 44 172 240" aria-hidden="true">${handParts(shape, colours)}<rect x="56" y="${CUFF}" width="88" height="40" rx="10" fill="${colours.sleeve}" stroke="${INK}" stroke-width="${OUTLINE * 2 - 2}"/></svg>`;
   }
 
-  return { arm, icon, bounds, pieces, clearance, WIDTH, HEIGHT, CUFF, REACH, FIST_FRONT, SIDES, SHAPES: Object.keys(SHAPES) };
+  return { arm, icon, bounds, pieces, clearance, WIDTH, HEIGHT, CUFF, REACH, FIST_FRONT, SIDES, SHAPES: Object.keys(SHAPES), LOOKS: Object.keys(LOOKS) };
 })();
 if (typeof module !== "undefined") module.exports = RpsArt;

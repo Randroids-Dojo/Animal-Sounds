@@ -2515,6 +2515,17 @@ const rpsSounds = {
   same: (delay) => rpsAt(delay, (wait) => [0, 0.16].forEach((step) => trackRps(tone("sine", 523.25, 523.25, 0.12, 0.05, wait + step)))),
   // The child's game.
   cheer: (delay) => rpsAt(delay, (wait) => [523.25, 659.25, 783.99, 1046.5].forEach((frequency, index) => trackRps(tone("sine", frequency, frequency, 0.3, 0.08, wait + index * 0.12)))),
+  // How the round was won: a snip of the scissors' blades, the rock's
+  // bonk on the scissors, the paper's rustle as it wraps the rock.
+  snip: (delay) => rpsAt(delay, (wait) => {
+    trackRps(noise(0.07, 0.07, { delay: wait, filter: "bandpass", frequency: 4200, q: 2.5 }));
+    trackRps(tone("square", 2400, 1600, 0.035, 0.025, wait));
+  }),
+  bonk: (delay) => rpsAt(delay, (wait) => {
+    trackRps(tone("sine", 260, 85, 0.22, 0.2, wait));
+    trackRps(noise(0.08, 0.07, { delay: wait, filter: "lowpass", frequency: 500 }));
+  }),
+  wrap: (delay) => rpsAt(delay, (wait) => trackRps(noise(0.42, 0.05, { delay: wait, filter: "bandpass", frequency: 2600, q: 0.7, wobble: 7 }))),
   stop: () => {
     rpsWaiting.length = 0;
     rpsNodes.forEach((node) => {

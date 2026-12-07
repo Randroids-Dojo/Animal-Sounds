@@ -536,6 +536,14 @@ The videos come from this YouTube playlist:
   Randy's voice, a beat every 0.6 s with a soft thump on each, and on
   "Shoot!" each hand opens into its shape, the child's into the one they
   tapped.
+  - A moment after the hands open, the winner shows how it won, over the
+    loser's hand: scissors reach in and snip a paper finger three times,
+    with scraps of paper falling and a snip sound each time; rock winds up
+    and bonks the scissors, whose fingers bend flat, with a star and a thump
+    where it lands (they stay bent until the next round); paper comes down
+    over the rock, curls its fingers round it while the rock wriggles, with a
+    rustle. The winner is back at rest before the word. A tie has no action,
+    and reduced motion skips it.
   - The round's word follows ("You win!", "I win!" or "Same!", said as
     "Same! Go again!"); the winner's hand hops, the loser's draws back, and
     the winner gets a star. Two stars win the game (best of three; a round
@@ -550,7 +558,10 @@ The videos come from this YouTube playlist:
     side. A game half played starts over after a reload, and a muddled save
     starts at nothing.
   - The rules are in `rps-game.js` (node-tested), the hands in `rps-art.js`
-    (SVG, drawn once, every shape in it) and the table in `rps-board.js`.
+    (SVG, drawn once, every shape and every action look in it: shut and
+    bent scissors, wrapping paper) and the table in `rps-board.js`, which
+    also holds each action as a function of time (`actionPose`) so the
+    layout can size the hands for every pose of it.
     Each hand is its own layer and only ever moves, and nothing runs between
     rounds. Every sound of a round is scheduled on the audio clock when the
     shape is tapped, so the count keeps to the beat; it is set early by the
@@ -1088,13 +1099,22 @@ nine screens, from a 320 px phone to a sideways tablet, nothing scrolls, the
 table and the three buttons are clear of the grip band and big enough to
 touch, and in every pose a round puts the hands in (fists from rest to the
 top of a shake; every pair of shapes pushed forward, hopping, at rest, drawn
-back and shaking side to side) both hands stay on the table, apart, and
+back and shaking side to side; every 50 ms of each winner's action) both
+hands stay on the table, apart (but for the action, where they meet), and
 clear of the stars, the cups and the round's word; the hands are measured as
 the capsules and box they are drawn from, mapped onto the screen, and a
 rendered check shows every inked pixel is inside them; a cup or star caught
 mid-pop does not change the hands' size. It plays a tie, rounds
 each side wins, a game the child wins (cup counted and saved) and one the
-app wins, and sees the app's hand show all three shapes; follows each frame
+app wins, and sees the app's hand show all three shapes; on the upright
+kiosk and a sideways phone, plays each of the six ways to win and a tie and
+checks the action: the open blades close on a paper finger, the rock is not
+touching before the bonk, lands on the scissors and presses their bent
+fingers, and the paper's colour covers the rock; three snips drop nine
+scraps by the paper's fingers, the bonk's star is by both hands, the winner
+is drawn over the loser and back at rest before the word, each action sound
+is set for its moment, nothing is said or starred before the action ends,
+and a tie has none; follows each frame
 of five rounds to check the fists land on each beat and are up between,
 the first word is heard a beat less the lead after the tap and each one a
 beat after the one before, each word's recording fits its beat (so none is
@@ -1103,12 +1123,23 @@ the audio asleep and slow to wake, as after another page), the shapes
 change only as the hands open, and the hands only move; taps during a round or the cheer start nothing; a palm, a
 slide and a long press choose nothing while a thumb on the grip band does
 not block a tap; leaving or dimming before the hands open calls the round
-off and silences it, after it counts and shows its star, and during the
+off and silences it, after it counts and shows its star (and during the
+action leaves no scraps, star or hand still acting), and during the
 cheer the next game is ready on return, with nothing popping again; the
 games won survive a reload, and a save with bad numbers or one that is not a
-save starts at nothing; reduced motion keeps the hands still and stops the
-buttons' breathing and the pops; and no frames run between rounds. `ONLY=layout,play,beat,busy,fingers,leave,save,
-motion,paint` runs some parts. Each part was shown a planted fault (a star
+save starts at nothing; reduced motion keeps the hands still, skips the
+action and stops the buttons' breathing and the pops; and no frames run
+between rounds. `ONLY=layout,play,act,beat,busy,fingers,leave,save,
+motion,paint` runs some parts. The action was shown fifteen planted faults
+(no action, the wrong hand acting, scissors, rock or paper falling short,
+scissors that never bend, the loser drawn on top or stacked instead, the
+word before the action, no action sounds, scraps or star far from the hit,
+the winner still out at the word, leaving mid-action leaving it going,
+reduced motion still acting) and caught them all. The layout also sizes the
+hands for the action's poses, but on every screen from 280 to 1400 px each
+way that never changes their size (the poses of a round already bind), so
+leaving it out is not a fault any check can see; it guards a longer reach
+later. Each other part was shown a planted fault (a star
 missing after leaving, a shape showing early, the shake or the words off the
 beat, taps let through mid-round, frames that never stop, reduced motion
 ignored, the corner sizing removed, plain clicks instead of tile taps, no
@@ -1120,8 +1151,10 @@ play again, the reduced-motion rules removed, a word trimmed) and caught it.
 shape even and always one of the three, best of three with ties not
 counting, games won adding up, saves trusted only as far as they check out,
 a recording for every line, every shape drawn with no broken numbers, the
-fists down on each beat and up between, and each shape's pieces holding
-every line it draws).
+fists down on each beat and up between, each shape's pieces holding
+every line it draws, and each action starting and ending at rest, reaching
+across the gap and no further than a hand, snipping, bonking, pressing and
+wrapping when it should).
 Run `node tests/browser-boards.cjs` to play the Boards tab with real
 touches. On nine screens the three boards all show, nothing scrolls,
 no board, outline or button overlaps another, and every square, column and

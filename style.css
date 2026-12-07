@@ -2555,10 +2555,58 @@ body[data-page="rps"] #pages { height: 100%; }
   overflow: visible;
 }
 
+/* A hand shows one look at a time: its shape, or for a moment how it wins
+   or lost (scissors shut, bent flat, paper wrapped round). */
 .rps-hand .rps-shape { display: none; }
-.rps-hand[data-shape="rock"] .rps-shape[data-shape="rock"],
-.rps-hand[data-shape="paper"] .rps-shape[data-shape="paper"],
-.rps-hand[data-shape="scissors"] .rps-shape[data-shape="scissors"] { display: inline; }
+.rps-hand[data-look="rock"] .rps-shape[data-shape="rock"],
+.rps-hand[data-look="paper"] .rps-shape[data-shape="paper"],
+.rps-hand[data-look="scissors"] .rps-shape[data-shape="scissors"],
+.rps-hand[data-look="scissors-shut"] .rps-shape[data-shape="scissors-shut"],
+.rps-hand[data-look="scissors-bent"] .rps-shape[data-shape="scissors-bent"],
+.rps-hand[data-look="paper-wrap"] .rps-shape[data-shape="paper-wrap"] { display: inline; }
+
+/* The winner's hand goes over the loser's to show how it wins. */
+.rps-hand.acting { z-index: 1; }
+
+/* How the round was won (rps-board.js): scraps of paper falling from the
+   scissors' snip, and a star where the rock lands on the scissors. Each
+   plays once and goes. */
+.rps-fx {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.rps-fx svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rps-scrap {
+  width: var(--size);
+  height: calc(var(--size) * 0.8);
+  animation: rps-scrap-fall 0.8s ease-in forwards;
+}
+
+@keyframes rps-scrap-fall {
+  from { opacity: 1; transform: translate(-50%, -50%) rotate(0deg); }
+  70% { opacity: 1; }
+  to { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) rotate(var(--spin)); }
+}
+
+.rps-bonk {
+  width: var(--size);
+  height: var(--size);
+  animation: rps-bonk-pop 0.45s ease-out forwards;
+}
+
+@keyframes rps-bonk-pop {
+  from { opacity: 1; transform: translate(-50%, -50%) scale(0.3); }
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); }
+  to { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+}
 
 /* Each side's stars for this match's rounds won, and its cup with the games
    won, in the corners beside its own arm. */

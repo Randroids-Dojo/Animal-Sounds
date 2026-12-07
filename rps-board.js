@@ -5,8 +5,12 @@
 // from the top (orange sleeve). On a wide stage they come from the sides,
 // the child's from the right, beside the buttons on a sideways phone. The child taps Rock, Paper or Scissors; my hand's shape is picked
 // at random at the same moment. Both fists shake to "Rock! Paper!
-// Scissors!" and on "Shoot!" each hand opens into its shape. The round's
-// winner gets a star; two stars win the match (two out of three; a round
+// Scissors!" and on "Shoot!" each hand opens into its shape. Then the
+// winner shows how it wins: the scissors reach over and snip the paper's
+// fingers (scraps of paper fall), the rock winds up and bonks the
+// scissors' fingers flat, or the paper reaches over the rock and wraps it
+// up. Then the round's winner gets a star; two stars win the match (two
+// out of three; a round
 // where both show the same shape is played again), and each side's matches
 // won are counted beside its arm and saved on this device.
 //
@@ -29,8 +33,12 @@ const RpsBoard = (() => {
   // 0.1 to 0.2 s in) lands on it.
   const VOICE_LEAD_MS = 100;
   // After the hands open: who won the round, then a new round may start
-  // (after the longest round line, "Same! Go again!", 1.03 s).
+  // (after the longest round line, "Same! Go again!", 1.03 s). A round
+  // someone won shows how first: a moment to see both shapes, then the
+  // winner's action, then the result.
   const RESULT_MS = 450;
+  const SEE_MS = 400;
+  const ACT_MS = 1300;
   const NEXT_MS = 1100;
   // A round that wins the match: the cheer (after a second to see the
   // hands, the star and the winner's hop), and how long it stays (after its
@@ -51,6 +59,45 @@ const RpsBoard = (() => {
   // How wide the widest hand (paper, with its thumb) is.
   const HAND_WIDE = 162;
 
+  // The winner's action, in drawing units (rps-art.js) past the gap between
+  // the hands at rest. Scissors: in until their tips are 30 units past the
+  // paper's fingertips, so its ring finger is between the blades, then
+  // three snips. Rock: back for a wind-up, then onto the scissors'
+  // fingertips, which bend flat, and on onto the bent fingers. Paper: over
+  // the rock until its palm is on the rock's knuckles and its fingers,
+  // curled round, reach the rock's cuff. Times are ms into the action.
+  const SNIP_REACH = 74;
+  const SNIP_IN_MS = 300;
+  const SNIPS = [300, 540, 780];
+  const SNIP_SHUT_MS = 120;
+  const FLINCH = 6;
+  const FLINCH_MS = 150;
+  const WIND_UP = 40;
+  const WIND_MS = 300;
+  const BONK_AT = 480;
+  // How far a look reaches forward of the furthest fingertip's place, in
+  // drawing units: the rock's knuckles land 2 units into the scissors'
+  // fingertips, then 2 into the bent fingers.
+  const front = (look) => Art.bounds(look)[1] - Art.REACH;
+  const BONK_REACH = front("rock") + front("scissors") + 2;
+  const PRESS_REACH = front("rock") + front("scissors-bent") + 2;
+  const PRESS_MS = 110;
+  const WRAP_REACH = 230;
+  const WRAP_IN_MS = 450;
+  const WRAP_LOOK_AT = 330;
+  const WRAP_SOUND_AT = 400;
+  const WIGGLE = 4;
+  // Each action lets go at this point and is back at rest a moment before
+  // its end, so the star and the word come to a still table.
+  const LET_GO = 1000;
+  const BACK_BY = 1200;
+  // The moments of each action that make a sound and leave a mark.
+  const ACTION_EVENTS = {
+    scissors: SNIPS.map((at) => [at, "snip"]),
+    rock: [[BONK_AT, "bonk"]],
+    paper: [[WRAP_SOUND_AT, "wrap"]],
+  };
+
   // Every pose a round puts a hand in, as [shape, back, sideways]: fists
   // from rest to the top of a shake, then each shape pushed forward as it
   // opens, hopping, at rest, drawn back, and shaking side to side.
@@ -70,7 +117,69 @@ const RpsBoard = (() => {
   const CORNER_CLEAR = 2;
 
   const easeOut = (a) => 1 - (1 - a) ** 2;
+  const easeInOut = (a) => (a < 0.5 ? 2 * a * a : 1 - ((2 - 2 * a) ** 2) / 2);
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+  const lerp = (a, b, u) => a + (b - a) * u;
+
+  // The winner's action `since` ms in, with the hands `gap` drawing units
+  // apart at rest: how far each hand is ahead of its rest (drawing units;
+  // negative is back), how far it is moved sideways (drawing units), and
+  // the look it shows (null: its shape). `kind` is the winner's shape.
+  // After the action the loser keeps its look (bent scissors stay bent).
+  function actionPose(kind, since, gap) {
+    const winner = { ahead: 0, sideways: 0, look: null };
+    const loser = { ahead: 0, sideways: 0, look: null };
+    const after = since >= ACT_MS;
+    // Out to `full` by `inMs`, held, and back by the end.
+    const reach = (full, inMs, ease) => {
+      if (since <= 0 || after) return 0;
+      if (since < inMs) return full * ease(since / inMs);
+      if (since < LET_GO) return full;
+      return full * (1 - easeInOut(Math.min(1, (since - LET_GO) / (BACK_BY - LET_GO))));
+    };
+    if (kind === "scissors") {
+      winner.ahead = reach(gap + SNIP_REACH, SNIP_IN_MS, easeOut);
+      if (!after && SNIPS.some((at) => since >= at && since < at + SNIP_SHUT_MS)) winner.look = "scissors-shut";
+      // The paper flinches back at each snip.
+      const snipped = SNIPS.filter((at) => since >= at).at(-1);
+      if (!after && snipped !== undefined && since - snipped < FLINCH_MS) loser.ahead = -FLINCH * (1 - (since - snipped) / FLINCH_MS);
+    } else if (kind === "rock") {
+      const hit = gap + BONK_REACH;
+      const press = gap + PRESS_REACH;
+      if (since <= 0 || after) winner.ahead = 0;
+      else if (since < WIND_MS) winner.ahead = -WIND_UP * easeOut(since / WIND_MS);
+      else if (since < BONK_AT) winner.ahead = lerp(-WIND_UP, hit, ((since - WIND_MS) / (BONK_AT - WIND_MS)) ** 2);
+      else if (since < BONK_AT + PRESS_MS) winner.ahead = lerp(hit, press, easeOut((since - BONK_AT) / PRESS_MS));
+      else if (since < LET_GO) winner.ahead = press;
+      else winner.ahead = press * (1 - easeInOut(Math.min(1, (since - LET_GO) / (BACK_BY - LET_GO))));
+      if (since >= BONK_AT) {
+        loser.look = "scissors-bent";
+        // A shudder as the rock lands.
+        const shake = since - BONK_AT;
+        if (shake < 200) loser.sideways = 3 * Math.sin((2 * Math.PI * shake) / 66) * (1 - shake / 200);
+      }
+    } else if (kind === "paper") {
+      winner.ahead = reach(gap + WRAP_REACH, WRAP_IN_MS, easeInOut);
+      if (since >= WRAP_LOOK_AT && since < LET_GO) winner.look = "paper-wrap";
+      // The rock wriggles underneath.
+      if (since >= WRAP_IN_MS && since < LET_GO) loser.sideways = WIGGLE * Math.sin((2 * Math.PI * 5 * (since - WRAP_IN_MS)) / 1000);
+    }
+    return { winner, loser };
+  }
+
+  // Poses the actions put a hand in, sampled, as POSES are, for hands `gap`
+  // drawing units apart at rest.
+  function actionPoses(gap) {
+    const out = [];
+    for (const kind of Game.SHAPES) {
+      for (let since = 0; since <= ACT_MS; since += 50) {
+        const { winner, loser } = actionPose(kind, since, gap);
+        out.push([winner.look || kind, -winner.ahead / (LIFT * HAND), winner.sideways]);
+        out.push([loser.look || Game.BEATS[kind], -loser.ahead / (LIFT * HAND), loser.sideways]);
+      }
+    }
+    return out;
+  }
 
   // How far back a fist is during the count, 0 (down, at rest) to 1 (up).
   // Each shake rises for the first 55% of its beat and falls onto the beat.
@@ -97,6 +206,7 @@ const RpsBoard = (() => {
       hand.className = "rps-hand";
       hand.dataset.side = side;
       hand.dataset.shape = "rock";
+      hand.dataset.look = "rock";
       hand.innerHTML = `<div class="rps-turn">${Art.arm(side)}</div>`;
       stage.prepend(hand);
       hands[side] = hand;
@@ -168,10 +278,13 @@ const RpsBoard = (() => {
       // reach one, so there it is made just small enough to stay clear of
       // them in every pose a round puts it in.
       const corners = [...stage.querySelectorAll(".rps-score, .rps-total")].map(laidOut);
-      const clear = (size) => SIDES.every((side) => POSES.every(([shape, back, sideways]) => {
-        const at = drawingToTable(anchors[side], size, back, sideways);
-        return corners.every((corner) => Art.clearance(shape, at, size, corner) > CORNER_CLEAR);
-      }));
+      const clear = (size) => {
+        const poses = [...POSES, ...actionPoses(gap / size)];
+        return SIDES.every((side) => poses.every(([shape, back, sideways]) => {
+          const at = drawingToTable(anchors[side], size, back, sideways);
+          return corners.every((corner) => Art.clearance(shape, at, size, corner) > CORNER_CLEAR);
+        }));
+      };
       if (!clear(scale)) {
         let low = 0.3;
         let high = scale;
@@ -255,6 +368,69 @@ const RpsBoard = (() => {
 
     function showShape(side, shape) {
       if (hands[side].dataset.shape !== shape) hands[side].dataset.shape = shape;
+      showLook(side, null);
+    }
+
+    // A look in place of the hand's shape for a moment (null: its shape).
+    function showLook(side, look) {
+      const want = look || hands[side].dataset.shape;
+      if (hands[side].dataset.look !== want) hands[side].dataset.look = want;
+    }
+
+    // The winner's hand goes over the loser's for its action.
+    function stack(winner) {
+      SIDES.forEach((side) => hands[side].classList.toggle("acting", side === winner));
+    }
+
+    // ---------- How the round was won ----------
+
+    const SCRAP = '<svg viewBox="0 0 20 16" aria-hidden="true"><path d="M2 2 L18 5 L8 14 Z" fill="#FFFDF7" stroke="#3B3560" stroke-width="2" stroke-linejoin="round"/></svg>';
+    const BURST = '<svg viewBox="-50 -50 100 100" aria-hidden="true"><path d="M0 -46 L11 -16 L42 -22 L20 2 L38 30 L6 20 L-8 46 L-14 16 L-44 22 L-22 -2 L-36 -32 L-6 -18 Z" fill="#FFD54A" stroke="#3B3560" stroke-width="5" stroke-linejoin="round"/></svg>';
+
+    // A mark on the table at [x, y] px that plays its animation once and
+    // goes.
+    function effect(kind, [x, y], html, vars) {
+      const element = document.createElement("span");
+      element.className = `rps-fx ${kind}`;
+      element.innerHTML = html;
+      element.style.left = `${x.toFixed(1)}px`;
+      element.style.top = `${y.toFixed(1)}px`;
+      Object.entries(vars).forEach(([name, value]) => element.style.setProperty(name, value));
+      element.addEventListener("animationend", () => element.remove());
+      stage.append(element);
+    }
+
+    function clearEffects() {
+      stage.querySelectorAll(".rps-fx").forEach((element) => element.remove());
+    }
+
+    // Where a point of a hand's drawing is on the table, `ms` into the
+    // round's action.
+    function actionPoint(ms, x, y) {
+      const { kind, winner } = round.action;
+      const pose = actionPose(kind, ms, geo.gap / geo.scale).winner;
+      return drawingToTable(geo.anchors[winner], geo.scale, -pose.ahead / (LIFT * HAND), pose.sideways)(x, y);
+    }
+
+    // A snip drops scraps of paper from between the blades; the rock's bonk
+    // shows a star where it lands.
+    function mark(what, ms) {
+      const s = geo.scale;
+      if (what === "snip") {
+        const at = actionPoint(ms, 88, 74);
+        for (let index = 0; index < 3; index += 1) {
+          const way = index - 1 + (random() - 0.5) * 0.6;
+          effect("rps-scrap", at, SCRAP, {
+            "--size": `${Math.max(10, 17 * s).toFixed(1)}px`,
+            "--dx": `${(way * 34 * s).toFixed(1)}px`,
+            "--dy": `${((50 + random() * 40) * s).toFixed(1)}px`,
+            "--spin": `${Math.round((random() - 0.5) * 420)}deg`,
+          });
+        }
+      } else if (what === "bonk") {
+        // Where the rock's knuckles come to rest on the bent fingers.
+        effect("rps-bonk", actionPoint(ms + PRESS_MS, 100, 112), BURST, { "--size": `${Math.max(36, 74 * s).toFixed(1)}px` });
+      }
     }
 
     function showStars() {
@@ -279,14 +455,22 @@ const RpsBoard = (() => {
         SIDES.forEach((side) => place(side, 0));
         return;
       }
-      const { times, result } = round;
+      const { times, result, action } = round;
       SIDES.forEach((side) => {
         let back = still ? 0 : lift(t, times.beat);
         let sideways = 0;
+        let look = null;
         if (!still && t >= times.reveal) {
           // The hands open with a little push forward.
           const opened = t - times.reveal;
           back = opened < 180 ? -PUSH * Math.sin((Math.PI * opened) / 180) : 0;
+          // Then the winner shows how it wins.
+          if (action && t >= times.act) {
+            const pose = actionPose(action.kind, t - times.act, geo.gap / geo.scale)[side === action.winner ? "winner" : "loser"];
+            back = -pose.ahead / (LIFT * HAND);
+            sideways = pose.sideways * geo.scale;
+            look = pose.look;
+          }
           const since = t - times.result;
           if (since >= 0) {
             if (result.round === "same") {
@@ -302,6 +486,7 @@ const RpsBoard = (() => {
           }
         }
         place(side, back, sideways);
+        if (t >= times.reveal) showLook(side, look);
       });
     }
 
@@ -340,11 +525,15 @@ const RpsBoard = (() => {
       const result = Game.play(state, you, me);
       const beat = BEAT_MS;
       const reveal = beat * 4;
-      const resultAt = reveal + RESULT_MS;
+      // The winner's action (none for a tie, or with reduced motion).
+      const winner = result.round === "same" ? null : result.round;
+      const action = winner && !reducedMotion() ? { kind: winner === "you" ? you : me, winner, loser: winner === "you" ? "me" : "you" } : null;
+      const act = action ? reveal + SEE_MS : null;
+      const resultAt = action ? act + ACT_MS : reveal + RESULT_MS;
       const won = result.winner;
       const cheerAt = won ? resultAt + CHEER_MS : null;
       const readyAt = won ? cheerAt + CHEER_FOR_MS : resultAt + NEXT_MS;
-      round = { t0: performance.now(), you, me, result, times: { beat, reveal, result: resultAt, cheer: cheerAt, ready: readyAt }, applied: false, resulted: false, cheered: false };
+      round = { t0: performance.now(), you, me, result, action, times: { beat, reveal, act, result: resultAt, cheer: cheerAt, ready: readyAt }, applied: false, resulted: false, cheered: false, fired: 0 };
       rounds += 1;
       playedThisVisit = true;
       SIDES.forEach((side) => showShape(side, "rock"));
@@ -360,6 +549,7 @@ const RpsBoard = (() => {
         sound.thump(at(down));
       });
       sound.open(at(reveal));
+      if (action) ACTION_EVENTS[action.kind].forEach(([ms, what]) => sound[what](at(act + ms)));
       if (won === "you") {
         sound.star(result.score.you, at(resultAt));
         sound.cheer(at(cheerAt));
@@ -396,6 +586,23 @@ const RpsBoard = (() => {
           try { save?.(Game.serialize(state)); } catch (_) { /* Without storage it lasts the visit. */ }
         }
         note(`open ${round.you} ${round.me}: ${result.round}`);
+      }
+      // The winner's action: its hand over the loser's, and each snip or
+      // bonk marked on the table as it comes (not if it is long past, as
+      // when the page was away).
+      if (round.action && t >= times.act) {
+        if (!round.stacked) {
+          round.stacked = true;
+          stack(round.action.winner);
+          note(`act ${round.action.kind}`);
+        }
+        const events = ACTION_EVENTS[round.action.kind];
+        while (round.fired < events.length && t >= times.act + events[round.fired][0]) {
+          const [ms, what] = events[round.fired];
+          round.fired += 1;
+          if (t - (times.act + ms) < 250) mark(what, ms);
+          note(what);
+        }
       }
       if (!round.resulted && t >= times.result) {
         round.resulted = true;
@@ -435,6 +642,8 @@ const RpsBoard = (() => {
         cheer.hidden = true;
       }
       word.hidden = true;
+      stack(null);
+      clearEffects();
       // Done popping, so a pop does not play again when the tab is shown.
       SIDES.forEach((side) => {
         stars[side].forEach((star) => star.classList.remove("new"));
@@ -461,6 +670,8 @@ const RpsBoard = (() => {
         setReady(true);
       }
       SIDES.forEach((side) => showShape(side, "rock"));
+      stack(null);
+      clearEffects();
     }
 
     // ---------- Life ----------
@@ -496,16 +707,19 @@ const RpsBoard = (() => {
 
     function debug() {
       // Each hand's shape as drawn, outlines included.
-      const visible = (side) => hands[side].querySelector(`.rps-shape[data-shape="${hands[side].dataset.shape}"] .rps-bounds`);
+      const visible = (side) => hands[side].querySelector(`.rps-shape[data-shape="${hands[side].dataset.look}"] .rps-bounds`);
       return {
         active,
         playing: Boolean(round),
         t: round ? Math.round((performance.now() - round.t0) * pace) : null,
         drawn,
         times: round ? { ...round.times } : null,
-        round: round ? { you: round.you, me: round.me, result: round.result.round, winner: round.result.winner } : null,
+        round: round ? { you: round.you, me: round.me, result: round.result.round, winner: round.result.winner, action: round.action && { ...round.action } } : null,
         rounds,
         shapes: { you: hands.you.dataset.shape, me: hands.me.dataset.shape },
+        looks: { you: hands.you.dataset.look, me: hands.me.dataset.look },
+        acting: SIDES.find((side) => hands[side].classList.contains("acting")) || null,
+        effects: [...stage.querySelectorAll(".rps-fx")].map((element) => element.classList[1]),
         match: { ...state.match },
         totals: { ...state.totals },
         shown: { ...shown },
@@ -522,7 +736,8 @@ const RpsBoard = (() => {
 
     // Test hooks: "rig" sets my hand's next shape, "pace" how fast a round
     // runs (2 is twice as fast), "pose" puts the hands in given shapes at a
-    // given shake, and "word" shows a round's word (or hides it).
+    // given shake (or, with `act`, where the winner's action has them that
+    // many ms in), and "word" shows a round's word (or hides it).
     function check(name, value) {
       if (name === "rig") rigged = value;
       else if (name === "pace") pace = value;
@@ -530,10 +745,17 @@ const RpsBoard = (() => {
         // Both hands in these shapes, `back` shakes back (negative is
         // forward) and `sideways` drawing units across, as a round would
         // place them.
+        const winner = value.act === undefined ? "same" : Game.outcome(value.you || "rock", value.me || "rock");
         SIDES.forEach((side) => {
           showShape(side, value[side] || "rock");
-          place(side, value.back ?? 0, (value.sideways ?? 0) * geo.scale);
+          if (winner === "same") place(side, value.back ?? 0, (value.sideways ?? 0) * geo.scale);
+          else {
+            const pose = actionPose(value[winner], value.act, geo.gap / geo.scale)[side === winner ? "winner" : "loser"];
+            place(side, -pose.ahead / (LIFT * HAND), pose.sideways * geo.scale);
+            showLook(side, pose.look);
+          }
         });
+        stack(winner === "same" ? null : winner);
       } else if (name === "word" && !round) {
         word.hidden = !value;
         if (value) {
@@ -547,6 +769,6 @@ const RpsBoard = (() => {
     return { activate, deactivate, resize, choose, debug, check, get active() { return active; } };
   }
 
-  return { create, BEAT_MS, RESULT_MS, NEXT_MS, CHEER_MS, CHEER_FOR_MS, VOICE_LEAD_MS, PUSH, HOP, DRAW_BACK, WOBBLE, lift };
+  return { create, BEAT_MS, RESULT_MS, SEE_MS, ACT_MS, NEXT_MS, CHEER_MS, CHEER_FOR_MS, VOICE_LEAD_MS, PUSH, HOP, DRAW_BACK, WOBBLE, LIFT, HAND, SNIPS, SNIP_SHUT_MS, BONK_AT, WRAP_IN_MS, LET_GO, BACK_BY, ACTION_EVENTS, lift, actionPose };
 })();
 if (typeof module !== "undefined") module.exports = RpsBoard;

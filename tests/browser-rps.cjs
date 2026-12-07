@@ -5,11 +5,22 @@
 // - layout: on every screen nothing scrolls, the table and the three choices
 //   are clear of the grip band and big enough to touch, every shape of both
 //   hands stays on the table at rest, opened forward and pulled back, the
-//   hands never touch, and no star, cup or round word covers a hand.
+//   hands never touch, and no star, cup or round word covers a hand; every
+//   pose of the winner's action stays on the table, clear of the stars and
+//   cups.
 // - play: a tap plays a round: fists during the count, the shapes on
 //   "Shoot!", the round's word and star, a tie that does not count, a match
 //   won at two stars with the cup counted and saved, a match I win, and my
 //   shape picked at random.
+// - act: the winner shows how it wins, upright and sideways: the scissors'
+//   blades close on a paper finger at each of three snips with a finger
+//   between them when open, and scraps fall from there; the rock winds up,
+//   lands on the scissors' fingertips as they bend flat (a star where it
+//   lands) and presses on the bent fingers, which stay bent; the paper's
+//   colour covers the rock's fist (measured on the screen); the winner's
+//   hand is over the loser's and back at rest before the star, word and
+//   line, which come only after the action; a snip, bonk or rustle at each
+//   moment; and none of it for a tie.
 // - beat: the fists land on each beat and are up between, each word of the
 //   count starts just before its beat and is over before the next, the
 //   shapes change only when the hands open, and no line is cut off.
@@ -18,13 +29,14 @@
 //   thumb resting on the grip band does not stop a tap.
 // - leave: leaving the tab or dimming before the hands open calls the round
 //   off, silently; after they open, the round counts; during the cheer, the
-//   next match is ready on return.
+//   next match is ready on return; during the winner's action, it counts and
+//   nothing of the action is left.
 // - save: the games won survive a reload; a broken save starts at nothing.
-// - motion: with reduced motion the hands stay still and the round still
-//   plays.
+// - motion: with reduced motion the hands stay still, there is no action,
+//   and the round still plays.
 // - paint: the hands only move by translation, and nothing runs between
 //   rounds.
-// ONLY=layout,play,beat,busy,fingers,leave,save,motion,paint runs some parts.
+// ONLY=layout,play,act,beat,busy,fingers,leave,save,motion,paint runs some parts.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
 
@@ -82,6 +94,36 @@ function handGap(hand, box) {
   const fromBox = across > 0 && down > 0 ? Math.hypot(across, down) : Math.max(across, down);
   return Math.min(fromBox, ...hand.capsules.map((capsule) => lineToBox(capsule.line, box) - capsule.reach));
 }
+// Whether two lines [x1, y1, x2, y2] cross.
+function crosses(a, b) {
+  const side = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+  return side(a[0], a[1], a[2], a[3], b[0], b[1]) !== side(a[0], a[1], a[2], a[3], b[2], b[3])
+    && side(b[0], b[1], b[2], b[3], a[0], a[1]) !== side(b[0], b[1], b[2], b[3], a[2], a[3]);
+}
+// How far apart two lines are at their closest.
+function linesApart(a, b) {
+  if (crosses(a, b)) return 0;
+  return Math.min(away([a[0], a[1]], b), away([a[2], a[3]], b), away([b[0], b[1]], a), away([b[2], b[3]], a));
+}
+// How far apart two capsules are (negative: they overlap).
+const capsuleGap = (a, b) => linesApart(a.line, b.line) - a.reach - b.reach;
+// How far apart two hands are, as their pieces (negative: they overlap).
+function handsGap(a, b) {
+  const boxes = Math.max(a.box.left - b.box.right, b.box.left - a.box.right, a.box.top - b.box.bottom, b.box.top - a.box.bottom);
+  return Math.min(
+    boxes,
+    ...a.capsules.flatMap((one) => b.capsules.map((other) => capsuleGap(one, other))),
+    ...a.capsules.map((one) => lineToBox(one.line, b.box) - one.reach),
+    ...b.capsules.map((one) => lineToBox(one.line, a.box) - one.reach),
+  );
+}
+// How far a point is from a hand's fingers and thumb (negative: on them).
+const pointToHand = (point, hand) => Math.min(...hand.capsules.map((capsule) => away(point, capsule.line) - capsule.reach));
+// A finger's line run on to the end of its round tip.
+function tipOf({ line: [x1, y1, x2, y2], reach }) {
+  const length = Math.hypot(x2 - x1, y2 - y1) || 1;
+  return [x1, y1, x2 + ((x2 - x1) / length) * reach, y2 + ((y2 - y1) / length) * reach];
+}
 
 async function openRps(browser, viewport = KIOSK, { setup = null, reduced = false } = {}) {
   const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: true, reducedMotion: reduced ? "reduce" : "no-preference" });
@@ -137,7 +179,7 @@ async function openRps(browser, viewport = KIOSK, { setup = null, reduced = fals
   const tapAt = async (selector, id = 7) => tap(await middleOf(selector), id);
   const choose = async (shape, id = 9) => tapAt(`[data-rps-shape="${shape}"]`, id);
   const debug = () => page.evaluate(() => rpsBoard.debug());
-  const until = async (label, test, timeout = 8000) => {
+  const until = async (label, test, timeout = 12000) => {
     const started = Date.now();
     for (;;) {
       const value = await debug();
@@ -226,7 +268,7 @@ async function checkLayout(browser) {
       return { before, during, after: rpsBoard.debug().layout.scale };
     });
     assert.ok(popped.during === popped.before && popped.after === popped.before, `${label}: a pop does not change the hands' size ${JSON.stringify(popped)}`);
-    const board = await t.page.evaluate(() => ({ HOP: RpsBoard.HOP, PUSH: RpsBoard.PUSH, DRAW_BACK: RpsBoard.DRAW_BACK, WOBBLE: RpsBoard.WOBBLE }));
+    const board = await t.page.evaluate(() => ({ HOP: RpsBoard.HOP, PUSH: RpsBoard.PUSH, DRAW_BACK: RpsBoard.DRAW_BACK, WOBBLE: RpsBoard.WOBBLE, ACT_MS: RpsBoard.ACT_MS }));
     // Every pose a round puts the hands in: fists from rest to pulled back
     // as far as a shake goes; then every pair of shapes pushed forward as
     // they open, hopping forward, at rest, drawn back, and shaking side to
@@ -246,6 +288,8 @@ async function checkLayout(browser) {
         for (const me of shapes) {
           for (const back of [-board.HOP, -board.PUSH, 0, board.DRAW_BACK]) wanted.push({ you, me, back, sideways: 0 });
           if (you === me) [-1, 1].forEach((way) => wanted.push({ you, me, back: 0, sideways: way * board.WOBBLE }));
+          // The winner's action, every 50 ms of it.
+          else for (let act = 0; act <= board.ACT_MS; act += 50) wanted.push({ you, me, act });
         }
       }
       const group = (side, shape) => document.querySelector(`.rps-hand[data-side="${side}"] .rps-shape[data-shape="${shape}"]`);
@@ -271,9 +315,9 @@ async function checkLayout(browser) {
           })(),
         };
       };
-      for (const { you, me, back, sideways } of wanted) {
-        rpsBoard.check("pose", { you, me, back, sideways });
-        out.push({ you, me, back, sideways, hands: { you: bounds("you", you), me: bounds("me", me) }, pieces: { you: pieces("you", you), me: pieces("me", me) } });
+      for (const { you, me, back, sideways, act } of wanted) {
+        const { looks } = rpsBoard.check("pose", { you, me, back, sideways, act });
+        out.push({ you, me, back, sideways, act, looks, hands: { you: bounds("you", looks.you), me: bounds("me", looks.me) }, pieces: { you: pieces("you", looks.you), me: pieces("me", looks.me) } });
       }
       rpsBoard.check("pose", {});
       const pills = [...stage.querySelectorAll(".rps-score, .rps-total")].map((pill) => ({ name: `${pill.className} ${pill.dataset.side}`, ...r(pill) }));
@@ -288,7 +332,9 @@ async function checkLayout(browser) {
     // The side each arm comes in from, which the arm may run off.
     const armSide = across ? { you: "right", me: "left" } : { you: "bottom", me: "top" };
     for (const pose of poses.out) {
-      const name = `${label} ${pose.you} against ${pose.me} at ${pose.back}${pose.sideways ? ` moved ${pose.sideways} across` : ""}`;
+      const name = pose.act === undefined
+        ? `${label} ${pose.you} against ${pose.me} at ${pose.back}${pose.sideways ? ` moved ${pose.sideways} across` : ""}`
+        : `${label} ${pose.you} against ${pose.me}, ${pose.act} ms into the action (${pose.looks.you}, ${pose.looks.me})`;
       for (const side of ["you", "me"]) {
         const hand = pose.hands[side];
         const inside = { left: hand.left >= -0.5, top: hand.top >= -0.5, right: hand.right <= poses.width + 0.5, bottom: hand.bottom <= poses.height + 0.5 };
@@ -301,6 +347,9 @@ async function checkLayout(browser) {
         // The stars and cups are clear of the hand itself.
         poses.pills.forEach((pill) => assert.ok(handClear(pose.pieces[side], pill), `${name}: ${pill.name} is clear of the ${side} hand (${handGap(pose.pieces[side], pill).toFixed(1)} px; table ${poses.width}x${poses.height}, scale ${poses.layout.scale.toFixed(3)}) ${JSON.stringify(pill)}`));
       }
+      // In the action the winner's hand goes over the loser's on purpose,
+      // and no word shows.
+      if (pose.act !== undefined) continue;
       const between = across ? pose.hands.you.left - pose.hands.me.right : pose.hands.you.top - pose.hands.me.bottom;
       assert.ok(between >= 4, `${name}: the hands do not touch (${between.toFixed(1)} px apart)`);
       // The round's word shows once the hands have opened: "Same!" while
@@ -322,7 +371,7 @@ async function checkLayout(browser) {
     if (viewport === KIOSK) {
       const spill = await t.page.evaluate(async () => {
         const out = [];
-        for (const shape of RpsArt.SHAPES) {
+        for (const shape of RpsArt.LOOKS) {
           const { box, capsules } = RpsArt.pieces(shape);
           const away = (x, y, [x1, y1, x2, y2]) => {
             const dx = x2 - x1;
@@ -333,7 +382,7 @@ async function checkLayout(browser) {
           const held = (x, y) => (x >= box[0] - 1 && x <= box[2] + 1 && y >= box[1] - 1 && y <= box[3] + 1)
             || capsules.some((capsule) => away(x, y, capsule.line) <= capsule.reach + 1);
           const art = RpsArt.arm("you").replace(/<svg[^>]*>/, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 1000" width="400" height="2000">');
-          const only = art.replace(new RegExp(`<g class="rps-shape" data-shape="(?!${shape})[a-z]+">.*?</g>`, "g"), "").replace(/<path d="M 52 1020[^]*$/, "</svg>");
+          const only = art.replace(new RegExp(`<g class="rps-shape" data-shape="(?!${shape}")[a-z-]+">.*?</g>`, "g"), "").replace(/<path d="M 52 1020[^]*$/, "</svg>");
           const image = new Image();
           image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(only)}`;
           await image.decode();
@@ -462,6 +511,235 @@ async function checkPlay(browser) {
   console.log("play: fists, then shapes on Shoot, stars, ties replayed, two stars win, cups counted and saved, my shape random");
 }
 
+// Puts rpsPieces(side) in the page: the pieces (rps-art.js) of the look a
+// hand shows, where they are on the table now: the back of the hand as a
+// box and each finger and thumb bend as a capsule, in table px.
+async function watchPieces(page) {
+  await page.evaluate(() => {
+    window.rpsPieces = (side) => {
+      const stage = document.querySelector(".rps-stage");
+      const origin = stage.getBoundingClientRect();
+      const left = origin.left + stage.clientLeft;
+      const top = origin.top + stage.clientTop;
+      const hand = document.querySelector(`.rps-hand[data-side="${side}"]`);
+      const look = hand.dataset.look;
+      const matrix = hand.querySelector(`.rps-shape[data-shape="${look}"]`).ownerSVGElement.getScreenCTM();
+      const scale = Math.hypot(matrix.a, matrix.b);
+      const at = (x, y) => {
+        const point = new DOMPoint(x, y).matrixTransform(matrix);
+        return [point.x - left, point.y - top];
+      };
+      const { box, capsules } = RpsArt.pieces(look);
+      const ends = [at(box[0], box[1]), at(box[2], box[3])];
+      return {
+        look,
+        scale,
+        box: { left: Math.min(ends[0][0], ends[1][0]), top: Math.min(ends[0][1], ends[1][1]), right: Math.max(ends[0][0], ends[1][0]), bottom: Math.max(ends[0][1], ends[1][1]) },
+        capsules: capsules.map(({ line: [x1, y1, x2, y2], reach }) => ({ line: [...at(x1, y1), ...at(x2, y2)], reach: reach * scale })),
+      };
+    };
+  });
+}
+
+// The colour of each table point as the screen shows it.
+async function coloursAt(t, points) {
+  const shot = (await t.page.screenshot()).toString("base64");
+  return t.page.evaluate(async ({ shot, points }) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${shot}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const stage = document.querySelector(".rps-stage");
+    const origin = stage.getBoundingClientRect();
+    const ratio = image.width / innerWidth;
+    return points.map(([x, y]) => [...ctx.getImageData(Math.round((origin.left + stage.clientLeft + x) * ratio), Math.round((origin.top + stage.clientTop + y) * ratio), 1, 1).data].slice(0, 3));
+  }, { shot, points });
+}
+
+// Points on a fist: the middle of each folded finger and thumb bend, and
+// the middle of the back of the hand and four points around it.
+function fistPoints(hand) {
+  const mids = hand.capsules.map(({ line: [x1, y1, x2, y2] }) => [(x1 + x2) / 2, (y1 + y2) / 2]);
+  const { left, top, right, bottom } = hand.box;
+  const cx = (left + right) / 2;
+  const cy = (top + bottom) / 2;
+  const w = (right - left) * 0.2;
+  const h = (bottom - top) * 0.2;
+  return [...mids, [cx, cy], [cx - w, cy], [cx + w, cy], [cx, cy - h], [cx, cy + h]];
+}
+
+async function checkAct(browser) {
+  const Game = require("../rps-game.js");
+  const ENDINGS = [["scissors", "paper"], ["paper", "scissors"], ["rock", "scissors"], ["scissors", "rock"], ["paper", "rock"], ["rock", "paper"]];
+  for (const viewport of [KIOSK, { label: "phone sideways", width: 800, height: 412 }]) {
+    const t = await openRps(browser, viewport);
+    const label = viewport.label;
+    await watchPieces(t.page);
+    const B = await t.page.evaluate(() => ({ ACT_MS: RpsBoard.ACT_MS, SEE_MS: RpsBoard.SEE_MS, RESULT_MS: RpsBoard.RESULT_MS, SNIPS: RpsBoard.SNIPS, SNIP_SHUT_MS: RpsBoard.SNIP_SHUT_MS, BONK_AT: RpsBoard.BONK_AT, ACTION_EVENTS: RpsBoard.ACTION_EVENTS }));
+    const posed = (you, me, act) => t.page.evaluate(({ you, me, act }) => {
+      const state = rpsBoard.check("pose", { you, me, act });
+      return { looks: state.looks, acting: state.acting, you: rpsPieces("you"), me: rpsPieces("me") };
+    }, { you, me, act });
+
+    // The action's poses, measured.
+    for (const [you, me] of ENDINGS) {
+      const won = Game.outcome(you, me);
+      const lost = won === "you" ? "me" : "you";
+      const kind = won === "you" ? you : me;
+      const name = `${label}: ${you} against ${me}`;
+      const mid = await posed(you, me, 600);
+      assert.equal(mid.acting, won, `${name}: the winner's hand is over the loser's`);
+      if (kind === "scissors") {
+        for (const snip of B.SNIPS) {
+          const shut = await posed(you, me, snip + 60);
+          assert.equal(shut.looks[won], "scissors-shut", `${name}: the scissors are shut at the snip at ${snip} ms`);
+          const blades = shut[won].capsules.slice(0, 2);
+          const fingers = shut[lost].capsules.slice(0, 4);
+          const gaps = fingers.map((finger) => blades.map((blade) => +capsuleGap(blade, finger).toFixed(1)));
+          assert.ok(gaps.some((pair) => pair.every((gap) => gap < 0)), `${name}: both blades close on a paper finger at the snip at ${snip} ms ${JSON.stringify(gaps)}`);
+          const open = await posed(you, me, snip + B.SNIP_SHUT_MS + 40);
+          assert.equal(open.looks[won], "scissors", `${name}: open again after the snip at ${snip} ms`);
+          const [index, middle] = open[won].capsules;
+          const jaws = [index.line[2], index.line[3], middle.line[2], middle.line[3]];
+          assert.ok(open[lost].capsules.slice(0, 4).some((finger) => crosses(jaws, tipOf(finger))), `${name}: a paper finger is between the open blades after the snip at ${snip} ms`);
+        }
+      } else if (kind === "rock") {
+        const before = await posed(you, me, B.BONK_AT - 40);
+        assert.equal(before.looks[lost], "scissors", `${name}: the scissors are open before the bonk`);
+        assert.ok(handsGap(before[won], before[lost]) > 0, `${name}: the rock is not on the scissors before the bonk (${handsGap(before[won], before[lost]).toFixed(1)} px)`);
+        const landing = await posed(you, me, B.BONK_AT - 1);
+        const touch = handsGap(landing[won], landing[lost]);
+        assert.ok(touch <= 1 && touch >= -4 * landing[won].scale - 1, `${name}: the rock lands on the scissors' fingertips (${touch.toFixed(1)} px)`);
+        const pressed = await posed(you, me, B.BONK_AT + 250);
+        assert.equal(pressed.looks[lost], "scissors-bent", `${name}: the scissors are bent flat`);
+        const on = handsGap(pressed[won], pressed[lost]);
+        assert.ok(on <= 1 && on >= -4 * pressed[won].scale - 1, `${name}: the rock presses on the bent fingers (${on.toFixed(1)} px)`);
+        const after = await posed(you, me, B.ACT_MS + 300);
+        assert.equal(after.looks[lost], "scissors-bent", `${name}: the scissors stay bent`);
+      } else {
+        // The rock's fist in its own colour at first, then the paper's.
+        const rest = await posed(you, me, 0);
+        const before = await coloursAt(t, fistPoints(rest[lost]));
+        const [own] = await coloursAt(t, [[(rest[won].box.left + rest[won].box.right) / 2, (rest[won].box.top + rest[won].box.bottom) / 2]]);
+        const count = (list, colour) => list.filter((one) => Math.hypot(...one.map((value, index) => value - colour[index])) < 24).length;
+        // The fist's own colour: the one most of its points show.
+        const fist = before.reduce((best, one) => (count(before, one) > count(before, best) ? one : best), before[0]);
+        assert.ok(count(before, fist) >= before.length * 0.6, `${name}: the rock's fist shows its colour at first ${JSON.stringify(before)}`);
+        assert.ok(Math.hypot(...fist.map((value, index) => value - own[index])) > 40, `${name}: the two hands' colours differ ${fist} ${own}`);
+        const wrapped = await posed(you, me, 700);
+        assert.equal(wrapped.looks[won], "paper-wrap", `${name}: the paper's fingers close round the rock`);
+        const during = await coloursAt(t, fistPoints(wrapped[lost]));
+        assert.ok(count(during, fist) <= during.length * 0.15, `${name}: the paper covers the rock's fist (${count(during, fist)} of ${during.length} points still show it) ${JSON.stringify(during)}`);
+        assert.ok(count(during, own) >= during.length * 0.6, `${name}: the paper's colour is over it (${count(during, own)} of ${during.length}) ${JSON.stringify(during)}`);
+      }
+    }
+    await t.page.evaluate(() => rpsBoard.check("pose", {}));
+
+    // Each ending played for real, and a tie.
+    await t.page.evaluate(() => {
+      window.rpsActLog = [];
+      const stage = document.querySelector(".rps-stage");
+      new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach((node) => {
+        if (!node.classList?.contains("rps-fx")) return;
+        window.rpsActLog.push({ fx: node.classList[1], t: rpsBoard.debug().t, at: [parseFloat(node.style.left), parseFloat(node.style.top)], pieces: { you: rpsPieces("you"), me: rpsPieces("me") } });
+      }))).observe(stage, { childList: true });
+      const sample = () => {
+        const state = rpsBoard.debug();
+        if (state.playing) window.rpsActLog.push({ frame: true, t: state.drawn, looks: state.looks, acting: state.acting, word: state.word, star: state.stars, places: Object.fromEntries([...document.querySelectorAll(".rps-hand")].map((hand) => [hand.dataset.side, new DOMMatrix(getComputedStyle(hand).transform)]).map(([side, m]) => [side, [m.e, m.f]])) });
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    for (const [you, me] of [...ENDINGS, ["rock", "rock"]]) {
+      const outcome = Game.outcome(you, me);
+      const name = `${label}: ${you} against ${me}, played`;
+      await t.page.evaluate(() => {
+        window.rpsActLog.length = 0;
+        window.rpsSoundLog.length = 0;
+      });
+      await t.page.evaluate((shape) => rpsBoard.check("rig", shape), me);
+      await t.choose(you);
+      const { times, round: played } = await t.until(`${name}: starts`, (value) => value.playing);
+      const done = await t.ready(`${name}: ends`);
+      assert.equal(done.acting, null, `${name}: no hand is over the other once it is over`);
+      assert.deepEqual(done.effects, [], `${name}: no marks are left`);
+      const log = await t.page.evaluate(() => window.rpsActLog.slice());
+      const heard = await t.page.evaluate(() => window.rpsSoundLog.map((entry) => ({ name: entry.name, args: entry.args })));
+      const frames = log.filter((entry) => entry.frame && entry.t !== null);
+      const marks = log.filter((entry) => entry.fx);
+      const acts = heard.filter((entry) => ["snip", "bonk", "wrap"].includes(entry.name));
+      if (outcome === "same") {
+        assert.equal(played.action, null, `${name}: no action for a tie`);
+        assert.equal(times.result, times.reveal + B.RESULT_MS, `${name}: the result as soon as before`);
+        assert.deepEqual(acts, [], `${name}: no action sounds`);
+        assert.deepEqual(marks, [], `${name}: no marks`);
+        assert.ok(frames.every((frame) => frame.acting === null), `${name}: no hand goes over the other`);
+        continue;
+      }
+      const won = outcome;
+      const lost = won === "you" ? "me" : "you";
+      const kind = won === "you" ? you : me;
+      assert.deepEqual(played.action, { kind, winner: won, loser: lost }, `${name}: the winner's action`);
+      assert.equal(times.act, times.reveal + B.SEE_MS, `${name}: the action starts a moment after the hands open`);
+      assert.equal(times.result, times.act + B.ACT_MS, `${name}: the result comes after the action`);
+      // A sound at each moment of the action, set for when it happens.
+      const wanted = B.ACTION_EVENTS[kind];
+      assert.deepEqual(acts.map((entry) => entry.name), wanted.map(([, what]) => what), `${name}: the action's sounds`);
+      acts.forEach((entry, index) => assert.ok(Math.abs(entry.args[0] * 1000 - (times.act + wanted[index][0])) <= 1, `${name}: the ${entry.name} is set for its moment (${(entry.args[0] * 1000).toFixed(0)} ms, wanted ${times.act + wanted[index][0]})`));
+      // The star and the round's line only after the action.
+      const result = heard.filter((entry) => entry.name === "star" || entry.name === "lose" || (entry.name === "line" && /win|won/.test(entry.args[0])));
+      assert.ok(result.length >= 2, `${name}: a star or a lose sound, and a line ${JSON.stringify(result)}`);
+      const delay = (entry) => (entry.name === "line" ? entry.args[1] : entry.args.at(-1));
+      result.forEach((entry) => assert.ok(delay(entry) * 1000 >= times.act + B.ACT_MS - 1, `${name}: ${entry.name} ${entry.args[0]} comes after the action (${(delay(entry) * 1000).toFixed(0)} ms)`));
+      assert.ok(frames.filter((frame) => frame.t < times.result).every((frame) => frame.word === null && frame.star[won] === frames[0].star[won]), `${name}: no word or new star before the action is done`);
+      // The winner's hand is over the loser's through the action, and back
+      // where it started before the result.
+      const acting = frames.filter((frame) => frame.t >= times.act + 20 && frame.t < times.result);
+      assert.ok(acting.length >= 20, `${name}: frames during the action (${acting.length})`);
+      assert.ok(acting.every((frame) => frame.acting === won), `${name}: the winner's hand is over the loser's`);
+      const start = frames[0].places[won];
+      const back = frames.filter((frame) => frame.t >= times.result - 40 && frame.t < times.result);
+      assert.ok(back.length && back.every((frame) => Math.hypot(frame.places[won][0] - start[0], frame.places[won][1] - start[1]) <= 3), `${name}: the winner is back at rest before the result ${JSON.stringify(back.map((frame) => frame.places[won]))} ${JSON.stringify(start)}`);
+      // What the action shows, frame by frame, and the marks it leaves.
+      const looks = acting.map((frame) => frame.looks);
+      if (kind === "scissors") {
+        const snips = looks.filter((look, index) => look[won] === "scissors-shut" && (index === 0 || looks[index - 1][won] !== "scissors-shut")).length;
+        assert.equal(snips, 3, `${name}: three snips`);
+        assert.equal(marks.length, 9, `${name}: three scraps at each snip (${marks.length})`);
+        marks.forEach((scrap, index) => {
+          const at = times.act + B.SNIPS[Math.floor(index / 3)];
+          assert.ok(scrap.fx === "rps-scrap" && scrap.t >= at && scrap.t <= at + 150, `${name}: scrap ${index + 1} falls at its snip (${scrap.t}, ${at})`);
+          const near = pointToHand(scrap.at, { capsules: scrap.pieces[lost].capsules.slice(0, 4) });
+          assert.ok(near <= 14, `${name}: scrap ${index + 1} falls from the paper's fingers (${near.toFixed(1)} px away)`);
+        });
+      } else if (kind === "rock") {
+        const bent = frames.findIndex((frame) => frame.looks[lost] === "scissors-bent");
+        assert.ok(bent > 0 && frames[bent].t >= times.act + B.BONK_AT && frames[bent].t <= times.act + B.BONK_AT + 60, `${name}: the scissors bend on the bonk (${frames[bent]?.t})`);
+        assert.ok(frames.slice(bent).every((frame) => frame.looks[lost] === "scissors-bent"), `${name}: and stay bent to the end of the round`);
+        assert.equal(marks.length, 1, `${name}: one star where the rock lands`);
+        const [bonk] = marks;
+        assert.ok(bonk.fx === "rps-bonk" && bonk.t >= times.act + B.BONK_AT && bonk.t <= times.act + B.BONK_AT + 150, `${name}: the star comes with the bonk (${bonk.t})`);
+        // Where the rock comes to rest on the bent fingers.
+        const pressed = await posed(you, me, B.BONK_AT + 250);
+        await t.page.evaluate(() => rpsBoard.check("pose", {}));
+        const fromRock = pointToHand(bonk.at, pressed[won]);
+        const fromScissors = pointToHand(bonk.at, pressed[lost]);
+        assert.ok(fromRock <= 16 && fromScissors <= 16, `${name}: the star is where the rock meets the bent scissors (${fromRock.toFixed(1)}, ${fromScissors.toFixed(1)} px)`);
+      } else {
+        assert.ok(looks.some((look) => look[won] === "paper-wrap"), `${name}: the paper wraps the rock`);
+        assert.deepEqual(marks, [], `${name}: no marks for a wrap`);
+      }
+    }
+    assert.deepEqual(t.errors, [], `${label}: no page errors`);
+    await t.context.close();
+  }
+  console.log("act: scissors snip a paper finger (scraps fall), rock bonks the scissors flat (a star where it lands), paper covers the rock; the winner over the loser, back before the result; a sound at each moment; nothing for a tie");
+}
+
 async function checkBeat(browser) {
   const t = await openRps(browser, KIOSK);
   // Let the recordings load.
@@ -514,7 +792,8 @@ async function checkBeat(browser) {
     if (asleep) await t.page.evaluate(() => { delete audioContext.resume; });
     const tapped = await t.page.evaluate(() => window.rpsSoundLog.find((entry) => entry.name === "line").at);
     const label = `${you} against ${me}${asleep ? " with the audio asleep" : ""}`;
-    const rest = result.frames.find((frame) => frame.t >= times.reveal + 400)?.y ?? result.frames[0].y;
+    // At rest: after the hands open and push forward, before any action.
+    const rest = result.frames.find((frame) => frame.t >= times.reveal + 220 && frame.t <= times.reveal + 380)?.y ?? result.frames[0].y;
     const lift = before.layout.lift;
     // Down on each beat, up between.
     for (let word = 1; word <= 4; word += 1) {
@@ -678,9 +957,23 @@ async function checkLeave(browser) {
   await t.open("rps");
   const popping = await t.page.evaluate(() => [...document.querySelectorAll(".rps-total, .rps-star")].filter((element) => element.getAnimations().length).length);
   assert.equal(popping, 0, "nothing pops again on a later visit");
+  // Leaving during the winner's action: the round counts and nothing of
+  // the action is left: no hand over the other, no scraps, plain fists.
+  await t.page.evaluate(() => rpsBoard.check("rig", "paper"));
+  await t.choose("scissors");
+  await t.until("the snips", (value) => value.times && value.t >= value.times.act + 420);
+  assert.ok((await t.debug()).effects.length > 0, "scraps are falling when the tab is left");
+  await t.open("house");
+  await t.open("rps");
+  state = await t.debug();
+  assert.equal(state.playing, false);
+  assert.deepEqual(state.stars, { you: 1, me: 0 }, "a round left during its action counts");
+  assert.equal(state.acting, null, "no hand is left over the other");
+  assert.deepEqual(state.effects, [], "no scraps are left");
+  assert.deepEqual(state.looks, { you: "rock", me: "rock" }, "the hands rest as fists");
   assert.deepEqual(t.errors, []);
   await t.context.close();
-  console.log("leave: before the hands open the round is called off and falls silent; after, it counts; the cheer ends on leaving");
+  console.log("leave: before the hands open the round is called off and falls silent; after, it counts; the cheer ends on leaving; the action leaves nothing behind");
 }
 
 async function checkSave(browser) {
@@ -729,7 +1022,10 @@ async function checkMotion(browser) {
   assert.ok(breathing.length === 3 && breathing.every((name) => name === "none"), `the choices do not breathe ${breathing}`);
   await t.page.evaluate(() => rpsBoard.check("rig", "scissors"));
   await t.choose("rock");
-  await t.until("the word", (value) => value.word);
+  const worded = await t.until("the word", (value) => value.word);
+  assert.equal(worded.round.action, null, "no action with reduced motion");
+  assert.equal(worded.times.result, worded.times.reveal + (await t.page.evaluate(() => RpsBoard.RESULT_MS)), "and no wait for one");
+  assert.ok(worded.acting === null && worded.effects.length === 0, "no hand over the other, no marks");
   const still = await t.page.evaluate(() => [...document.querySelectorAll(".rps-word, .rps-star.new")].map((element) => getComputedStyle(element).animationName));
   assert.ok(still.length === 2 && still.every((name) => name === "none"), `the word and the star do not pop ${still}`);
   const state = await t.ready();
@@ -738,7 +1034,7 @@ async function checkMotion(browser) {
   assert.equal(moves, 1, "the hands stay still");
   assert.deepEqual(t.errors, []);
   await t.context.close();
-  console.log("motion: with reduced motion the hands stay still and the round still plays");
+  console.log("motion: with reduced motion the hands stay still, there is no action, and the round still plays");
 }
 
 async function checkPaint(browser) {
@@ -767,6 +1063,7 @@ async function checkPaint(browser) {
   try {
     if (runs("layout")) await checkLayout(browser);
     if (runs("play")) await checkPlay(browser);
+    if (runs("act")) await checkAct(browser);
     if (runs("beat")) await checkBeat(browser);
     if (runs("busy")) await checkBusy(browser);
     if (runs("fingers")) await checkFingers(browser);
