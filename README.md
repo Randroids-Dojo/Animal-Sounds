@@ -615,10 +615,14 @@ The videos come from this YouTube playlist:
     `checkers-game.js`, where the boards go in `board-layout.js` (it tries a
     few arrangements and keeps the one with the biggest checkers squares and
     Four in a Row holes, which share a size; Tic-Tac-Toe takes what is left,
-    its squares no smaller), all node-tested, and the tab in `board-games.js`.
+    its squares no smaller, all 6 px in from the play area's edge so each
+    board's 4 px outline shows in full, clear of the grip band painted over
+    the edges), all node-tested, and the tab in `board-games.js`. Four in a
+    Row's feet stand on its mat, in from its rounded corners, so the outline
+    never cuts them.
     Every square and button is made once; moves animate only by transform
     and opacity, and nothing runs between moves. On the kiosk the squares
-    are about 44 px; on a phone held upright they are about 30 px, as all
+    are about 43 px; on a phone held upright they are about 29 px, as all
     three boards share the screen. The lines are recorded with
     `../ChannelKnowledgeBase/.venv/bin/python scripts/build-board-voice.py`
     (into `audio/boards/`; "You win!" and "I win!" are the RPS recordings).
@@ -1157,9 +1161,13 @@ across the gap and no further than a hand, snipping, bonking, pressing and
 wrapping when it should).
 Run `node tests/browser-boards.cjs` to play the Boards tab with real
 touches. On nine screens the three boards all show, nothing scrolls,
-no board, outline or button overlaps another, and every square, column and
-button is clear of the grip band, big enough (the buttons) and what a finger
-at its middle touches; turning a phone places the boards again. It plays
+no board, outline or button overlaps another, and every square, column,
+button and board outline is clear of the grip band, the buttons big enough
+and every square and button what a finger at its middle touches; as drawn,
+each board's outline shows along all four sides (read from a screenshot, so
+anything painted over it fails), and Four in a Row's feet, stroke and all,
+stand inside its mat's rounded corners; turning a phone places the boards
+again. It plays
 each game by taps to a win and hears it said, with "Play again"; a taken
 square, a full column and a checker that cannot move play nothing; a double
 jump keeps the piece up; the games never touch each other. Each game's
@@ -1184,7 +1192,10 @@ spoiling the whole save, the turn outline never changing, the robot tapped
 after a win cancelling "Play again" or changing who won, a full column
 shaking its invisible button, the computer's win cheered, a tap right after
 the computer's move played, dots for the computer's jump, a flattening
-finger letting go of the reset) and caught it.
+finger letting go of the reset) and caught it. The layout part was also
+shown no room for the outline, the grip band widened over an outline, the
+feet out at the corners, the feet down to the edge and no outline, and
+caught each.
 `node --test tests/*.test.js` includes the board games' rules
 (`tests/board-games.test.js`: Tic-Tac-Toe's lines, ties and turns; Four in
 a Row's drops, lines in all four directions, full columns and a full frame
@@ -1192,8 +1203,8 @@ tied; Checkers' opening, forced and chained jumps, crowning ending a turn,
 kings, a side with no step losing and a long quiet game tied; each
 computer always playing a legal move, mostly taking wins and blocks but not
 always; saves replayed and only trusted as far as they check out; the three
-boards laid out apart, on the screen and with their buttons over many
-screen sizes; and a recording for every line).
+boards laid out apart, on the screen, their outlines in full and with
+their buttons over many screen sizes; and a recording for every line).
 `node --test tests/*.test.js` includes the house's rules
 (`tests/house-game.test.js`: the rooms and their things, every thing having
 a home, every stage and mess keeping things apart, on the floor and clear of

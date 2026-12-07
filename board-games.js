@@ -54,6 +54,9 @@ const BoardGames = (() => {
   // sizes them): the rim round the holes and squares.
   const FOUR_RIM = 0.3;
   const CHECKERS_RIM = 0.2;
+  // Where Four in a Row's feet end, in cells down from the top of its board
+  // (7 tall): a little short of the bottom, on the mat.
+  const FOUR_FEET_DOWN = 6.9;
 
   // The line said, and shown, when a game ends.
   function outcome(game, over, cpu) {
@@ -112,7 +115,9 @@ const BoardGames = (() => {
       }
     }
     const frame = `M 0.15 0 H ${width - 0.15} Q ${width} 0 ${width} 0.15 V ${tall - 0.15} Q ${width} ${tall} ${width - 0.15} ${tall} H 0.15 Q 0 ${tall} 0 ${tall - 0.15} V 0.15 Q 0 0 0.15 0 Z`;
-    const feet = [0.25, width - 1.25].map((x) => `<path d="M ${x} ${tall - 0.05} H ${x + 1} L ${x + 1.15} 7 H ${x - 0.15} Z" fill="#B97A45" stroke="#3B3560" stroke-width="0.06"/>`).join("");
+    // Two feet standing on the mat, in from its rounded corners and up from
+    // its edge, so the outline round the mat never cuts them.
+    const feet = [0.5, width - 1.5].map((x) => `<path class="bg-foot" d="M ${x} ${tall - 0.05} H ${x + 1} L ${x + 1.15} ${FOUR_FEET_DOWN} H ${x - 0.15} Z" fill="#B97A45" stroke="#3B3560" stroke-width="0.06"/>`).join("");
     return svg(`0 0 ${width} 7`, `${feet}<path d="${frame}${holes}" fill="#E2A766" fill-rule="evenodd" stroke="#3B3560" stroke-width="0.06"/><path d="${holes}" fill="none" stroke="#9C6232" stroke-width="0.05"/>`, "bg-four-frame");
   }
 

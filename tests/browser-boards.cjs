@@ -208,6 +208,8 @@ async function checkLayout(browser) {
         buttons: [...card.querySelectorAll(".bg-strip button")].map((button) => ({ ...r(button), hit: hits(button) })),
         targets: [...card.querySelectorAll(".bg-cell, .bg-column, .bg-square")].map((button) => ({ ...r(button), hit: hits(button) })),
         shown: getComputedStyle(card).display !== "none" && getComputedStyle(card).visibility !== "hidden",
+        radius: parseFloat(getComputedStyle(card.querySelector(".bg-board")).borderTopLeftRadius),
+        feet: [...card.querySelectorAll(".bg-foot")].map(r),
       }]));
       return {
         games,
@@ -234,8 +236,10 @@ async function checkLayout(browser) {
         assert.ok(!overlap(button, spot.board), `${where}: button ${at} off the board`);
       });
       spot.targets.forEach((target, at) => assert.ok(target.hit, `${where}: square ${at} is what a finger touches`));
-      // The outline round each board (4 px) clears the other boards' cards.
+      // The outline round each board (4 px) is clear of the grip band, which
+      // is painted over everything, and clears the other boards' cards.
       const ringed = { left: spot.board.left - 4, top: spot.board.top - 4, right: spot.board.right + 4, bottom: spot.board.bottom + 4 };
+      assert.ok(inside(ringed), `${where}: the outline round the board is clear of the grip band ${JSON.stringify(ringed)}`);
       names.slice(index + 1).forEach((other) => {
         assert.ok(!overlap(spot.card, facts.games[other].card), `${label}: ${game} and ${other} do not overlap`);
         assert.ok(!overlap(ringed, facts.games[other].card), `${label}: ${game}'s outline clears ${other}`);
@@ -249,6 +253,58 @@ async function checkLayout(browser) {
     assert.ok(Math.abs(four.board.width / four.board.height - 7.6 / 7) < 0.01, `${label}: four in a row's frame`);
     assert.ok(Math.abs(four.board.width / 7.6 - checkers.board.width / 8.4) < 0.5, `${label}: same-size cells`);
     assert.ok(ttt.board.width / 3 >= checkers.board.width / 8.4 - 0.5, `${label}: tic-tac-toe's squares no smaller`);
+    // Four in a Row's feet stand on its mat: their drawing, stroke and all,
+    // is inside the mat's rounded corners and up from its edge, so the
+    // outline does not cut them.
+    assert.equal(four.feet.length, 2, `${label}: four in a row has two feet`);
+    const stroke = (0.06 / 2) * (four.board.width / 7.6);
+    const onMat = (x, y) => {
+      const { left, top, right, bottom } = four.board;
+      const r = four.radius;
+      if (x < left + 0.5 || x > right - 0.5 || y < top + 0.5 || y > bottom - 0.5) return false;
+      const cx = Math.min(Math.max(x, left + r), right - r);
+      const cy = Math.min(Math.max(y, top + r), bottom - r);
+      return Math.hypot(x - cx, y - cy) <= r - 0.5;
+    };
+    four.feet.forEach((foot, at) => {
+      const corners = [[foot.left - stroke, foot.top - stroke], [foot.right + stroke, foot.top - stroke], [foot.left - stroke, foot.bottom + stroke], [foot.right + stroke, foot.bottom + stroke]];
+      assert.ok(corners.every(([x, y]) => onMat(x, y)), `${label}: four in a row's foot ${at} stands on its mat ${JSON.stringify(foot)} ${JSON.stringify(four.board)} r ${four.radius}`);
+    });
+    // As drawn: 2 px out from each side of every board is the outline's
+    // colour (as 2 px over the middle of its top, which nothing covers),
+    // not the grip band's or the table's.
+    const sides = names.map((game) => {
+      const { board, buttons } = facts.games[game];
+      const along = [0.25, 0.5, 0.75];
+      const points = [
+        ...along.map((f) => ["top", board.left + f * board.width, board.top - 2]),
+        ...along.map((f) => ["bottom", board.left + f * board.width, board.bottom + 2]),
+        ...along.map((f) => ["left", board.left - 2, board.top + f * board.height]),
+        ...along.map((f) => ["right", board.right + 2, board.top + f * board.height]),
+      ].filter(([, x, y]) => !buttons.some((b) => x >= b.left - 1 && x <= b.right + 1 && y >= b.top - 1 && y <= b.bottom + 1));
+      return { game, reference: [board.left + board.width / 2, board.top - 2], points };
+    });
+    const colours = await t.page.evaluate(async ({ shot, sides, band }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${shot}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const ratio = image.width / innerWidth;
+      const at = (x, y) => [...ctx.getImageData(Math.floor(x * ratio), Math.floor(y * ratio), 1, 1).data].slice(0, 3);
+      return { band: at(innerWidth / 2, innerHeight - band / 2), sides: sides.map(({ game, reference, points }) => ({ game, reference: at(...reference), points: points.map(([side, x, y]) => [side, at(x, y)]) })) };
+    }, { shot: (await t.page.screenshot()).toString("base64"), sides, band: BAND });
+    const apartBy = (a, b) => a.reduce((sum, value, at) => sum + Math.abs(value - b[at]), 0);
+    colours.sides.forEach(({ game, reference, points }) => {
+      assert.ok(apartBy(reference, colours.band) > 60, `${label} ${game}: the outline stands out from the band (${reference} vs ${colours.band})`);
+      for (const side of ["top", "bottom", "left", "right"]) {
+        const seen = points.filter(([name]) => name === side);
+        assert.ok(seen.length > 0 && seen.every(([, colour]) => apartBy(colour, reference) <= 40), `${label} ${game}: the outline shows along its ${side} ${JSON.stringify(seen)} (outline ${reference})`);
+      }
+    });
     console.log(`  ${label}: ${facts.layout.plan}, buttons ${facts.layout.strip}, cell ${facts.layout.cell}px, tic-tac-toe ${facts.layout.ttt}px`);
     assert.deepEqual(t.errors, []);
     await t.context.close();

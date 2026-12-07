@@ -18,6 +18,11 @@ const BoardLayout = (() => {
   const STRIP_DEPTH = BUTTON + 8;
   // Between boards.
   const GAP = 12;
+  // The outline round each board (style.css: the .bg-board box-shadow), and
+  // how far the boards keep from the play area's edge so it shows in full:
+  // past the edge is the grip band, painted over everything.
+  const OUTLINE = 4;
+  const EDGE = OUTLINE + 2;
   // Boards in cells: Four in a Row's upright frame (seven holes across, six
   // up, a rim and two feet) and Checkers' eight squares and rim.
   const FOUR_WIDE = 7.6;
@@ -124,8 +129,12 @@ const BoardLayout = (() => {
     });
   }
 
-  // The best arrangement for a play area `width` by `height` px.
-  function arrange(width, height) {
+  // The best arrangement for a play area `width` by `height` px, EDGE in
+  // from its sides.
+  function arrange(areaWidth, areaHeight) {
+    const width = areaWidth - 2 * EDGE;
+    const height = areaHeight - 2 * EDGE;
+    if (width <= 0 || height <= 0) return null;
     let best = null;
     for (const plan of PLANS) {
       for (const strip of STRIPS) {
@@ -143,10 +152,10 @@ const BoardLayout = (() => {
     // fit, as the cell only shrank).
     const ttt = Math.max(Math.floor(best.ttt), 3 * cell);
     const games = {};
-    place(best.plan.tree, 0, 0, width, height, cell, ttt, best.strip, games);
+    place(best.plan.tree, EDGE, EDGE, width, height, cell, ttt, best.strip, games);
     return { plan: best.plan.name, strip: best.strip, cell, ttt, games };
   }
 
-  return { arrange, BUTTON, STRIP, STRIP_DEPTH, GAP, FOUR_WIDE, FOUR_TALL, CHECKERS, CELL_MOST };
+  return { arrange, BUTTON, STRIP, STRIP_DEPTH, GAP, OUTLINE, EDGE, FOUR_WIDE, FOUR_TALL, CHECKERS, CELL_MOST };
 })();
 if (typeof module !== "undefined") module.exports = BoardLayout;

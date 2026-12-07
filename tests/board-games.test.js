@@ -345,9 +345,15 @@ test("the three boards fit any play area, apart, with their buttons", () => {
       checked += 1;
       const area = { x: 0, y: 0, w: width, h: height };
       const cards = BoardGames.GAMES.map((game) => arranged.games[game]);
+      const { OUTLINE, EDGE } = BoardLayout;
       cards.forEach((spot, index) => {
         const where = `${width}x${height} ${BoardGames.GAMES[index]}`;
         assert.ok(inside(spot.card, area), `${where}: on the screen`);
+        // The outline round the board shows in full, a little in from the
+        // edge (past it is the grip band).
+        const ringed = { x: spot.board.x - OUTLINE, y: spot.board.y - OUTLINE, w: spot.board.w + 2 * OUTLINE, h: spot.board.h + 2 * OUTLINE };
+        const room = EDGE - OUTLINE;
+        assert.ok(room >= 1 && inside(ringed, { x: room, y: room, w: width - 2 * room, h: height - 2 * room }), `${where}: its outline in full`);
         assert.ok(inside(spot.board, spot.card) && inside(spot.strip, spot.card), `${where}: board and buttons in their card`);
         assert.ok(apart(spot.board, spot.strip), `${where}: the buttons are off the board`);
         assert.ok(Math.min(spot.strip.w, spot.strip.h) >= BoardLayout.BUTTON - 0.01 && Math.max(spot.strip.w, spot.strip.h) >= BoardLayout.STRIP - 0.01, `${where}: room for both buttons`);
