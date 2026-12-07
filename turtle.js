@@ -18,6 +18,7 @@
 //   frog's tongue snaps it up. Each one counts, and comes quicker.
 const Turtle = (() => {
   const { INK, TAU, MOTION_GAP, clamp, lerp, smooth, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { smoothShape, blob, tube, crease, blush } = PetKit;
   const SHELL = "#7DB55A";
   const SCUTE = "#A7D37A";
   const RIM = "#5E9A45";
@@ -55,6 +56,8 @@ const Turtle = (() => {
   // Basking on the warm stone after Sun takes the chill away in this long.
   const BASK_FOR = 5;
   const MOSS = "#6E9F3E";
+  const MOSS_DARK = "#5A8833";
+  const MOSS_LIGHT = "#8DBE57";
   // Moss patches on the shell, in the order they grow.
   const MOSS_SPOTS = [[-0.24, -0.44, 0.1], [0.12, -0.56, 0.085], [0.3, -0.34, 0.08], [-0.06, -0.33, 0.07], [-0.38, -0.27, 0.07], [0.2, -0.44, 0.06]];
   // What each need shows in the bubble over the turtle.
@@ -75,35 +78,61 @@ const Turtle = (() => {
     return 0;
   }
 
+  // A plate on its shell: a hexagon with softly rounded corners.
   function hexagon(ctx, x, y, r, squash = 0.75) {
-    ctx.beginPath();
-    for (let k = 0; k < 6; k += 1) {
+    const corners = Array.from({ length: 6 }, (_, k) => {
       const a = (k / 6) * TAU + Math.PI / 6;
-      const px = x + Math.cos(a) * r;
-      const py = y + Math.sin(a) * r * squash;
-      if (k) ctx.lineTo(px, py);
-      else ctx.moveTo(px, py);
-    }
+      return [x + Math.cos(a) * r, y + Math.sin(a) * r * squash];
+    });
+    ctx.beginPath();
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const start = mid(corners[5], corners[0]);
+    ctx.moveTo(start[0], start[1]);
+    corners.forEach((corner, k) => {
+      const next = mid(corner, corners[(k + 1) % 6]);
+      ctx.arcTo(corner[0], corner[1], next[0], next[1], r * 0.28);
+    });
     ctx.closePath();
   }
 
-  function drawLeg(ctx, x, top, bottom, color, line) {
-    const width = 0.075;
+  // A leg: a stout column, a little wider at the top, on a rounded foot
+  // with three claws at its front when it is out (bottom well below top).
+  // seeds: the shapes of its two scale flecks, the same at every step.
+  function drawLeg(ctx, x, top, bottom, color, line, seeds) {
+    const w = 0.075;
+    const out = bottom - top > 0.06;
     ctx.beginPath();
-    ctx.moveTo(x - width, top);
-    ctx.lineTo(x - width * 0.9, bottom - 0.02);
-    ctx.quadraticCurveTo(x - width, bottom, x - width * 0.6, bottom);
-    ctx.lineTo(x + width * 1.25, bottom);
-    ctx.quadraticCurveTo(x + width * 1.35, bottom - 0.02, x + width, bottom - 0.035);
-    ctx.lineTo(x + width, top);
+    ctx.moveTo(x - w * 1.05, top);
+    ctx.quadraticCurveTo(x - w * 0.82, (top + bottom) / 2, x - w * 0.95, bottom - 0.03);
+    ctx.quadraticCurveTo(x - w * 1.02, bottom, x - w * 0.55, bottom);
+    ctx.lineTo(x + w * 1.15, bottom);
+    ctx.quadraticCurveTo(x + w * 1.42, bottom - 0.005, x + w * 1.12, bottom - 0.04);
+    ctx.quadraticCurveTo(x + w * 0.9, (top + bottom) / 2, x + w * 1.05, top);
     ctx.closePath();
     ink(ctx, color, line);
-    if (bottom - top > 0.06) {
-      ctx.fillStyle = "#FFF6DA";
-      for (const dx of [0.02, 0.06, 0.1]) {
-        ellipse(ctx, x - width * 0.4 + dx, bottom - 0.008, 0.013, 0.01);
-        ctx.fill();
-      }
+    if (!out) return;
+    // Scales: a few darker flecks.
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = SPOTS;
+    blob(ctx, x - w * 0.3, top + (bottom - top) * 0.35, 0.022, 0.016, 0.3, seeds[0], 0.3, 6);
+    ctx.fill();
+    blob(ctx, x + w * 0.45, top + (bottom - top) * 0.6, 0.016, 0.012, -0.2, seeds[1], 0.3, 6);
+    ctx.fill();
+    ctx.restore();
+    // Claws, curving forward and down.
+    ctx.fillStyle = "#FFF6DA";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 0.6;
+    for (const dx of [0.025, 0.06, 0.095]) {
+      const cx = x - w * 0.2 + dx;
+      ctx.beginPath();
+      ctx.moveTo(cx - 0.012, bottom - 0.016);
+      ctx.quadraticCurveTo(cx + 0.012, bottom - 0.02, cx + 0.02, bottom);
+      ctx.quadraticCurveTo(cx + 0.0, bottom - 0.004, cx - 0.012, bottom);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
   }
 
@@ -120,12 +149,13 @@ const Turtle = (() => {
 
     // Far legs, tail.
     if (out > 0.02) {
-      drawLeg(ctx, 0.31 + swing(Math.PI), legTop, foot(Math.PI), SKIN_FAR, line);
-      drawLeg(ctx, -0.24 + swing(0), legTop, foot(0), SKIN_FAR, line);
+      drawLeg(ctx, 0.31 + swing(Math.PI), legTop, foot(Math.PI), SKIN_FAR, line, [38, 46]);
+      drawLeg(ctx, -0.24 + swing(0), legTop, foot(0), SKIN_FAR, line, [43, 58]);
+      const tip = [-0.44 - 0.13 * out, -0.1 + sy + Math.sin(t.phase * 2) * 0.01];
       ctx.beginPath();
-      ctx.moveTo(-0.44, -0.18 + sy);
-      ctx.lineTo(-0.44 - 0.13 * out, -0.1 + sy + Math.sin(t.phase * 2) * 0.01);
-      ctx.lineTo(-0.4, -0.12 + sy);
+      ctx.moveTo(-0.42, -0.19 + sy);
+      ctx.quadraticCurveTo(-0.5, -0.15 + sy, tip[0], tip[1]);
+      ctx.quadraticCurveTo(-0.47, -0.1 + sy, -0.39, -0.115 + sy);
       ctx.closePath();
       ink(ctx, SKIN, line);
     }
@@ -138,25 +168,43 @@ const Turtle = (() => {
       y: lerp(-0.24, lerp(-0.3, -0.5, stretch), neckOut) + sy * (1 - neckOut) + t.lunge * 0.06 + t.nod,
     };
     if (neckOut > 0.02) {
-      ctx.beginPath();
-      ctx.moveTo(0.38, -0.22 + sy);
-      ctx.quadraticCurveTo(lerp(0.4, 0.62, neckOut), lerp(-0.22, -0.2, neckOut) + sy, head.x, head.y);
+      // The neck: a tube through the middle of the curve it bends round,
+      // thinner toward the head, spotted.
+      const bend = [lerp(0.4, 0.62, neckOut), lerp(-0.22, -0.2, neckOut) + sy];
+      const neck = [[0.38, -0.22 + sy], [(0.38 + head.x) / 4 + bend[0] / 2, (-0.22 + sy + head.y) / 4 + bend[1] / 2], [head.x, head.y]];
+      tube(ctx, neck, 0.155, 0.135);
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 0.15 + line * 2;
+      ctx.lineWidth = line * 2;
       ctx.stroke();
-      ctx.strokeStyle = SKIN;
-      ctx.lineWidth = 0.15;
-      ctx.stroke();
+      ctx.fillStyle = SKIN;
+      ctx.fill();
+      ctx.save();
+      tube(ctx, neck, 0.155, 0.135);
+      ctx.clip();
+      ctx.fillStyle = SPOTS;
+      blob(ctx, lerp(neck[0][0], head.x, 0.55), lerp(neck[0][1], head.y, 0.55) - 0.035, 0.02, 0.015, 0.2, 21, 0.3, 6);
+      ctx.fill();
+      blob(ctx, lerp(neck[0][0], head.x, 0.35), lerp(neck[0][1], head.y, 0.35) - 0.02, 0.015, 0.012, -0.3, 22, 0.3, 6);
+      ctx.fill();
+      ctx.restore();
       ctx.save();
       ctx.translate(head.x, head.y);
       ctx.rotate(t.tilt);
       ellipse(ctx, 0, 0, 0.135, 0.11);
       ink(ctx, SKIN, line);
+      ctx.save();
+      ellipse(ctx, 0, 0, 0.135, 0.11);
+      ctx.clip();
       ctx.fillStyle = SPOTS;
-      for (const [x, y, r] of [[-0.05, -0.06, 0.018], [-0.08, 0.0, 0.014], [-0.02, -0.08, 0.012]]) {
-        ellipse(ctx, x, y, r, r);
+      for (const [x, y, r, seed] of [[-0.055, -0.06, 0.024, 23], [-0.1, -0.005, 0.017, 19], [-0.015, -0.088, 0.015, 10], [-0.11, -0.06, 0.012, 24], [-0.06, 0.035, 0.012, 27]]) {
+        blob(ctx, x, y, r, r * 0.8, 0.4, seed, 0.3, 6);
         ctx.fill();
       }
+      ctx.restore();
+      ellipse(ctx, 0, 0, 0.135, 0.11);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = line;
+      ctx.stroke();
       // Eye.
       ctx.lineWidth = line * 1.2;
       ctx.strokeStyle = INK;
@@ -196,9 +244,7 @@ const Turtle = (() => {
         ctx.quadraticCurveTo(0.08, 0.05, 0.03, 0.03);
         ctx.stroke();
       }
-      ellipse(ctx, 0.02, 0.035, 0.022, 0.014);
-      ctx.fillStyle = "rgba(242, 137, 154, 0.4)";
-      ctx.fill();
+      blush(ctx, 0.025, 0.035, 0.03, 0.018, "242, 137, 154", 0.45);
       ctx.restore();
     }
 
@@ -225,8 +271,17 @@ const Turtle = (() => {
       ctx.fillStyle = MOSS;
       MOSS_SPOTS.slice(0, shown).forEach(([x, y, r], index) => {
         const grow = index === shown - 1 ? clamp(t.moss * MOSS_SPOTS.length - index, 0.4, 1) : 1;
-        for (const [dx, dy, k] of [[0, 0, 1], [-0.6, 0.2, 0.7], [0.6, 0.1, 0.75], [0.1, -0.5, 0.6]]) {
-          ellipse(ctx, x + dx * r * grow, y + sy + dy * r * grow, r * k * grow, r * k * 0.8 * grow);
+        // A soft patch of moss, tufts all over it, darker and lighter.
+        ctx.fillStyle = MOSS;
+        blob(ctx, x, y + sy, r * 1.05 * grow, r * 0.82 * grow, index * 0.7, 30 + index, 0.22, 8);
+        ctx.fill();
+        const random = seeded(60 + index);
+        for (let tuft = 0; tuft < 11; tuft += 1) {
+          const a = random() * TAU;
+          const d = Math.sqrt(random()) * r * 1.05 * grow;
+          const size = r * (0.16 + random() * 0.14) * grow;
+          ctx.fillStyle = tuft % 3 ? MOSS_DARK : MOSS_LIGHT;
+          blob(ctx, x + Math.cos(a) * d, y + sy + Math.sin(a) * d * 0.8, size, size * 0.85, a, 70 + index * 11 + tuft, 0.25, 5);
           ctx.fill();
         }
       });
@@ -238,26 +293,40 @@ const Turtle = (() => {
     ctx.fill();
     ctx.restore();
     // Rim band.
-    ctx.beginPath();
-    ctx.moveTo(-0.54, -0.14 + sy);
-    ctx.quadraticCurveTo(0, -0.09 + sy, 0.54, -0.14 + sy);
-    ctx.lineTo(0.52, -0.21 + sy);
-    ctx.quadraticCurveTo(0, -0.17 + sy, -0.52, -0.21 + sy);
-    ctx.closePath();
-    ink(ctx, RIM, line);
+    const band = () => {
+      ctx.beginPath();
+      ctx.moveTo(-0.54, -0.14 + sy);
+      ctx.quadraticCurveTo(0, -0.09 + sy, 0.54, -0.14 + sy);
+      ctx.lineTo(0.52, -0.21 + sy);
+      ctx.quadraticCurveTo(0, -0.17 + sy, -0.52, -0.21 + sy);
+      ctx.closePath();
+    };
+    band();
+    ctx.fillStyle = RIM;
+    ctx.fill();
+    // The edge plates' seams, inside the band.
+    ctx.save();
+    band();
+    ctx.clip();
     ctx.lineWidth = line * 0.8;
+    ctx.strokeStyle = INK;
     ctx.beginPath();
     for (let k = -4; k <= 4; k += 1) {
       const x = k * 0.115;
-      ctx.moveTo(x, -0.2 + sy + Math.abs(k) * 0.004);
-      ctx.lineTo(x, -0.12 + sy + Math.abs(k) * 0.006);
+      ctx.moveTo(x, -0.22 + sy);
+      ctx.lineTo(x, -0.08 + sy);
     }
+    ctx.stroke();
+    ctx.restore();
+    band();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
     ctx.stroke();
 
     // Near legs.
     if (out > 0.02) {
-      drawLeg(ctx, 0.25 + swing(0), legTop, foot(0), SKIN, line);
-      drawLeg(ctx, -0.32 + swing(Math.PI), legTop, foot(Math.PI), SKIN, line);
+      drawLeg(ctx, 0.25 + swing(0), legTop, foot(0), SKIN, line, [51, 54]);
+      drawLeg(ctx, -0.32 + swing(Math.PI), legTop, foot(Math.PI), SKIN, line, [48, 40]);
     }
     // In its shell: a dark doorway at the front, with eyes when it peeks.
     if (out < 0.98) {
@@ -357,45 +426,68 @@ const Turtle = (() => {
   // A little frog facing right, its feet on y = 0; one unit is its length.
   // pose: "sit" (crouch 0 to 1 lowers it, ready to hop or just landed; sac
   // 0 to 1 swells its throat) or "leap" (stretched out in the air).
+  // A webbed foot, `length` long from the ankle at (x, y), pointing along
+  // `angle`: three round toes joined by webbing, squashed across by `flat`.
+  function webFoot(ctx, x, y, length, angle, flat = 1) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.scale(length, length * flat);
+    smoothShape(ctx, [[0, -0.22], [0.55, -0.38], [0.86, -0.36], [0.78, -0.15], [1.0, -0.02], [0.78, 0.13], [0.86, 0.34], [0.55, 0.37], [0, 0.22]]);
+    ctx.restore();
+  }
+
+  // A part of the frog drawn as one with the rest: its outline first,
+  // later its fill (draw(path) makes the path).
+  function both(ctx, shapes, fill, line) {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 2;
+    shapes.forEach((shape) => {
+      shape();
+      ctx.stroke();
+    });
+    ctx.fillStyle = fill;
+    shapes.forEach((shape) => {
+      shape();
+      ctx.fill();
+    });
+  }
+
+  // A little frog facing right, its feet on y = 0; one unit is its length.
+  // pose: "sit" (crouch 0 to 1 lowers it, ready to hop or just landed; sac
+  // 0 to 1 swells its throat) or "leap" (stretched out in the air).
   function drawFrog(ctx, f, line) {
     if (f.pose === "leap") {
       // Back legs stretched out behind, front legs reaching ahead.
-      ctx.lineCap = "round";
       for (const [color, dy] of [[FROG_FAR, -0.05], [FROG, 0]]) {
-        ctx.beginPath();
-        ctx.moveTo(-0.22, -0.32 + dy);
-        ctx.lineTo(-0.5, -0.27 + dy);
-        ctx.lineTo(-0.76, -0.3 + dy);
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 0.12 + line * 2;
-        ctx.stroke();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 0.12;
-        ctx.stroke();
-        ellipse(ctx, -0.82, -0.3 + dy, 0.09, 0.05, -0.2);
-        ink(ctx, color, line);
+        const leg = [[-0.22, -0.32 + dy], [-0.5, -0.27 + dy], [-0.72, -0.3 + dy]];
+        both(ctx, [() => tube(ctx, leg, 0.12, 0.1), () => webFoot(ctx, -0.72, -0.3 + dy, 0.14, Math.PI + 0.12, 0.75)], color, line);
       }
+      both(ctx, [() => tube(ctx, [[0.3, -0.28], [0.5, -0.14]], 0.08, 0.07), () => webFoot(ctx, 0.5, -0.14, 0.1, 0.6, 0.7)], FROG, line);
+      const body = () => ellipse(ctx, 0, -0.33, 0.44, 0.18, -0.08);
+      const head = () => ellipse(ctx, 0.4, -0.4, 0.2, 0.14, -0.1);
+      both(ctx, [body, head], FROG, line);
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(0.3, -0.28);
-      ctx.lineTo(0.52, -0.13);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 0.08 + line * 2;
-      ctx.stroke();
-      ctx.strokeStyle = FROG;
-      ctx.lineWidth = 0.08;
-      ctx.stroke();
-      ellipse(ctx, 0, -0.33, 0.44, 0.18, -0.08);
-      ink(ctx, FROG, line);
-      ellipse(ctx, 0.08, -0.25, 0.26, 0.08, -0.08);
+      ctx.ellipse(0, -0.33, 0.44, 0.18, -0.08, 0, TAU);
+      ctx.moveTo(0.6, -0.4);
+      ctx.ellipse(0.4, -0.4, 0.2, 0.14, -0.1, 0, TAU);
+      ctx.clip();
+      // A pale belly and throat along its underside.
+      ctx.beginPath();
+      ctx.moveTo(-0.5, -0.18);
+      PetKit.curve([[-0.36, -0.22], [-0.05, -0.27], [0.3, -0.3], [0.62, -0.35]], 8).forEach(([x, y]) => ctx.lineTo(x, y));
+      ctx.lineTo(0.7, 0.0);
+      ctx.lineTo(-0.5, 0.0);
+      ctx.closePath();
       ctx.fillStyle = FROG_BELLY;
       ctx.fill();
       ctx.fillStyle = FROG_SPOTS;
-      for (const [x, y, r] of [[-0.18, -0.4, 0.04], [-0.02, -0.44, 0.035], [-0.3, -0.33, 0.03]]) {
-        ellipse(ctx, x, y, r, r * 0.8);
+      [[-0.18, -0.41, 0.048, 17], [-0.01, -0.45, 0.04, 23], [-0.31, -0.33, 0.036, 10], [0.14, -0.43, 0.026, 19]].forEach(([x, y, r, seed]) => {
+        blob(ctx, x, y, r, r * 0.75, -0.1, seed, 0.28, 6);
         ctx.fill();
-      }
-      ellipse(ctx, 0.4, -0.4, 0.2, 0.14, -0.1);
-      ink(ctx, FROG, line);
+      });
+      ctx.restore();
       frogEye(ctx, 0.3, -0.52, 0.075, f.eyes, line, true);
       frogEye(ctx, 0.44, -0.53, 0.085, f.eyes, line, false);
       ctx.beginPath();
@@ -410,33 +502,51 @@ const Turtle = (() => {
     const squash = 1 - 0.14 * f.crouch;
     const wide = 1 + 0.08 * f.crouch;
     // Far legs, darker, half hidden.
-    ellipse(ctx, -0.2, -0.2 * squash, 0.23 * wide, 0.15 * squash, -0.25);
-    ink(ctx, FROG_FAR, line);
+    both(ctx, [() => ellipse(ctx, -0.2, -0.2 * squash, 0.23 * wide, 0.15 * squash, -0.25)], FROG_FAR, line);
+    both(ctx, [() => tube(ctx, [[0.2, -0.3 + low], [0.26, -0.05]], 0.07, 0.065), () => webFoot(ctx, 0.25, -0.03, 0.08, -0.1, 0.45)], FROG_FAR, line);
+    // The body leaning up toward the head, the near back leg folded with its
+    // long foot forward on the pad, and the head: one shape.
+    const hy = -0.5 + low;
+    const body = () => ellipse(ctx, -0.02, -0.3 * squash, 0.4 * wide, 0.26 * squash, -0.32);
+    const thigh = () => ellipse(ctx, -0.16, -0.17 * squash, 0.26 * wide, 0.16 * squash, -0.2);
+    const foot = () => webFoot(ctx, -0.1, -0.04, 0.37, 0, 0.4);
+    const head = () => ellipse(ctx, 0.3, hy, 0.25, 0.16);
+    both(ctx, [body, thigh, foot, head], FROG, line);
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(0.2, -0.3 + low);
-    ctx.lineTo(0.27, -0.02);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.07 + line * 2;
-    ctx.stroke();
-    ctx.strokeStyle = FROG_FAR;
-    ctx.lineWidth = 0.07;
-    ctx.stroke();
-    // The body, leaning up toward the head.
-    ellipse(ctx, -0.02, -0.3 * squash, 0.4 * wide, 0.26 * squash, -0.32);
-    ink(ctx, FROG, line);
-    ctx.fillStyle = FROG_SPOTS;
-    for (const [x, y, r] of [[-0.16, -0.42, 0.04], [-0.3, -0.28, 0.035], [0, -0.48, 0.03]]) {
-      ellipse(ctx, x, y * squash, r, r * 0.8);
-      ctx.fill();
-    }
-    // The near back leg, folded, its long foot forward on the pad.
-    ellipse(ctx, -0.16, -0.17 * squash, 0.26 * wide, 0.16 * squash, -0.2);
-    ink(ctx, FROG, line);
-    ellipse(ctx, 0.07, -0.035, 0.22, 0.05);
-    ink(ctx, FROG, line);
-    ellipse(ctx, 0.15, -0.22 + low, 0.17, 0.12 * squash);
+    ctx.ellipse(-0.02, -0.3 * squash, 0.4 * wide, 0.26 * squash, -0.32, 0, TAU);
+    ctx.moveTo(0.55, hy);
+    ctx.ellipse(0.3, hy, 0.25, 0.16, 0, 0, TAU);
+    ctx.clip();
+    // A pale throat and belly down its front; spots over its back.
+    ctx.beginPath();
+    ctx.moveTo(0.6, hy + 0.06);
+    PetKit.curve([[0.5, hy + 0.08], [0.34, hy + 0.13], [0.25, -0.26 + low], [0.17, -0.12], [0.15, 0.02]], 8).forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.lineTo(0.7, 0.05);
+    ctx.closePath();
     ctx.fillStyle = FROG_BELLY;
     ctx.fill();
+    ctx.fillStyle = FROG_SPOTS;
+    [[-0.16, -0.43, 0.048, 17], [-0.32, -0.29, 0.04, 23], [0.0, -0.5, 0.036, 10], [0.1, -0.4, 0.024, 19]].forEach(([x, y, r, seed]) => {
+      blob(ctx, x, y * squash, r, r * 0.78, -0.3, seed, 0.28, 6);
+      ctx.fill();
+    });
+    ctx.restore();
+    // Spots on the thigh too, and the line along its top.
+    ctx.save();
+    thigh();
+    ctx.clip();
+    ctx.fillStyle = FROG_SPOTS;
+    [[-0.25, -0.2, 0.038, 24], [-0.07, -0.2, 0.028, 11]].forEach(([x, y, r, seed]) => {
+      blob(ctx, x, y * squash, r, r * 0.75, -0.2, seed, 0.28, 6);
+      ctx.fill();
+    });
+    ctx.restore();
+    crease(ctx, [-2.5, -1.95, -1.4, -0.85, -0.35].map((a) => {
+      const ex = Math.cos(a) * 0.26 * wide * 0.96;
+      const ey = Math.sin(a) * 0.16 * squash * 0.96;
+      return [-0.16 + ex * Math.cos(-0.2) - ey * Math.sin(-0.2), -0.17 * squash + ex * Math.sin(-0.2) + ey * Math.cos(-0.2)];
+    }), line * 0.9, INK, 0.3);
     // The throat, swelling under the chin.
     if (f.sac > 0.02) {
       const r = 0.05 + 0.2 * f.sac;
@@ -446,10 +556,7 @@ const Turtle = (() => {
       ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
       ctx.fill();
     }
-    // The head, two eyes on top and a long smile.
-    const hy = -0.5 + low;
-    ellipse(ctx, 0.3, hy, 0.25, 0.16);
-    ink(ctx, FROG, line);
+    // Two eyes on top and a long smile.
     frogEye(ctx, 0.2, hy - 0.13, 0.08, f.eyes, line, true);
     frogEye(ctx, 0.36, hy - 0.14, 0.095, f.eyes, line, false);
     ctx.beginPath();
@@ -461,24 +568,29 @@ const Turtle = (() => {
     ellipse(ctx, 0.49, hy - 0.05, 0.01, 0.008);
     ctx.fillStyle = INK;
     ctx.fill();
-    ellipse(ctx, 0.33, hy + 0.06, 0.04, 0.022);
-    ctx.fillStyle = "rgba(242, 137, 154, 0.45)";
-    ctx.fill();
-    // The near front leg.
+    blush(ctx, 0.33, hy + 0.06, 0.05, 0.028, "242, 137, 154", 0.55);
+    // The near front leg: no outline where it comes out of its chest.
+    const arm = [[0.24, -0.28 + low], [0.29, -0.14 + low * 0.5], [0.31, -0.04]];
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(0.24, -0.28 + low);
-    ctx.lineTo(0.32, -0.025);
+    ctx.rect(-4, -4, 8, 8);
+    // (Wide enough for the outline's width round the end of the leg.)
+    const rootR = 0.0375 + line + 0.01;
+    ctx.moveTo(0.24 + rootR, -0.29 + low);
+    ctx.ellipse(0.24, -0.29 + low, rootR, rootR, 0, 0, TAU);
+    ctx.clip("evenodd");
+    tube(ctx, arm, 0.075, 0.068);
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.075 + line * 2;
+    ctx.lineWidth = line * 2;
     ctx.stroke();
-    ctx.strokeStyle = FROG;
-    ctx.lineWidth = 0.075;
-    ctx.stroke();
-    ellipse(ctx, 0.35, -0.02, 0.06, 0.025);
+    ctx.restore();
+    tube(ctx, arm, 0.075, 0.068);
+    ctx.fillStyle = FROG;
+    ctx.fill();
+    webFoot(ctx, 0.29, -0.025, 0.1, -0.05, 0.4);
     ink(ctx, FROG, line);
   }
 
-  // A smiling sun of radius r, with rays.
   function drawSun(ctx, r, line) {
     ctx.strokeStyle = "#E7A72A";
     ctx.lineWidth = Math.max(2, r * 0.16);
@@ -1678,6 +1790,24 @@ const Turtle = (() => {
         // As if the frog were left alone long enough to hop.
         if (name === "frog bored") frog.nextHop = frog.quietSince = kit.clock - FROG_IDLE[1];
         if (name === "frog poses") return frogPosesCutOff();
+        // The turtle or the frog in a pose, zoom times bigger: a canvas.
+        if (name === "portrait") {
+          const [what, pose = {}, zoom = 3] = args;
+          if (what === "frog") {
+            const F = geo.frog;
+            const f = { pose: "sit", crouch: 0, sac: 0, eyes: "open", ...pose };
+            return PetKit.portrait({ left: -F * 0.98, top: -F * 0.75, right: F * 0.66, bottom: F * 0.06 }, zoom, (ctx) => {
+              ctx.scale(F, F);
+              drawFrog(ctx, f, clamp(F * 0.045, 1.2, 2.2) / F);
+            });
+          }
+          const S = geo.unit;
+          const t = { out: 1, phase: 0, stride: 0, neck: 0, lunge: 0, nod: 0, tilt: 0, eyes: "open", munch: 0, peek: 0, moss: 0, ...pose };
+          return PetKit.portrait({ left: -S * 0.66, top: -S * 0.78, right: S * 0.95, bottom: S * 0.06 }, zoom, (ctx) => {
+            ctx.scale(S, S);
+            drawTurtle(ctx, t, clamp(S * 0.012, 1.6, 3) / S);
+          });
+        }
         // Sets its care as checks need it ({ needs, goodMs, bornAt, best }).
         if (name === "care") {
           const [values] = args;

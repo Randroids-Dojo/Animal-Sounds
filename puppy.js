@@ -28,6 +28,7 @@
 //   no one has dug for a while.
 const Puppy = (() => {
   const { INK, TAU, MOTION_GAP, clamp, lerp, easeOut, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { blob, tube, addEllipse, furEdge, crease, blush, pads } = PetKit;
   const FUR = "#EDBB78";
   const FUR_FAR = "#D9A15F";
   // Soaked, the coat goes darker.
@@ -37,6 +38,8 @@ const Puppy = (() => {
   const CREAM = "#FFF4DE";
   const EAR = "#9C6236";
   const EAR_FAR = "#7E4C2A";
+  // The pads on its soles.
+  const PAD = "#8E5A3C";
   const TONGUE = "#F2899A";
   const MOUTH = "#7A3B4E";
   const COLLAR = "#4FA3D9";
@@ -152,41 +155,97 @@ const Puppy = (() => {
     for (let index = 2; index < points.length; index += 2) ctx.lineTo(points[index], points[index + 1]);
   }
 
-  // A leg and its paw as one shape. The leg ends inside a rounded paw whose
-  // sole is on the last point, toes forward, so no leg end pokes out under
-  // it; outlines go first and fills after, so only the outside edge shows.
-  // Rolled over (up), the sole faces up.
-  function limb(ctx, points, width, fur, pawFur, line, up = false) {
+  // A leg's parts: the tube's joints (the last inside the paw) and the paw.
+  // Standing, the paw's sole is on the leg's last point, toes forward;
+  // rolled over (up), the paw is turned to show its pads.
+  function legParts(points, up = false) {
     const n = points.length;
     const x = points[n - 2];
     const y = points[n - 1];
-    const down = up ? -1 : 1;
-    const leg = points.slice();
-    leg[n - 1] = y - down * PAW_H * 1.35;
-    const pawShape = () => ellipse(ctx, x + 0.022, y - down * PAW_H, 0.074, PAW_H);
-    polyline(ctx, leg);
+    const joints = [];
+    for (let index = 0; index < n; index += 2) joints.push([points[index], points[index + 1]]);
+    const [ax, ay] = joints[joints.length - 2];
+    // Toward the paw, down the leg.
+    const along = Math.atan2(y - ay, x - ax);
+    if (up) {
+      joints[joints.length - 1] = [x - Math.cos(along) * 0.05, y - Math.sin(along) * 0.05];
+      return { joints, x, y, up, along, paw: { x, y, rx: 0.066, ry: 0.06, turn: along + Math.PI / 2 } };
+    }
+    joints[joints.length - 1] = [x, y - PAW_H * 1.35];
+    return { joints, x, y, up, along, paw: { x: x + 0.022, y: y - PAW_H, rx: 0.074, ry: PAW_H, turn: 0 } };
+  }
+
+  // The leg and its paw as one path.
+  function legPath(ctx, leg, width) {
+    // Standing, the leg's curve through its knee never dips into the
+    // ground (its paw's sole is on it).
+    const rims = tube(ctx, leg.joints, width * 1.06, width * 0.9, 8, true, leg.up ? null : leg.y - 0.004);
+    const { x, y, rx, ry, turn } = leg.paw;
+    addEllipse(ctx, x, y, rx, ry, turn, rims.area > 0);
+  }
+
+  // Its outline: drawn before whatever it grows out of is filled, so only
+  // the outside edge shows.
+  function legInk(ctx, leg, width, line) {
+    legPath(ctx, leg, width);
     ctx.strokeStyle = INK;
-    ctx.lineWidth = width + line * 2;
-    ctx.stroke();
-    pawShape();
     ctx.lineWidth = line * 2;
     ctx.stroke();
-    polyline(ctx, leg);
-    ctx.strokeStyle = fur;
-    ctx.lineWidth = width;
-    ctx.stroke();
-    pawShape();
-    ctx.fillStyle = pawFur;
+  }
+
+  // Its fur, a sock (from a ragged line a little up the leg) and its toes,
+  // or, turned up, the pads on its sole.
+  // Given `behind` (a path of what it grows out of), only what is outside
+  // that shows: the leg starts at its edge.
+  function legFill(ctx, leg, width, fur, sock, line, behind = null) {
+    ctx.save();
+    if (behind) {
+      ctx.beginPath();
+      ctx.rect(-4, -4, 8, 8);
+      behind(false);
+      ctx.clip("evenodd");
+    }
+    legPath(ctx, leg, width);
+    ctx.fillStyle = fur;
     ctx.fill();
+    ctx.restore();
+    ctx.save();
+    legPath(ctx, leg, width);
+    ctx.clip();
+    // Down the leg is +y here.
+    ctx.translate(leg.x, leg.y);
+    ctx.rotate(leg.along - Math.PI / 2);
+    const top = leg.up ? 0.12 : 0.115;
+    const edge = furEdge([[-0.09, -top + 0.01], [0, -top], [0.12, -top + 0.012]], 0.022, 4);
+    ctx.beginPath();
+    ctx.moveTo(-0.2, 0.3);
+    edge.forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.lineTo(0.2, -top);
+    ctx.lineTo(0.2, 0.3);
+    ctx.closePath();
+    ctx.fillStyle = sock;
+    ctx.fill();
+    ctx.restore();
+    if (leg.up) {
+      pads(ctx, leg.x - Math.cos(leg.along) * 0.006, leg.y - Math.sin(leg.along) * 0.006, 0.1, leg.along + Math.PI / 2, PAD);
+      return;
+    }
     // Two toes at the front.
     ctx.beginPath();
     for (const toe of [0.047, 0.071]) {
-      ctx.moveTo(x + toe, y - down * 0.004);
-      ctx.lineTo(x + toe - 0.006, y - down * PAW_H * 0.85);
+      ctx.moveTo(leg.x + toe, leg.y - 0.004);
+      ctx.lineTo(leg.x + toe - 0.006, leg.y - PAW_H * 0.85);
     }
     ctx.strokeStyle = INK;
     ctx.lineWidth = line * 0.8;
     ctx.stroke();
+  }
+
+  // A leg and its paw on their own (the far legs, behind the body).
+  function limb(ctx, points, width, fur, pawFur, line, up = false) {
+    const leg = legParts(points, up);
+    legInk(ctx, leg, width, line);
+    legFill(ctx, leg, width, fur, pawFur, line);
   }
 
   // The head, facing right, centred on (0, 0).
@@ -203,35 +262,53 @@ const Puppy = (() => {
     ink(ctx, EAR_FAR, line);
     ctx.restore();
 
-    ellipse(ctx, 0, 0, 0.205, 0.19);
-    ink(ctx, p.fur || FUR, line);
-    // A darker patch over the eye, and, very dirty, mud on the brow.
+    // The head and muzzle as one shape: outlines first, then fills.
+    const face = (path) => {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 0.205, 0.19, 0, 0, TAU);
+      if (!path) return;
+      addEllipse(ctx, 0.15, 0.065, 0.12, 0.085, 0, true);
+    };
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 2;
+    face(true);
+    ctx.stroke();
+    ctx.fillStyle = p.fur || FUR;
+    face(true);
+    ctx.fill();
     ctx.save();
-    ellipse(ctx, 0, 0, 0.205, 0.19);
+    face(true);
     ctx.clip();
-    ellipse(ctx, 0.05, -0.1, 0.1, 0.08, -0.3);
+    // A cream muzzle and chin, a darker patch over the eye and up over the
+    // crown, and, very dirty, mud on the brow.
+    ctx.beginPath();
+    furEdge([[0.31, -0.035], [0.17, -0.03], [0.09, 0.0], [0.04, 0.08], [0.035, 0.22]], 0.018, 5).forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineTo(0.4, 0.25);
+    ctx.lineTo(0.4, -0.035);
+    ctx.closePath();
+    ctx.fillStyle = CREAM;
+    ctx.fill();
+    blob(ctx, 0.035, -0.12, 0.12, 0.088, -0.35, 4, 0.16, 8);
     ctx.fillStyle = SPOT;
     ctx.fill();
     if (p.mud > 0.7) {
       const brow = clamp((p.mud - 0.7) / 0.2, 0.35, 1);
       ctx.fillStyle = MUD;
-      ellipse(ctx, 0.08, -0.15, 0.06 * brow, 0.04 * brow, 0.2);
+      blob(ctx, 0.08, -0.15, 0.06 * brow, 0.04 * brow, 0.2, 9, 0.22, 6);
       ctx.fill();
     }
     ctx.restore();
 
-    // Muzzle (muddy from FACE_FROM: a dirty snout), mouth and tongue.
-    ellipse(ctx, 0.15, 0.065, 0.12, 0.085);
-    ink(ctx, CREAM, line);
+    // A muddy snout from FACE_FROM, the mouth and tongue.
     if (p.mud > FACE_FROM) {
       const snout = clamp((p.mud - FACE_FROM) / 0.2, 0.35, 1);
       ctx.save();
       ellipse(ctx, 0.15, 0.065, 0.12, 0.085);
       ctx.clip();
       ctx.fillStyle = MUD;
-      ellipse(ctx, 0.21, 0.1, 0.075 * snout, 0.05 * snout, -0.3);
+      blob(ctx, 0.21, 0.1, 0.075 * snout, 0.05 * snout, -0.3, 12, 0.2, 6);
       ctx.fill();
-      ellipse(ctx, 0.1, 0.13, 0.04 * snout, 0.03 * snout);
+      blob(ctx, 0.1, 0.13, 0.04 * snout, 0.03 * snout, 0, 13, 0.2, 6);
       ctx.fill();
       ctx.restore();
     }
@@ -287,9 +364,7 @@ const Puppy = (() => {
       ctx.fill();
     }
     // Cheek.
-    ellipse(ctx, 0.04, 0.07, 0.04, 0.024);
-    ctx.fillStyle = "rgba(242, 137, 154, 0.35)";
-    ctx.fill();
+    blush(ctx, 0.05, 0.075, 0.05, 0.03, "242, 137, 154", 0.4);
 
     // The near ear, flopping.
     ctx.save();
@@ -310,17 +385,22 @@ const Puppy = (() => {
     const cy = base.y + Math.sin(bend) * 0.16;
     const tx = base.x + Math.cos(direction) * 0.3;
     const ty = base.y + Math.sin(direction) * 0.3;
-    ctx.beginPath();
-    ctx.moveTo(base.x, base.y);
-    ctx.quadraticCurveTo(cx, cy, tx, ty);
+    // Through the middle of the curve it used to bend round.
+    const points = [[base.x, base.y], [(base.x + tx) / 4 + cx / 2, (base.y + ty) / 4 + cy / 2], [tx, ty]];
+    tube(ctx, points, 0.09, 0.06);
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.075 + line * 2;
+    ctx.lineWidth = line * 2;
     ctx.stroke();
-    ctx.strokeStyle = fur;
-    ctx.lineWidth = 0.075;
-    ctx.stroke();
-    ellipse(ctx, tx, ty, 0.045, 0.045);
-    ink(ctx, CREAM, line);
+    ctx.fillStyle = fur;
+    ctx.fill();
+    ctx.save();
+    tube(ctx, points, 0.09, 0.06);
+    ctx.clip();
+    // A cream tip.
+    blob(ctx, tx + Math.cos(direction) * 0.02, ty + Math.sin(direction) * 0.02, 0.075, 0.075, direction, 6, 0.15, 7);
+    ctx.fillStyle = CREAM;
+    ctx.fill();
+    ctx.restore();
   }
 
   // Standing, walking or sitting (p.sit from 0 to 1), facing right, its
@@ -375,17 +455,22 @@ const Puppy = (() => {
     const lowest = -Math.PI - Math.asin(clamp((-0.05 - tailBase.y) / 0.3, -1, 1));
     drawTail(ctx, tailBase, Math.max(lowest, lerp(-2.15, -Math.PI + 0.22, s) + p.wag * lerp(1, 0.5, s)), line, fur);
 
-    // Body, haunch and neck as one shape: outlines first, then fills, so
-    // only the outside edge shows.
+    // Body, haunch, neck and the near legs as one shape: outlines first,
+    // then fills, so only the outside edge shows.
     const shapes = () => {
       ellipse(ctx, body.x, body.y, 0.35, 0.2, angle);
     };
+    const haunch = () => ellipse(ctx, hip.x, hip.y, 0.2 * s, 0.17 * s, -0.3);
+    const nearBackPoints = back(feet(Math.PI, true));
+    const nearFrontPoints = front(feet(0, true));
+    const nearBack = legParts(nearBackPoints);
+    const nearFront = legParts(nearFrontPoints);
     ctx.strokeStyle = INK;
     ctx.lineWidth = line * 2;
     shapes();
     ctx.stroke();
     if (s > 0.05) {
-      ellipse(ctx, hip.x, hip.y, 0.2 * s, 0.17 * s, -0.3);
+      haunch();
       ctx.stroke();
     }
     ctx.beginPath();
@@ -393,11 +478,13 @@ const Puppy = (() => {
     ctx.lineTo(head.x, head.y);
     ctx.lineWidth = 0.22 + line * 2;
     ctx.stroke();
+    legInk(ctx, nearBack, legWidth, line);
+    legInk(ctx, nearFront, legWidth, line);
     ctx.fillStyle = fur;
     shapes();
     ctx.fill();
     if (s > 0.05) {
-      ellipse(ctx, hip.x, hip.y, 0.2 * s, 0.17 * s, -0.3);
+      haunch();
       ctx.fill();
     }
     ctx.beginPath();
@@ -406,15 +493,26 @@ const Puppy = (() => {
     ctx.strokeStyle = fur;
     ctx.lineWidth = 0.22;
     ctx.stroke();
-    // Belly and a spot on the back.
+    // A cream chest and belly along its underside, a saddle over its back
+    // and a spot on its rump: markings in the coat, running off its edges.
+    const place = (along, across) => [
+      body.x + Math.cos(angle) * along - Math.sin(angle) * across,
+      body.y + Math.sin(angle) * along + Math.cos(angle) * across,
+    ];
     ctx.save();
     shapes();
     ctx.clip();
-    ellipse(ctx, body.x + Math.cos(angle) * 0.08 - Math.sin(angle) * 0.12, body.y + Math.sin(angle) * 0.08 + Math.cos(angle) * 0.12, 0.25, 0.1, angle);
+    ctx.beginPath();
+    furEdge([[-0.4, 0.13], [-0.22, 0.115], [-0.04, 0.105], [0.12, 0.08], [0.25, 0.02], [0.33, -0.1], [0.36, -0.22]].map(([a, c]) => place(a, c)), 0.022, 9)
+      .forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    [[0.5, -0.22], [0.5, 0.4], [-0.5, 0.4], [-0.5, 0.13]].forEach(([a, c]) => ctx.lineTo(...place(a, c)));
+    ctx.closePath();
     ctx.fillStyle = CREAM;
     ctx.fill();
-    ellipse(ctx, body.x - Math.cos(angle) * 0.1 + Math.sin(angle) * 0.1, body.y - Math.sin(angle) * 0.1 - Math.cos(angle) * 0.1, 0.12, 0.075, angle);
+    blob(ctx, ...place(-0.05, -0.15), 0.17, 0.1, angle - 0.08, 15, 0.2, 8);
     ctx.fillStyle = SPOT;
+    ctx.fill();
+    blob(ctx, ...place(-0.21, -0.075), 0.058, 0.048, angle + 0.4, 8, 0.22, 6);
     ctx.fill();
     drawMud(ctx, p.mud, body, angle);
     drawWet(ctx, p.wet, body, angle);
@@ -432,14 +530,22 @@ const Puppy = (() => {
     ellipse(ctx, cx + 0.03, cy + 0.075, 0.035, 0.035);
     ink(ctx, TAG, line);
 
-    // Near legs, then the head.
-    const nearBack = back(feet(Math.PI, true));
-    const nearFront = front(feet(0, true));
+    // The near legs' fur over all that, then the lines that shape them: the
+    // front of the thigh (the round of the haunch, sitting) and the elbow.
     const pawColor = mix(CREAM, MUD, p.mud / PAWS_BY);
-    limb(ctx, nearBack, legWidth, fur, pawColor, line);
-    legMud(ctx, nearBack, p.mud, MUD);
-    limb(ctx, nearFront, legWidth, fur, pawColor, line);
-    legMud(ctx, nearFront, p.mud, MUD);
+    legFill(ctx, nearBack, legWidth, fur, pawColor, line);
+    legMud(ctx, nearBackPoints, p.mud, MUD);
+    // Standing, the front of the thigh comes up out of the leg and round
+    // toward the rump; sitting, it is the round of the haunch.
+    const thigh = [[0.035, 0.125], [0.07, 0.06], [0.075, -0.01], [0.055, -0.07], [0.02, -0.11]].map(([dx, dy], index) => {
+      const a = [0.55, 0.0, -0.55, -1.1, -1.65][index];
+      const ex = Math.cos(a) * 0.2 * 0.96;
+      const ey = Math.sin(a) * 0.17 * 0.96;
+      return [hip.x + lerp(dx, ex * Math.cos(-0.3) - ey * Math.sin(-0.3), s), hip.y + lerp(dy, ex * Math.sin(-0.3) + ey * Math.cos(-0.3), s)];
+    });
+    crease(ctx, thigh, line * lerp(1.5, 1.8, s), `rgba(59, 53, 96, ${lerp(0.4, 1, s).toFixed(2)})`, lerp(0.45, 0.3, s));
+    legFill(ctx, nearFront, legWidth, fur, pawColor, line);
+    legMud(ctx, nearFrontPoints, p.mud, MUD);
 
     ctx.save();
     ctx.translate(head.x, head.y);
@@ -467,16 +573,26 @@ const Puppy = (() => {
     legMud(ctx, legs.farBack, p.mud, MUD_FAR, true);
     drawTail(ctx, { x: -0.33, y: -0.16 }, Math.PI + 0.15 + p.wag * 0.6, line, fur);
     const head = { x: 0.45, y: -0.25 + wiggle };
+    const middle = { x: 0, y: -0.24 + wiggle };
+    const shapes = (fresh = true) => {
+      if (fresh) ctx.beginPath();
+      addEllipse(ctx, middle.x, middle.y, 0.37, 0.19, 0, true);
+    };
+    const nearFront = legParts(legs.nearFront, true);
+    const nearBack = legParts(legs.nearBack, true);
+    // Body, neck and near legs as one shape: outlines first, then fills.
     ctx.strokeStyle = INK;
     ctx.lineWidth = line * 2;
-    ellipse(ctx, 0, -0.24 + wiggle, 0.37, 0.19);
+    shapes();
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(0.22, -0.26);
     ctx.lineTo(head.x, head.y);
     ctx.lineWidth = 0.22 + line * 2;
     ctx.stroke();
-    ellipse(ctx, 0, -0.24 + wiggle, 0.37, 0.19);
+    legInk(ctx, nearFront, 0.11, line);
+    legInk(ctx, nearBack, 0.11, line);
+    shapes();
     ctx.fillStyle = fur;
     ctx.fill();
     ctx.beginPath();
@@ -485,23 +601,30 @@ const Puppy = (() => {
     ctx.strokeStyle = fur;
     ctx.lineWidth = 0.22;
     ctx.stroke();
+    // Its cream belly up, the saddle showing underneath.
     ctx.save();
-    ellipse(ctx, 0, -0.24 + wiggle, 0.37, 0.19);
+    shapes();
     ctx.clip();
-    ellipse(ctx, 0.01, -0.36 + wiggle, 0.28, 0.12);
+    ctx.beginPath();
+    furEdge([[-0.42, -0.25], [-0.26, -0.3], [-0.06, -0.32 + wiggle], [0.14, -0.31 + wiggle], [0.3, -0.27 + wiggle], [0.42, -0.2 + wiggle]], 0.022, 10)
+      .forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineTo(0.45, -0.5);
+    ctx.lineTo(-0.45, -0.5);
+    ctx.closePath();
     ctx.fillStyle = CREAM;
     ctx.fill();
-    drawMud(ctx, p.mud, { x: 0, y: -0.24 + wiggle }, 0);
-    drawWet(ctx, p.wet, { x: 0, y: -0.24 + wiggle }, 0);
-    ctx.restore();
-    // A pink tummy spot to rub.
-    ellipse(ctx, 0.02, -0.34 + wiggle, 0.05, 0.025);
-    ctx.fillStyle = "rgba(242, 137, 154, 0.45)";
+    blob(ctx, -0.04, -0.06 + wiggle, 0.18, 0.08, 0.05, 3, 0.2, 8);
+    ctx.fillStyle = SPOT;
     ctx.fill();
+    drawMud(ctx, p.mud, middle, 0);
+    drawWet(ctx, p.wet, middle, 0);
+    ctx.restore();
+    // A pink tummy to rub.
+    blush(ctx, 0.02, -0.355 + wiggle, 0.07, 0.035, "242, 137, 154", 0.55);
     const pawColor = mix(CREAM, MUD, p.mud / PAWS_BY);
-    limb(ctx, legs.nearFront, 0.11, fur, pawColor, line, true);
+    legFill(ctx, nearFront, 0.11, fur, pawColor, line, shapes);
     legMud(ctx, legs.nearFront, p.mud, MUD, true);
-    limb(ctx, legs.nearBack, 0.11, fur, pawColor, line, true);
+    legFill(ctx, nearBack, 0.11, fur, pawColor, line, shapes);
     legMud(ctx, legs.nearBack, p.mud, MUD, true);
     ctx.save();
     ctx.translate(head.x, head.y);
@@ -2472,7 +2595,7 @@ const Puppy = (() => {
         ball.x = clamp(ball.x, geo.ballRadius, W - geo.ballRadius);
         ball.y = b.y;
       }
-      puppySprite.size(unit * 1.5, unit * 1.32, unit * 0.75, unit * 1.22);
+      puppySprite.size(unit * 1.53, unit * 1.32, unit * 0.75, unit * 1.22);
       tubBackSprite.size(unit * 1.2, unit * 0.62, unit * 0.6, unit * 0.58);
       tubFrontSprite.size(unit * 1.2, unit * 0.8, unit * 0.6, unit * 0.62);
       boneSprite.size(unit * 0.62, unit * 0.62, unit * 0.31, unit * 0.48);
@@ -2740,6 +2863,15 @@ const Puppy = (() => {
         if (name === "dirt") return dirtDrawn(...args);
         // How the food sits in the bowl at each kibble count.
         if (name === "bowl") return bowlDrawn();
+        // The puppy in a pose (as for drawPuppy), zoom times bigger: a
+        // canvas, its feet's middle at unit*0.7 from the left, unit*1.3
+        // down.
+        if (name === "portrait") {
+          const [pose, zoom = 3] = args;
+          const unit = geo.unit;
+          const p = { face: 1, sit: 0, rolled: false, stride: 0, legPhase: 0, wag: 0, mouth: 0, tongue: false, eyes: "open", tilt: 0, headDown: 0, ear: 0, mud: 0, wet: 0, ...pose };
+          return PetKit.portrait({ left: -unit * 0.7, top: -unit * 1.3, right: unit * 0.85, bottom: unit * 0.08 }, zoom, (ctx) => drawPuppy(ctx, p, unit));
+        }
         // The spots this many bones in a row would come up at, with the
         // puppy, ball and bowl where they are, or with the puppy (and a
         // ball it isn't holding) at home in the middle of the yard when

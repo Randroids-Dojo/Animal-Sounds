@@ -59,6 +59,11 @@
 //   nothing over its front rim or sides, a full bowl filled and heaped over
 //   the rim, under two thirds full down in the bowl, less with every bite,
 //   and the bowl's inside showing as it empties.
+// - markings: close-ups of the puppy (standing, sitting, on its back), the
+//   mother cat, a kitten (sitting, drinking, asleep), the turtle and the
+//   frog (sitting, leaping): every patch of a marking colour (spots, socks,
+//   bibs, white paws, pale bellies) is irregular, not a plain oval stuck on,
+//   and the puppy's upturned soles and a batting kitten's paw show pads.
 // - hose: the puppy's dirt is drawn a little more at every level (paws
 //   first, its face last) and running about makes it muddier; Hose brings a
 //   nozzle up and stays pressed in; a finger on the stage sprays water there
@@ -83,7 +88,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -1119,6 +1124,160 @@ async function checkBowl(browser) {
   console.log("bowl: the food sits in the bowl at every level, heaped when full, going down as it is eaten, never over the rim");
 }
 
+// Close-ups of the animals (each drawn as the game draws it, made bigger):
+// every patch of a marking colour (spots, socks, bibs, white paws, a pale
+// belly) and the pads on an upturned sole, measured. A patch is irregular
+// when the pixels it has and the ellipse with its own spread (same middle,
+// size and lean) differ by a good share of its area: a plain oval stuck on
+// (as the old spots, paws and bib were) differs by almost nothing.
+async function checkMarkings(browser) {
+  const IRREGULAR = 0.08;
+  const t = await openPets(browser, TABLET, "puppy");
+  // Each patch of a marking colour as drawn, and how far it is from an
+  // oval: the share of its pixels that differ from the ellipse with the same
+  // spread. A small free spot shows its shape this way; a big oval partly
+  // hidden under a leg or an ear does not, so the drawing is watched too:
+  // any marking colour filled as one plain oval (of at least minOval square
+  // pixels) is listed in ovals.
+  const measure = (name, args, colors, minArea, styles = [], minOval = 300) => t.page.evaluate(({ name, args, colors, minArea, styles, minOval }) => {
+    const proto = CanvasRenderingContext2D.prototype;
+    const saved = {};
+    let path = [];
+    const ovals = [];
+    const watch = (method, note) => {
+      saved[method] = proto[method];
+      proto[method] = function watched(...values) {
+        note(this, values);
+        return saved[method].apply(this, values);
+      };
+    };
+    watch("beginPath", () => { path = []; });
+    for (const method of ["lineTo", "bezierCurveTo", "quadraticCurveTo", "arcTo", "rect", "roundRect"]) watch(method, () => path.push("line"));
+    const oval = (ctx, rx, ry, from, to) => {
+      const m = ctx.getTransform();
+      path.push(Math.abs(to - from) >= Math.PI * 1.9 ? { oval: Math.PI * rx * ry * Math.abs(m.a * m.d - m.b * m.c) } : "line");
+    };
+    watch("ellipse", (ctx, [, , rx, ry, , from, to]) => oval(ctx, rx, ry, from, to));
+    watch("arc", (ctx, [, , r, from, to]) => oval(ctx, r, r, from, to));
+    watch("fill", (ctx) => {
+      const style = String(ctx.fillStyle).toLowerCase();
+      if (!styles.includes(style) || path.length !== 1 || !path[0].oval || path[0].oval < minOval) return;
+      ovals.push({ style, area: Math.round(path[0].oval) });
+    });
+    let canvas;
+    try {
+      canvas = petBoards[name].check("portrait", ...args);
+    } finally {
+      Object.assign(proto, saved);
+    }
+    const { width: w, height: h } = canvas;
+    const data = canvas.getContext("2d").getImageData(0, 0, w, h).data;
+    const out = [];
+    for (const color of colors) {
+      const rgb = typeof color === "string" ? [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) : color;
+      const mask = new Uint8Array(w * h);
+      for (let index = 0; index < w * h; index += 1) {
+        const at = index * 4;
+        if (data[at + 3] > 250 && Math.abs(data[at] - rgb[0]) <= 3 && Math.abs(data[at + 1] - rgb[1]) <= 3 && Math.abs(data[at + 2] - rgb[2]) <= 3) mask[index] = 1;
+      }
+      const seen = new Uint8Array(w * h);
+      for (let start = 0; start < w * h; start += 1) {
+        if (!mask[start] || seen[start]) continue;
+        const pixels = [];
+        const stack = [start];
+        seen[start] = 1;
+        while (stack.length) {
+          const index = stack.pop();
+          pixels.push(index);
+          const x = index % w;
+          for (const next of [x > 0 ? index - 1 : -1, x < w - 1 ? index + 1 : -1, index - w, index + w]) {
+            if (next >= 0 && next < w * h && mask[next] && !seen[next]) {
+              seen[next] = 1;
+              stack.push(next);
+            }
+          }
+        }
+        if (pixels.length < minArea) continue;
+        // The ellipse with the patch's spread: for a filled ellipse, each
+        // half axis is twice the spread along it.
+        let mx = 0;
+        let my = 0;
+        pixels.forEach((index) => { mx += index % w; my += Math.floor(index / w); });
+        mx /= pixels.length;
+        my /= pixels.length;
+        let xx = 0;
+        let yy = 0;
+        let xy = 0;
+        pixels.forEach((index) => {
+          const dx = (index % w) - mx;
+          const dy = Math.floor(index / w) - my;
+          xx += dx * dx;
+          yy += dy * dy;
+          xy += dx * dy;
+        });
+        xx /= pixels.length;
+        yy /= pixels.length;
+        xy /= pixels.length;
+        const det = xx * yy - xy * xy;
+        const inside = (x, y) => {
+          const dx = x - mx;
+          const dy = y - my;
+          return (yy * dx * dx - 2 * xy * dx * dy + xx * dy * dy) / det <= 4;
+        };
+        const own = new Set(pixels);
+        let differ = 0;
+        pixels.forEach((index) => { if (!inside(index % w, Math.floor(index / w))) differ += 1; });
+        const reach = Math.ceil(2 * Math.sqrt(Math.max(xx, yy)) * 1.5) + 2;
+        for (let y = Math.max(0, Math.floor(my - reach)); y <= Math.min(h - 1, my + reach); y += 1) {
+          for (let x = Math.max(0, Math.floor(mx - reach)); x <= Math.min(w - 1, mx + reach); x += 1) {
+            if (inside(x, y) && !own.has(y * w + x)) differ += 1;
+          }
+        }
+        out.push({ color: String(color), area: pixels.length, at: [Math.round(mx), Math.round(my)], irregular: +(differ / pixels.length).toFixed(3) });
+      }
+    }
+    return { patches: out, ovals };
+  }, { name, args, colors, minArea, styles: styles.map((style) => style.toLowerCase()), minOval });
+  // The colour a see-through spot makes over the skin under it.
+  const over = (skin, spot, alpha) => [1, 3, 5].map((at, c) => Math.round(spot[c] * alpha + parseInt(skin.slice(at, at + 2), 16) * (1 - alpha)));
+  const turtleSpots = "rgba(94, 140, 60, 0.45)";
+  const frogSpots = "rgba(62, 120, 44, 0.55)";
+  // [pet, label, portrait, colours as drawn, least patch, patches at least,
+  // fill styles of its markings, socks and paws]
+  const subjects = [
+    ["puppy", "puppy standing", [{}, 3], ["#C98A4B", "#FFF4DE"], 150, 7, ["#C98A4B", "#FFF4DE"]],
+    ["puppy", "puppy sitting", [{ sit: 1 }, 3], ["#C98A4B", "#FFF4DE"], 150, 7, ["#C98A4B", "#FFF4DE"]],
+    ["puppy", "puppy on its back", [{ rolled: true, sit: 1 }, 3], ["#C98A4B", "#FFF4DE"], 150, 5, ["#C98A4B", "#FFF4DE"]],
+    ["kittens", "the mother", ["mother", { zoom: 2 }], ["#FFFFFF"], 400, 5, ["#FFFFFF"]],
+    ["kittens", "a kitten sitting", ["sit:0", { zoom: 4 }], ["#FFE6C9"], 150, 6, ["#FFE6C9", "#D9823B"]],
+    ["kittens", "a kitten drinking", ["nurse:0", { zoom: 4 }], ["#FFE6C9"], 150, 3, ["#FFE6C9", "#D9823B"]],
+    ["kittens", "a kitten asleep", ["sleep:0", { zoom: 4 }], ["#FFE6C9"], 150, 2, ["#FFE6C9", "#D9823B"]],
+    ["turtle", "the turtle", ["turtle", {}, 3], [over("#C3DD84", [94, 140, 60], 0.45)], 150, 8, [turtleSpots]],
+    ["turtle", "the frog", ["frog", {}, 12], [over("#6CC04A", [62, 120, 44], 0.55)], 150, 5, [frogSpots]],
+    ["turtle", "the frog leaping", ["frog", { pose: "leap" }, 12], [over("#6CC04A", [62, 120, 44], 0.55)], 150, 4, [frogSpots]],
+  ];
+  const report = [];
+  for (const [pet, label, args, colors, minArea, least, styles] of subjects) {
+    await t.open(pet);
+    const { patches, ovals } = await measure(pet, args, colors, minArea, styles);
+    assert.ok(patches.length >= least, `${label}: its markings are there (${patches.length} patches)`);
+    assert.deepEqual(patches.filter((patch) => patch.irregular < IRREGULAR), [], `${label}: no marking is a plain oval stuck on`);
+    assert.deepEqual(ovals, [], `${label}: no marking, sock or paw is drawn as one plain oval`);
+    report.push(`${label} ${patches.length} (least ${Math.min(...patches.map((patch) => patch.irregular)).toFixed(2)})`);
+  }
+  // Pads: on each of the puppy's four upturned soles (a main pad and four
+  // toes), and on a kitten's paw raised to bat.
+  await t.open("puppy");
+  const { patches: soles } = await measure("puppy", [{ rolled: true, sit: 1 }, 3], ["#8E5A3C"], 20);
+  assert.ok(soles.length >= 18, `the puppy's upturned soles show their pads (${soles.length} of 20)`);
+  await t.open("kittens");
+  const { patches: paw } = await measure("kittens", ["sit:1", { pose: { bat: 1, batSide: 1 }, zoom: 4 }], ["#EE9AA8"], 12);
+  assert.ok(paw.length >= 5, `a batting kitten's paw shows its pads (${paw.length} of 5)`);
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log(`markings: no spot, patch or paw is a plain oval stuck on, or drawn as one: ${report.join(", ")}; pads on the soles (${soles.length}) and a batting paw (${paw.length})`);
+}
+
 async function checkKittens(browser) {
   const t = await openPets(browser, TABLET, "kittens");
   let state = await t.debug();
@@ -2067,6 +2226,7 @@ async function busyRedraws(browser, uncapped) {
     if (runs("bones")) await checkBones(browser);
     if (runs("bone-spots")) await checkBoneSpots(browser);
     if (runs("bowl")) await checkBowl(browser);
+    if (runs("markings")) await checkMarkings(browser);
     if (runs("hose")) await checkHose(browser);
     if (runs("hose-fit")) await checkHoseFit(browser);
     if (runs("kittens")) await checkKittens(browser);

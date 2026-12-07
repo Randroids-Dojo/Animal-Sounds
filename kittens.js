@@ -27,11 +27,14 @@
 //   it is never drawn through the bed's rim or a basket's side.
 const Kittens = (() => {
   const { INK, TAU, MOTION_GAP, clamp, lerp, smooth, approach, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { curve, smoothShape, blob, tube, furEdge, crease, blush, pads } = PetKit;
   // Where the scene's sprites start stacking.
   const Z0 = 10;
   const SHADOW = "rgba(59, 53, 96, 0.16)";
   const NOSE = "#F2899A";
   const MOUTH = "#7A3B4E";
+  // The pink pads on a kitten's sole.
+  const PAD = "#EE9AA8";
   const MOTHER = { fur: "#A3A9BE", stripe: "#7F859C", light: "#FFFFFF", eye: "#9BD17A" };
   const KITTENS = [
     { fur: "#F2A65A", stripe: "#D9823B", light: "#FFE6C9", eye: "#8FC7E8", pitch: 1.0 },
@@ -155,42 +158,155 @@ const Kittens = (() => {
     ctx.stroke();
   }
 
+  // A leg: a tube through the points, `from` wide where it starts and `to`
+  // at its paw. Its outline first (only outside `behind`, a path of the
+  // body it grows from, when given), then its fill.
+  function legInk(ctx, points, from, to, line, behind = null) {
+    ctx.save();
+    if (behind) outside(ctx, behind);
+    tube(ctx, points, from, to);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Its fur (only outside `behind`, when given), a paw of `paw` colour
+  // from a ragged line `mitten` back from its tip, and two toes. Returns
+  // the paw's middle and which way the leg points there.
+  function legFill(ctx, points, from, to, fur, paw, line, { mitten = 0.07, behind = null, toes = true } = {}) {
+    ctx.save();
+    if (behind) outside(ctx, behind);
+    tube(ctx, points, from, to);
+    ctx.fillStyle = fur;
+    ctx.fill();
+    ctx.restore();
+    const [ax, ay] = points[points.length - 2];
+    const [x, y] = points[points.length - 1];
+    const along = Math.atan2(y - ay, x - ax);
+    const h = to / 2;
+    ctx.save();
+    tube(ctx, points, from, to);
+    ctx.clip();
+    // Down the leg, toward the tip, is +y here.
+    ctx.translate(x, y);
+    ctx.rotate(along - Math.PI / 2);
+    if (paw !== fur) {
+      ctx.beginPath();
+      ctx.moveTo(-h * 2, h * 2);
+      furEdge([[-h * 1.3, -mitten + h * 0.2], [0, -mitten], [h * 1.3, -mitten + h * 0.2]], h * 0.28, 3).forEach(([px, py]) => ctx.lineTo(px, py));
+      ctx.lineTo(h * 2, h * 2);
+      ctx.closePath();
+      ctx.fillStyle = paw;
+      ctx.fill();
+    }
+    if (toes) {
+      ctx.beginPath();
+      for (const side of [-0.32, 0.32]) {
+        ctx.moveTo(side * h, h * 0.92);
+        ctx.lineTo(side * h, h * 0.4);
+      }
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = line * 0.8;
+      ctx.stroke();
+    }
+    ctx.restore();
+    return { x, y, along };
+  }
+
+  // Clips to all but the path `shape` draws.
+  function outside(ctx, shape) {
+    ctx.beginPath();
+    ctx.rect(-4, -4, 8, 8);
+    shape(false);
+    ctx.clip("evenodd");
+  }
+
+  // A tail: a tube along a smooth curve, thick at its root; with stripes,
+  // rings round it and a darker tip.
+  function drawTail(ctx, points, from, to, fur, stripe, line) {
+    tube(ctx, points, from, to);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line * 2;
+    ctx.stroke();
+    ctx.fillStyle = fur;
+    ctx.fill();
+    if (!stripe) return;
+    const middle = curve(points, 8);
+    const n = middle.length;
+    ctx.save();
+    tube(ctx, points, from, to);
+    ctx.clip();
+    [0.42, 0.66].forEach((t) => {
+      const k = Math.round(t * (n - 1));
+      const [x, y] = middle[k];
+      const [bx, by] = middle[Math.min(n - 1, k + 1)];
+      const a = Math.atan2(by - y, bx - x) + Math.PI / 2;
+      const w = lerp(from, to, t) * 0.75;
+      crease(ctx, [[x - Math.cos(a) * w, y - Math.sin(a) * w], [x + 0.012, y + 0.006], [x + Math.cos(a) * w, y + Math.sin(a) * w]], w * 0.5, stripe, 0.35);
+    });
+    const [tx, ty] = middle[n - 1];
+    const [px, py] = middle[n - 4];
+    // A dark tip, its edge soft and uneven like fur.
+    blob(ctx, tx + (tx - px) * 0.4, ty + (ty - py) * 0.4, to * 1.05, to * 1.05, 0, 13, 0.2, 7);
+    ctx.fillStyle = stripe;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Tabby stripes down from the top of a head: an M over the brow.
+  function brow(ctx, top, spread, width, stripe) {
+    for (const x of [-1, 0, 1]) {
+      crease(ctx, [[x * spread * 1.25, top - width * 1.6], [x * spread * 1.1, top + width * 0.6], [x * spread, top + width * 2.4]], width, stripe, 0.55);
+    }
+  }
+
+  // A pale muzzle and chin, with the two round pads the whiskers grow
+  // from, running off the bottom of the head (clipped to it). (x, y) is
+  // under the nose; `size` is the head's half width.
+  function muzzle(ctx, x, y, size, light) {
+    const k = size;
+    ctx.beginPath();
+    smoothShape(ctx, [
+      [x - k * 0.72, y + k * 1.3], [x - k * 0.62, y + k * 0.32], [x - k * 0.42, y - k * 0.05], [x - k * 0.14, y - k * 0.12],
+      [x, y - k * 0.02], [x + k * 0.14, y - k * 0.12], [x + k * 0.42, y - k * 0.05], [x + k * 0.62, y + k * 0.32], [x + k * 0.72, y + k * 1.3],
+    ]);
+    ctx.fillStyle = light;
+    ctx.fill();
+  }
+
   // The mother lying on her side, head to the left and her belly toward
   // the front. One unit is her length. Origin: the middle of her body.
+  // Her outline lying down, from the front of her chest round over her
+  // shoulders, back, haunch and rump and along her belly (y as she breathes).
+  const MOTHER_BODY = [
+    [-0.37, 0.135], [-0.425, 0.03], [-0.39, -0.09], [-0.27, -0.163], [-0.1, -0.158], [0.07, -0.152], [0.22, -0.172],
+    [0.35, -0.148], [0.44, -0.06], [0.455, 0.05], [0.395, 0.135], [0.26, 0.168], [0.08, 0.17], [-0.1, 0.172], [-0.26, 0.165],
+  ];
+
   function drawMother(ctx, m, line) {
     const c = MOTHER;
     const breath = 1 + m.breath * 0.025;
-    // Tail, curled up behind her.
-    ctx.beginPath();
-    ctx.moveTo(0.36, -0.04);
-    ctx.bezierCurveTo(0.56, -0.02, 0.62, -0.14, 0.56, -0.24 + m.tail * 0.03);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.075 + line * 2;
-    ctx.stroke();
-    ctx.strokeStyle = c.fur;
-    ctx.lineWidth = 0.075;
-    ctx.stroke();
-    ctx.save();
-    ctx.translate(0.56, -0.24 + m.tail * 0.03);
-    ctx.rotate(m.tail * 0.4);
-    ellipse(ctx, 0, 0, 0.04, 0.05);
-    ink(ctx, c.stripe, line);
-    ctx.restore();
+    // Tail, curled up behind her: ringed, its tip dark.
+    const end = [0.56, -0.24 + m.tail * 0.03];
+    drawTail(ctx, [[0.34, -0.03], [0.5, -0.04], [0.565, -0.125], end], 0.085, 0.062, c.fur, c.stripe, line);
 
-    // Body and chest as one shape.
-    const shapes = (fill) => {
-      ellipse(ctx, 0.02, 0, 0.42, 0.17 * breath);
-      if (fill) ctx.fill(); else ctx.stroke();
-      ellipse(ctx, -0.25, -0.01, 0.16, 0.16 * breath);
-      if (fill) ctx.fill(); else ctx.stroke();
-      ellipse(ctx, 0.28, 0.03, 0.17, 0.13 * breath);
-      if (fill) ctx.fill(); else ctx.stroke();
-    };
+    const body = (fresh = true) => smoothShape(ctx, MOTHER_BODY.map(([x, y]) => [x, y * breath]), fresh);
+    // Her hind leg stretched toward the front from under her haunch, and
+    // her far foreleg, are one shape with her body: outlines first, then
+    // fills. The near foreleg lies over them, its own outline showing.
+    const hind = [[0.3, 0.06], [0.4, 0.15], [0.49, 0.205]];
+    const farFore = [[-0.3, 0.06], [-0.38, 0.12], [-0.46, 0.165]];
+    const nearFore = [[-0.2, 0.08], [-0.27, 0.15], [-0.35, 0.205]];
     ctx.strokeStyle = INK;
     ctx.lineWidth = line * 2;
-    shapes(false);
+    body();
+    ctx.stroke();
+    legInk(ctx, hind, 0.085, 0.066, line);
+    legInk(ctx, farFore, 0.078, 0.066, line);
     ctx.fillStyle = c.fur;
-    shapes(true);
+    body();
+    ctx.fill();
     // Fluffy fur: tufts sticking up along her back, a few at a time.
     if (m.fluff > 0.05) {
       const shown = Math.ceil(m.fluff * TUFTS.length);
@@ -208,57 +324,46 @@ const Kittens = (() => {
         ctx.closePath();
         ink(ctx, c.fur, line);
       });
+      // Their roots, in her fur.
+      ctx.fillStyle = c.fur;
+      body();
+      ctx.fill();
     }
+    legFill(ctx, hind, 0.085, 0.066, c.fur, c.light, line);
+    legFill(ctx, farFore, 0.078, 0.066, c.fur, c.light, line);
     ctx.save();
-    ellipse(ctx, 0.02, 0, 0.42, 0.17 * breath);
+    body();
     ctx.clip();
-    // Pale belly where the kittens drink, stripes over her back.
-    ellipse(ctx, 0.02, 0.12 * breath, 0.36, 0.09);
+    // Her pale belly, where the kittens drink, its edge ragged fur, curving
+    // down in front of her thigh.
+    ctx.beginPath();
+    furEdge([[-0.47, 0.0], [-0.33, 0.055], [-0.12, 0.08], [0.06, 0.085], [0.17, 0.1], [0.23, 0.2]], 0.014, 11)
+      .forEach(([x, y], index) => (index ? ctx.lineTo(x, y * breath) : ctx.moveTo(x, y * breath)));
+    ctx.lineTo(-0.47, 0.3);
+    ctx.closePath();
     ctx.fillStyle = c.light;
     ctx.fill();
-    ctx.strokeStyle = c.stripe;
-    ctx.lineWidth = 0.035;
-    for (const x of [-0.12, 0.0, 0.12, 0.24]) {
-      ctx.beginPath();
-      ctx.moveTo(x - 0.03, -0.18);
-      ctx.quadraticCurveTo(x + 0.03, -0.1, x - 0.01, -0.03);
-      ctx.stroke();
+    // Tabby stripes down from her back, tapering down her side, and round
+    // her haunch.
+    for (const x of [-0.19, -0.06, 0.07]) {
+      crease(ctx, [[x - 0.035, -0.26], [x + 0.015, -0.15], [x + 0.03, -0.08], [x - 0.0, -0.02]].map(([sx, sy]) => [sx, sy * breath]), 0.042, c.stripe, 0.5);
+    }
+    for (const x of [0.29, 0.385]) {
+      crease(ctx, [[x - 0.07, -0.27], [x - 0.01, -0.15], [x + 0.025, -0.06], [x + 0.01, 0.03]].map(([sx, sy]) => [sx, sy * breath]), 0.038, c.stripe, 0.5);
     }
     ctx.restore();
-    // Hind leg, stretched toward the front from under her haunch. The
-    // haunch is one with her body: no outline of its own, only the crease
-    // in front of the thigh and its stripes.
-    capsule(ctx, [0.34, 0.1, 0.46, 0.2], 0.07, c.fur, line);
-    ellipse(ctx, 0.48, 0.215, 0.05, 0.03);
-    ink(ctx, c.light, line);
-    const thigh = () => ellipse(ctx, 0.29, 0.04, 0.15, 0.11 * breath, -0.2);
-    thigh();
-    ctx.fillStyle = c.fur;
-    ctx.fill();
-    ctx.save();
-    thigh();
-    ctx.clip();
-    ctx.strokeStyle = c.stripe;
-    ctx.lineWidth = 0.03;
-    for (const x of [0.27, 0.36]) {
-      ctx.beginPath();
-      ctx.moveTo(x - 0.02, -0.08);
-      ctx.quadraticCurveTo(x + 0.035, -0.02, x + 0.005, 0.04);
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.beginPath();
-    ctx.ellipse(0.29, 0.04, 0.15, 0.11 * breath, -0.2, Math.PI * 1.2, Math.PI * 0.62, true);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = line * 1.6;
-    ctx.stroke();
-    // Front legs.
-    capsule(ctx, [-0.3, 0.06, -0.44, 0.16], 0.07, c.fur, line);
-    ellipse(ctx, -0.46, 0.17, 0.05, 0.03);
-    ink(ctx, c.light, line);
-    capsule(ctx, [-0.22, 0.08, -0.33, 0.2], 0.07, c.fur, line);
-    ellipse(ctx, -0.35, 0.21, 0.05, 0.03);
-    ink(ctx, c.light, line);
+    // Her haunch: the round of the thigh in front.
+    const thigh = (a, scale = 1) => {
+      const ex = Math.cos(a) * 0.15 * scale;
+      const ey = Math.sin(a) * 0.11 * breath * scale;
+      return [0.29 + ex * Math.cos(-0.2) - ey * Math.sin(-0.2), 0.04 + ex * Math.sin(-0.2) + ey * Math.cos(-0.2)];
+    };
+    crease(ctx, [3.95, 3.55, 3.15, 2.75, 2.35].map((a) => thigh(a, 0.97)), line * 1.9, INK, 0.3);
+    // The near foreleg, over the other: its outline only where it is clear
+    // of her, a crease along its top where it comes out of her chest.
+    legInk(ctx, nearFore, 0.08, 0.068, line, body);
+    legFill(ctx, nearFore, 0.08, 0.068, c.fur, c.light, line);
+    crease(ctx, [[-0.222, 0.05], [-0.262, 0.088], [-0.3, 0.126]], line * 1.6, INK, 0.45);
 
     // Head: chin up when purring, down when dozing.
     ctx.save();
@@ -268,17 +373,16 @@ const Kittens = (() => {
     ear(ctx, 0.075, -0.11, 0.085, 0.3, c.fur, line);
     ellipse(ctx, 0, 0, 0.155, 0.135);
     ink(ctx, c.fur, line);
-    ctx.strokeStyle = c.stripe;
-    ctx.lineWidth = 0.022;
-    ctx.beginPath();
-    for (const x of [-0.035, 0, 0.035]) {
-      ctx.moveTo(x, -0.13);
-      ctx.lineTo(x * 1.2, -0.08);
-    }
+    ctx.save();
+    ellipse(ctx, 0, 0, 0.155, 0.135);
+    ctx.clip();
+    brow(ctx, -0.135, 0.032, 0.022, c.stripe);
+    muzzle(ctx, 0, 0.04, 0.12, c.light);
+    ctx.restore();
+    ellipse(ctx, 0, 0, 0.155, 0.135);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
     ctx.stroke();
-    ellipse(ctx, 0, 0.055, 0.085, 0.06);
-    ctx.fillStyle = c.light;
-    ctx.fill();
     eye(ctx, -0.06, -0.02, 0.032, m.eyes, c.eye, line);
     eye(ctx, 0.06, -0.02, 0.032, m.eyes, c.eye, line);
     ctx.beginPath();
@@ -310,64 +414,74 @@ const Kittens = (() => {
     ctx.rotate(-Math.PI / 2 + k.lean);
     const suck = k.suck * 0.025;
     ctx.translate(-suck, 0);
+    const fur = c.fur;
+    const far = c.stripe || c.fur;
     // Tail, curled up along its back and wiggling.
-    ctx.beginPath();
-    ctx.moveTo(-0.76, -0.04);
-    ctx.quadraticCurveTo(-0.94, -0.24 + k.tail * 0.05, -0.7 + k.tail * 0.06, -0.38);
+    drawTail(ctx, [[-0.74, -0.04], [-0.83, -0.21 + k.tail * 0.04], [-0.7 + k.tail * 0.06, -0.38]], 0.09, 0.07, fur, c.stripe, line);
+    // The far hind leg, behind.
+    legInk(ctx, [[-0.64, 0.14], [-0.7, 0.3]], 0.085, 0.075, line);
+    legFill(ctx, [[-0.64, 0.14], [-0.7, 0.3]], 0.085, 0.075, far, far, line, { toes: false });
+    // Body, near hind leg and head as one shape: outlines first, then fills.
+    const body = (fresh = true) => {
+      if (fresh) ctx.beginPath();
+      ctx.moveTo(-0.16, 0.07);
+      ctx.ellipse(-0.48, 0.07, 0.32, 0.18, 0, 0, TAU);
+    };
+    const hind = [[-0.6, 0.1], [-0.6, 0.22], [-0.6, 0.33]];
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.08 + line * 2;
+    ctx.lineWidth = line * 2;
+    body();
     ctx.stroke();
-    ctx.strokeStyle = c.fur;
-    ctx.lineWidth = 0.08;
-    ctx.stroke();
-    // Far legs.
-    capsule(ctx, [-0.64, 0.16, -0.7, 0.3], 0.085, c.stripe || c.fur, line);
-    // Body.
-    ellipse(ctx, -0.48, 0.07, 0.32, 0.18);
-    ink(ctx, c.fur, line);
+    legInk(ctx, hind, 0.1, 0.08, line);
+    ctx.fillStyle = fur;
+    body();
+    ctx.fill();
+    legFill(ctx, hind, 0.1, 0.08, fur, c.light, line, { mitten: 0.06 });
     ctx.save();
-    ellipse(ctx, -0.48, 0.07, 0.32, 0.18);
+    body();
     ctx.clip();
-    ellipse(ctx, -0.45, 0.2, 0.26, 0.08);
+    // Pale belly along its underside; stripes down from its back.
+    ctx.beginPath();
+    furEdge([[-0.82, 0.14], [-0.66, 0.15], [-0.5, 0.15], [-0.32, 0.13], [-0.16, 0.1]], 0.016, 7).forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineTo(-0.1, 0.4);
+    ctx.lineTo(-0.85, 0.4);
+    ctx.closePath();
     ctx.fillStyle = c.light;
     ctx.fill();
     if (c.stripe) {
-      ctx.strokeStyle = c.stripe;
-      ctx.lineWidth = 0.04;
-      for (const x of [-0.66, -0.52, -0.38]) {
-        ctx.beginPath();
-        ctx.moveTo(x, -0.13);
-        ctx.quadraticCurveTo(x + 0.05, -0.05, x, 0.02);
-        ctx.stroke();
-      }
+      for (const x of [-0.68, -0.54, -0.4]) crease(ctx, [[x - 0.02, -0.17], [x + 0.03, -0.08], [x + 0.03, -0.01], [x, 0.04]], 0.045, c.stripe, 0.5);
     }
     ctx.restore();
-    // Hind leg and kneading front paws.
-    capsule(ctx, [-0.62, 0.16, -0.62, 0.32], 0.09, c.fur, line);
-    ellipse(ctx, -0.6, 0.33, 0.055, 0.035);
-    ink(ctx, c.light, line);
+    // Kneading front paws.
     const knead = k.knead;
-    for (const [side, push] of [[0, knead], [1, 1 - knead]]) {
+    for (const [side, push] of [[1, 1 - knead], [0, knead]]) {
       const reach = -0.16 + push * 0.06;
-      capsule(ctx, [-0.32 + side * 0.04, 0.17, reach + side * 0.03, 0.2 - side * 0.04], 0.08, side ? (c.stripe || c.fur) : c.fur, line);
-      ellipse(ctx, reach + side * 0.03 + 0.02, 0.2 - side * 0.04, 0.045, 0.038);
-      ink(ctx, c.light, line);
+      const points = [[-0.33 + side * 0.04, 0.15 - side * 0.03], [reach + side * 0.03, 0.2 - side * 0.04]];
+      const color = side ? far : fur;
+      legInk(ctx, points, 0.085, 0.075, line, side ? null : body);
+      legFill(ctx, points, 0.085, 0.075, color, side ? far : c.light, line, { mitten: 0.055, behind: side ? null : body });
     }
     // Head, pressed in.
-    ear(ctx, -0.22, -0.11, 0.08, -0.5, c.fur, line);
+    ear(ctx, -0.22, -0.11, 0.08, -0.5, fur, line);
     ellipse(ctx, -0.15, 0.0, 0.155, 0.135);
-    ink(ctx, c.fur, line);
-    ear(ctx, -0.12, -0.12, 0.08, -0.1, c.fur, line);
-    ellipse(ctx, -0.04, 0.04, 0.07, 0.05);
-    ctx.fillStyle = c.light;
-    ctx.fill();
+    ink(ctx, fur, line);
+    ear(ctx, -0.12, -0.12, 0.08, -0.1, fur, line);
+    ctx.save();
+    ellipse(ctx, -0.15, 0.0, 0.155, 0.135);
+    ctx.clip();
+    ctx.translate(-0.02, 0.03);
+    ctx.rotate(-Math.PI / 2 + 0.35);
+    muzzle(ctx, 0, 0, 0.075, c.light);
+    ctx.restore();
+    ellipse(ctx, -0.15, 0.0, 0.155, 0.135);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
+    ctx.stroke();
     eye(ctx, -0.1, -0.02, 0.03, "asleep", c.eye, line);
     ellipse(ctx, -0.005, 0.0, 0.022, 0.016);
     ctx.fillStyle = NOSE;
     ctx.fill();
-    ellipse(ctx, -0.12, 0.05, 0.03, 0.018);
-    ctx.fillStyle = "rgba(242, 137, 154, 0.4)";
-    ctx.fill();
+    blush(ctx, -0.115, 0.05, 0.04, 0.025, "242, 137, 154", 0.5);
     ctx.restore();
   }
 
@@ -375,52 +489,79 @@ const Kittens = (() => {
   // Origin: where it sits.
   function drawSitting(ctx, k, c, line) {
     const yawn = k.face === "yawn";
+    const fur = c.fur;
     // Tail round to the side.
-    ctx.beginPath();
-    ctx.moveTo(0.14, 0.02);
-    ctx.quadraticCurveTo(0.42, 0.0, 0.36, -0.22 + k.tail * 0.05);
+    drawTail(ctx, [[0.12, 0.02], [0.34, -0.01], [0.37, -0.22 + k.tail * 0.05]], 0.085, 0.07, fur, c.stripe, line);
+    // Body and haunches as one shape: outlines first, then fills.
+    const body = (fresh = true) => {
+      if (fresh) ctx.beginPath();
+      ctx.moveTo(-0.2, 0.04);
+      ctx.bezierCurveTo(-0.24, -0.16, -0.14, -0.3, 0, -0.3);
+      ctx.bezierCurveTo(0.14, -0.3, 0.24, -0.16, 0.2, 0.04);
+      ctx.closePath();
+      for (const side of [-1, 1]) {
+        ctx.moveTo(side * 0.14 + 0.1, -0.02);
+        ctx.ellipse(side * 0.14, -0.02, 0.1, 0.075, side * 0.35, 0, TAU);
+      }
+    };
+    const feet = [-1, 1].map((side) => [[side * 0.17, 0.0], [side * 0.215, 0.025]]);
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.08 + line * 2;
+    ctx.lineWidth = line * 2;
+    body();
     ctx.stroke();
-    ctx.strokeStyle = c.fur;
-    ctx.lineWidth = 0.08;
-    ctx.stroke();
-    // Body.
+    feet.forEach((foot) => legInk(ctx, foot, 0.08, 0.07, line));
+    ctx.fillStyle = fur;
+    body();
+    ctx.fill();
+    feet.forEach((foot) => legFill(ctx, foot, 0.08, 0.07, fur, c.light, line, { mitten: 0.05 }));
+    ctx.save();
+    body();
+    ctx.clip();
+    // Stripes over its shoulders; a pale bib from under its chin.
+    if (c.stripe) {
+      for (const side of [-1, 1]) crease(ctx, [[side * 0.11, -0.33], [side * 0.16, -0.23], [side * 0.18, -0.15]], 0.04, c.stripe, 0.5);
+    }
     ctx.beginPath();
-    ctx.moveTo(-0.2, 0.04);
-    ctx.bezierCurveTo(-0.24, -0.16, -0.14, -0.3, 0, -0.3);
-    ctx.bezierCurveTo(0.14, -0.3, 0.24, -0.16, 0.2, 0.04);
+    furEdge([[-0.1, -0.31], [-0.08, -0.2], [-0.035, -0.135], [0, -0.115], [0.035, -0.135], [0.08, -0.2], [0.1, -0.31]], 0.012, 6).forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
     ctx.closePath();
-    ink(ctx, c.fur, line);
-    ellipse(ctx, 0, -0.1, 0.09, 0.12);
     ctx.fillStyle = c.light;
     ctx.fill();
-    for (const x of [-0.08, 0.08]) {
-      ellipse(ctx, x, 0.03, 0.06, 0.04);
-      ink(ctx, c.light, line);
-    }
+    ctx.restore();
+    // Front legs, down in front of its chest (the one batting is up): no
+    // outline where they come out of it.
+    const bat = k.bat > 0.05 ? k.batSide || 1 : 0;
+    [-1, 1].forEach((side) => {
+      if (side === bat) return;
+      const points = [[side * 0.07, -0.1], [side * 0.075, -0.04], [side * 0.08, 0.02]];
+      const root = (fresh = true) => {
+        if (fresh) ctx.beginPath();
+        ctx.moveTo(side * 0.07 + 0.075, -0.115);
+        ctx.ellipse(side * 0.07, -0.115, 0.075, 0.06, 0, 0, TAU);
+      };
+      legInk(ctx, points, 0.08, 0.072, line, root);
+      legFill(ctx, points, 0.08, 0.072, fur, c.light, line, { mitten: 0.055 });
+    });
     // Head, facing out.
     const hy = -0.42 - (yawn ? 0.03 : 0);
-    ear(ctx, -0.12, hy - 0.08, 0.09, -0.3, c.fur, line);
-    ear(ctx, 0.12, hy - 0.08, 0.09, 0.3, c.fur, line);
+    ear(ctx, -0.12, hy - 0.08, 0.09, -0.3, fur, line);
+    ear(ctx, 0.12, hy - 0.08, 0.09, 0.3, fur, line);
     ellipse(ctx, 0, hy, 0.19, 0.16);
-    ink(ctx, c.fur, line);
-    if (c.stripe) {
-      ctx.strokeStyle = c.stripe;
-      ctx.lineWidth = 0.025;
-      ctx.beginPath();
-      for (const x of [-0.04, 0, 0.04]) {
-        ctx.moveTo(x, hy - 0.155);
-        ctx.lineTo(x * 1.2, hy - 0.1);
-      }
-      ctx.stroke();
-    }
-    ellipse(ctx, 0, hy + 0.06, 0.09, 0.065);
-    ctx.fillStyle = c.light;
-    ctx.fill();
+    ink(ctx, fur, line);
+    ctx.save();
+    ellipse(ctx, 0, hy, 0.19, 0.16);
+    ctx.clip();
+    if (c.stripe) brow(ctx, hy - 0.16, 0.04, 0.026, c.stripe);
+    muzzle(ctx, 0, hy + 0.045, 0.13, c.light);
+    ctx.restore();
+    ellipse(ctx, 0, hy, 0.19, 0.16);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
+    ctx.stroke();
     const look = yawn ? "asleep" : "open";
     eye(ctx, -0.075, hy - 0.025, 0.042, look, c.eye, line);
     eye(ctx, 0.075, hy - 0.025, 0.042, look, c.eye, line);
+    blush(ctx, -0.115, hy + 0.04, 0.035, 0.022, "242, 137, 154", 0.45);
+    blush(ctx, 0.115, hy + 0.04, 0.035, 0.022, "242, 137, 154", 0.45);
     ctx.beginPath();
     ctx.moveTo(-0.02, hy + 0.035);
     ctx.lineTo(0.02, hy + 0.035);
@@ -436,12 +577,19 @@ const Kittens = (() => {
       ctx.fill();
     }
     whiskers(ctx, 0, hy + 0.055, 0.15, line);
-    // A paw up, batting at the yarn.
-    if (k.bat > 0.05) {
-      const side = k.batSide || 1;
-      capsule(ctx, [side * 0.08, -0.12, side * (0.12 + 0.1 * k.bat), -0.12 - 0.2 * k.bat], 0.075, c.fur, line);
-      ellipse(ctx, side * (0.12 + 0.1 * k.bat), -0.12 - 0.2 * k.bat, 0.05, 0.045);
-      ink(ctx, c.light, line);
+    // A paw up, batting at the yarn, its pink pads showing.
+    if (bat) {
+      const side = bat;
+      const tip = [side * (0.12 + 0.1 * k.bat), -0.12 - 0.2 * k.bat];
+      const points = [[side * 0.07, -0.15], [side * (0.1 + 0.04 * k.bat), -0.15 - 0.08 * k.bat], tip];
+      const root = (fresh = true) => {
+        if (fresh) ctx.beginPath();
+        ctx.moveTo(side * 0.07 + 0.065, -0.15);
+        ctx.arc(side * 0.07, -0.15, 0.065, 0, TAU);
+      };
+      legInk(ctx, points, 0.08, 0.075, line, root);
+      const paw = legFill(ctx, points, 0.08, 0.075, fur, c.light, line, { mitten: 0.065, toes: false });
+      pads(ctx, paw.x - Math.cos(paw.along) * 0.004, paw.y - Math.sin(paw.along) * 0.004, 0.075, paw.along + Math.PI / 2, PAD);
     }
   }
 
@@ -551,42 +699,41 @@ const Kittens = (() => {
   // Curled up asleep. Origin: the middle of the curl.
   function drawAsleep(ctx, k, c, line) {
     const breath = 1 + k.breath * 0.035;
-    ellipse(ctx, 0, 0, 0.27 * breath, 0.17 * breath);
+    const body = (fresh = true) => {
+      if (fresh) ctx.beginPath();
+      ctx.moveTo(0.27 * breath, 0);
+      ctx.ellipse(0, 0, 0.27 * breath, 0.17 * breath, 0, 0, TAU);
+    };
+    body();
     ink(ctx, c.fur, line);
     if (c.stripe) {
       ctx.save();
-      ellipse(ctx, 0, 0, 0.27 * breath, 0.17 * breath);
+      body();
       ctx.clip();
-      ctx.strokeStyle = c.stripe;
-      ctx.lineWidth = 0.035;
-      for (const x of [-0.02, 0.1, 0.2]) {
-        ctx.beginPath();
-        ctx.moveTo(x, -0.18);
-        ctx.quadraticCurveTo(x + 0.04, -0.1, x, -0.04);
-        ctx.stroke();
-      }
+      for (const x of [-0.02, 0.1, 0.2]) crease(ctx, [[x - 0.02, -0.22], [x + 0.03, -0.12], [x + 0.03, -0.05], [x, 0.0]], 0.04, c.stripe, 0.5);
       ctx.restore();
     }
     // Tail wrapped round the front.
-    ctx.beginPath();
-    ctx.moveTo(0.24, 0.06);
-    ctx.quadraticCurveTo(0.12, 0.2, -0.12, 0.17);
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 0.075 + line * 2;
-    ctx.stroke();
-    ctx.strokeStyle = c.fur;
-    ctx.lineWidth = 0.075;
-    ctx.stroke();
-    // Head resting on its paws.
-    ellipse(ctx, -0.17, 0.1, 0.05, 0.035);
-    ink(ctx, c.light, line);
+    drawTail(ctx, [[0.25, 0.05], [0.14, 0.17], [-0.12, 0.17]], 0.08, 0.065, c.fur, c.stripe, line);
+    // A front paw tucked under its chin.
+    const paw = [[-0.06, 0.1], [-0.17, 0.125], [-0.27, 0.125]];
+    legInk(ctx, paw, 0.072, 0.066, line, body);
+    legFill(ctx, paw, 0.072, 0.066, c.fur, c.light, line, { mitten: 0.05 });
+    // Head resting on it.
     ear(ctx, -0.26, -0.05, 0.075, -0.6, c.fur, line);
     ear(ctx, -0.12, -0.1, 0.075, 0.1, c.fur, line);
     ellipse(ctx, -0.17, 0.0, 0.14, 0.12);
     ink(ctx, c.fur, line);
-    ellipse(ctx, -0.17, 0.05, 0.07, 0.045);
-    ctx.fillStyle = c.light;
-    ctx.fill();
+    ctx.save();
+    ellipse(ctx, -0.17, 0.0, 0.14, 0.12);
+    ctx.clip();
+    if (c.stripe) brow(ctx, -0.12, 0.03, 0.02, c.stripe);
+    muzzle(ctx, -0.17, 0.035, 0.09, c.light);
+    ctx.restore();
+    ellipse(ctx, -0.17, 0.0, 0.14, 0.12);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = line;
+    ctx.stroke();
     eye(ctx, -0.22, -0.01, 0.027, "asleep", c.eye, line);
     eye(ctx, -0.12, -0.01, 0.027, "asleep", c.eye, line);
     ellipse(ctx, -0.17, 0.035, 0.016, 0.011);
@@ -2113,6 +2260,35 @@ const Kittens = (() => {
         settle();
       },
       check(name, index, value) {
+        // The mother or a kitten (index "mother", or "nurse", "sit" or
+        // "sleep" and a kitten's number, as "sit:2") in a pose, zoom times
+        // bigger: a canvas.
+        if (name === "portrait") {
+          const [what, number] = String(index).split(":");
+          const { pose = {}, zoom = 3 } = value || {};
+          if (what === "mother") {
+            const M = geo.unit;
+            const m = { breath: 0, tail: 0, fluff: 0, headDrop: 0, headTurn: 0, earFlick: 0, eyes: "open", mouth: 0, ...pose };
+            return PetKit.portrait({ left: -M * 0.68, top: -M * 0.42, right: M * 0.72, bottom: M * 0.34 }, zoom, (ctx) => {
+              ctx.scale(M, M);
+              drawMother(ctx, m, clamp(M * 0.008, 1.6, 3) / M);
+            });
+          }
+          const K = geo.kitten;
+          const c = KITTENS[Number(number) || 0];
+          const k = { knead: 0, suck: 0, tail: 0, lean: 0, mouth: 0, face: "mew", bat: 0, batSide: 1, breath: 0, ...pose };
+          const box = {
+            nurse: { left: -K * 0.55, top: -K * 0.35, right: K * 0.55, bottom: K * 1.1 },
+            sit: { left: -K * 0.5, top: -K * 0.72, right: K * 0.55, bottom: K * 0.12 },
+            sleep: { left: -K * 0.42, top: -K * 0.3, right: K * 0.36, bottom: K * 0.26 },
+          }[what];
+          const paint = { nurse: drawNursing, sit: drawSitting, sleep: drawAsleep }[what];
+          if (!box) return null;
+          return PetKit.portrait(box, zoom, (ctx) => {
+            ctx.scale(K, K);
+            paint(ctx, k, c, clamp(K * 0.016, 1.4, 2.6) / K);
+          });
+        }
         const kitten = kittens[index];
         if (name === "full" && kitten) kitten.full = value ?? 1;
         if (name === "wakeIn" && kitten?.state === "sleep") kitten.sleepFor = kit.clock - kitten.since + value;

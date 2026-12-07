@@ -298,7 +298,17 @@ The videos come from this YouTube playlist:
     `audio/pets/` and named in `PET_CLIPS` replaces its made-up sound. The
     pets and all their pictures (kibble, lettuce, heart, bath, hose, bone,
     sun, brush, yarn, cat food, fly and the peekaboo basket) are original
-    artwork.
+    artwork. Each animal's parts are drawn as one shape: every outline goes
+    down first and every fill over it, so no line shows where a leg, tail or
+    head joins the body, and legs and tails are smooth tubes (`PetKit.tube`).
+    Markings are not ovals stuck on: spots and patches are uneven blobs
+    (`PetKit.blob`, the same shape every time for a seed), saddles and bellies
+    are clipped to the body and run off its edges, and socks, bibs and white
+    paws end in a ragged fur edge (`PetKit.furEdge`). Hips and folds are
+    tapered creases, not outlined ovals; upturned soles and a batting
+    kitten's paw show pads and toe beans (`PetKit.pads`), and cheeks are a
+    soft blush. `check("portrait", ...)` on each scene draws a pose close up
+    for checks.
 - The **Words** tab is a wooden board with a picture and its name etched into
   the wood, one letter-shaped recess per letter, and plastic letters loose on
   the table below in scrambled rows: the name's own letters and a few extra
@@ -1324,7 +1334,18 @@ faults planted one at a time (the old picker; bones kept to the puppy's own
 ground, on the bowl, under the puppy or right by the last; the first clear
 spot taken instead of the roomiest; the old food
 piled over the rim, food not kept in the bowl, food that never goes down and
-no heap) are each caught. The hose:
+no heap) are each caught. `markings` draws close-ups of the puppy
+(standing, sitting, on its back), the mother cat, a kitten (sitting,
+drinking, asleep), the turtle and the frog (sitting, leaping). Every patch of
+a marking colour must differ from the oval with the same spread by at least
+8% of its pixels, and no marking, sock, bib or white paw may be filled as one
+plain oval: a big oval partly hidden under a leg or an ear looks uneven to
+the first measure, so the drawing calls themselves are watched. The puppy's
+upturned soles must show their pads and a batting kitten's paw its beans.
+Ten faults planted one at a time (each old oval: the spots, the puppy's
+paws and saddle, the cats' white paws, the kitten's bib, the frog's and the
+turtle's spots and a round tail tip; and no pads on the soles or the
+batting paw) are each caught. The hose:
 the puppy's dirt, drawn at every level from clean to filthy, grows a little
 at each step with no jump (paws and coat first, its face only past half),
 and running about muddies it while sitting does not; Hose sprays the moment
@@ -1343,7 +1364,7 @@ water waiting for a resting finger, no washing, no leaps, a hose never put
 away, clean running, dirt only past half, the oldest finger aiming, the
 splash cut off at the edge, squashed buttons and the old slow mud) are each
 caught.
-`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,hose,hose-fit,fingers,life,recordings,paint` runs
+`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

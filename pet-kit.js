@@ -622,6 +622,219 @@ const PetKit = (() => {
 
   // Somewhere in area ({ left, top, right, bottom }) at least near and at
   // most far from (x, y).
+  // Shapes for drawing the animals' bodies, so their parts and markings
+  // grow out of each other rather than look stuck on.
+
+  // Points along a smooth curve through the given [x, y] points (a
+  // Catmull-Rom spline), each stretch cut into `steps`.
+  function curve(points, steps = 6) {
+    if (points.length < 3) {
+      const [a, b] = points;
+      return Array.from({ length: steps + 1 }, (_, k) => [lerp(a[0], b[0], k / steps), lerp(a[1], b[1], k / steps)]);
+    }
+    const out = [];
+    const at = (k) => points[clamp(k, 0, points.length - 1)];
+    for (let k = 0; k < points.length - 1; k += 1) {
+      const [p0, p1, p2, p3] = [at(k - 1), at(k), at(k + 1), at(k + 2)];
+      for (let step = k ? 1 : 0; step <= steps; step += 1) {
+        const t = step / steps;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        out.push([0, 1].map((c) => 0.5 * (2 * p1[c] + (p2[c] - p0[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (3 * p1[c] - p0[c] - 3 * p2[c] + p3[c]) * t3)));
+      }
+    }
+    return out;
+  }
+
+  // A closed smooth outline through the given [x, y] points, as a path (or
+  // added to the current one when not fresh).
+  function smoothShape(ctx, points, fresh = true) {
+    const n = points.length;
+    if (fresh) ctx.beginPath();
+    for (let k = 0; k < n; k += 1) {
+      const p0 = points[(k - 1 + n) % n];
+      const p1 = points[k];
+      const p2 = points[(k + 1) % n];
+      const p3 = points[(k + 2) % n];
+      if (!k) ctx.moveTo(p1[0], p1[1]);
+      ctx.bezierCurveTo(p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6, p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6, p2[0], p2[1]);
+    }
+    ctx.closePath();
+  }
+
+  // An irregular rounded patch about rx by ry round (x, y), turned by
+  // rotation: `lumps` points pushed in and out by up to `wobble` of the
+  // radius, the same every time for a seed.
+  function blob(ctx, x, y, rx, ry, rotation = 0, seed = 1, wobble = 0.2, lumps = 7) {
+    const random = seeded(seed * 7919 + 17);
+    const turn = random() * TAU;
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const points = [];
+    for (let k = 0; k < lumps; k += 1) {
+      const a = turn + ((k + (random() - 0.5) * 0.5) / lumps) * TAU;
+      const r = 1 + (random() * 2 - 1) * wobble;
+      const px = Math.cos(a) * rx * r;
+      const py = Math.sin(a) * ry * r;
+      points.push([x + px * cos - py * sin, y + px * sin + py * cos]);
+    }
+    smoothShape(ctx, points);
+  }
+
+  // A limb, tail or neck: a tube along a smooth curve through the points,
+  // `from` wide at the first and `to` wide at the last, both ends rounded.
+  // Its middle line is returned (each point with the tube's half width).
+  // Nothing of it goes below `floor`, when given (a leg over the ground).
+  function tube(ctx, points, from, to = from, steps = 8, fresh = true, floor = null) {
+    const middle = curve(points, steps);
+    const n = middle.length;
+    if (floor !== null) {
+      middle.forEach((point, k) => {
+        point[1] = Math.min(point[1], floor - lerp(from, to, k / (n - 1)) / 2);
+      });
+    }
+    const left = [];
+    const right = [];
+    const rims = [];
+    for (let k = 0; k < n; k += 1) {
+      const a = middle[Math.max(0, k - 1)];
+      const b = middle[Math.min(n - 1, k + 1)];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const nx = -(b[1] - a[1]) / length;
+      const ny = (b[0] - a[0]) / length;
+      const h = lerp(from, to, k / (n - 1)) / 2;
+      left.push([middle[k][0] + nx * h, middle[k][1] + ny * h]);
+      right.push([middle[k][0] - nx * h, middle[k][1] - ny * h]);
+      rims.push({ x: middle[k][0], y: middle[k][1], h, nx, ny });
+    }
+    const angle = (rim) => Math.atan2(rim.ny, rim.nx);
+    // Which way round it goes (for shapes joined to it in one path).
+    const ring = left.concat(right.slice().reverse());
+    rims.area = ring.reduce((sum, [x, y], k) => {
+      const [nx, ny] = ring[(k + 1) % ring.length];
+      return sum + x * ny - nx * y;
+    }, 0) / 2;
+    if (fresh) ctx.beginPath();
+    ctx.moveTo(left[0][0], left[0][1]);
+    for (let k = 1; k < n; k += 1) ctx.lineTo(left[k][0], left[k][1]);
+    const end = rims[n - 1];
+    ctx.arc(end.x, end.y, end.h, angle(end), angle(end) - Math.PI, true);
+    for (let k = n - 2; k >= 0; k -= 1) ctx.lineTo(right[k][0], right[k][1]);
+    const start = rims[0];
+    ctx.arc(start.x, start.y, start.h, angle(start) + Math.PI, angle(start), true);
+    ctx.closePath();
+    return rims;
+  }
+
+  // Adds an ellipse to the path going the same way round as a shape it is
+  // joined with (positive: as ctx.ellipse draws it), so filling or clipping
+  // to the path takes in both.
+  function addEllipse(ctx, x, y, rx, ry, rotation, positive) {
+    ctx.moveTo(x + rx * Math.cos(rotation), y + rx * Math.sin(rotation));
+    if (positive) ctx.ellipse(x, y, rx, ry, rotation, 0, TAU, false);
+    else ctx.ellipse(x, y, rx, ry, rotation, TAU, 0, true);
+  }
+
+  // Points along a smooth curve through the given points, nudged out and in
+  // across it `tufts` times by up to `depth`: the ragged edge where one
+  // colour of fur meets another.
+  function furEdge(points, depth, tufts) {
+    const middle = curve(points, 12);
+    const n = middle.length;
+    return middle.map(([x, y], k) => {
+      const a = middle[Math.max(0, k - 1)];
+      const b = middle[Math.min(n - 1, k + 1)];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const push = depth * (Math.abs(Math.sin((k / (n - 1)) * tufts * Math.PI)) - 0.5);
+      return [x - ((b[1] - a[1]) / length) * push, y + ((b[0] - a[0]) / length) * push];
+    });
+  }
+
+  // An inked line that tapers to points at its ends (a crease, a stripe, a
+  // fold of fur), along a smooth curve through the points.
+  function crease(ctx, points, width, color = INK, ends = 0.5) {
+    const middle = curve(points, 8);
+    const n = middle.length;
+    const left = [];
+    const right = [];
+    for (let k = 0; k < n; k += 1) {
+      const a = middle[Math.max(0, k - 1)];
+      const b = middle[Math.min(n - 1, k + 1)];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      // Full width all along but for a taper at each end (`ends` of the
+      // way in from each).
+      const t = k / (n - 1);
+      const h = (width / 2) * Math.sin(Math.min(1, Math.min(t, 1 - t) / ends) * Math.PI / 2) ** 0.7;
+      const nx = (-(b[1] - a[1]) / length) * h;
+      const ny = ((b[0] - a[0]) / length) * h;
+      left.push([middle[k][0] + nx, middle[k][1] + ny]);
+      right.push([middle[k][0] - nx, middle[k][1] - ny]);
+    }
+    ctx.beginPath();
+    left.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    for (let k = n - 1; k >= 0; k -= 1) ctx.lineTo(right[k][0], right[k][1]);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // A soft rosy cheek (or any glow) that fades out at its edge.
+  function blush(ctx, x, y, rx, ry, color = "242, 137, 154", alpha = 0.45, rotation = 0) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.scale(1, ry / rx);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    glow.addColorStop(0, `rgba(${color}, ${alpha})`);
+    glow.addColorStop(0.55, `rgba(${color}, ${alpha * 0.7})`);
+    glow.addColorStop(1, `rgba(${color}, 0)`);
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // The pads on the sole of a paw seen from below, toes up (turned by
+  // rotation), `size` across: a three-lobed main pad and four toe beans.
+  function pads(ctx, x, y, size, rotation, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rotation);
+    ctx.scale(size, size);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(-0.3, 0.12);
+    ctx.bezierCurveTo(-0.34, -0.06, -0.14, -0.14, 0, -0.14);
+    ctx.bezierCurveTo(0.14, -0.14, 0.34, -0.06, 0.3, 0.12);
+    ctx.bezierCurveTo(0.28, 0.3, 0.14, 0.27, 0.1, 0.24);
+    ctx.quadraticCurveTo(0, 0.31, -0.1, 0.24);
+    ctx.bezierCurveTo(-0.14, 0.27, -0.28, 0.3, -0.3, 0.12);
+    ctx.closePath();
+    ctx.fill();
+    for (const [bx, by, r, turn] of [[-0.36, -0.26, 0.1, -0.5], [-0.13, -0.4, 0.105, -0.15], [0.13, -0.4, 0.105, 0.15], [0.36, -0.26, 0.1, 0.5]]) {
+      ctx.beginPath();
+      ctx.ellipse(bx, by, r, r * 1.25, turn, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // A pet drawn on a canvas of its own, as the game draws it, made zoom
+  // times bigger (for close-ups in checks). The box is in stage pixels
+  // round the drawing's origin; returns the canvas.
+  function portrait({ left, top, right, bottom }, zoom, paint) {
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil((right - left) * zoom);
+    canvas.height = Math.ceil((bottom - top) * zoom);
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.setTransform(zoom, 0, 0, zoom, -left * zoom, -top * zoom);
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    paint(ctx);
+    return canvas;
+  }
+
   function spotIn(random, area, x, y, near, far) {
     for (let attempt = 0; attempt < 60; attempt += 1) {
       const px = area.left + random() * (area.right - area.left);
@@ -634,7 +847,8 @@ const PetKit = (() => {
 
   return {
     INK, TAU, HOLD_MS, MOTION_GAP, REACT_START, REACT_STEP, REACT_FLOOR, clamp, lerp, smooth, easeOut, easeInOut, approach, toward, q,
-    seeded, ellipse, ink, insideEllipse, sprite, board, gameTime, spotIn,
+    seeded, ellipse, ink, insideEllipse, sprite, board, gameTime, spotIn, portrait,
+    curve, smoothShape, blob, tube, addEllipse, furEdge, crease, blush, pads,
   };
 })();
 if (typeof module !== "undefined") module.exports = PetKit;
