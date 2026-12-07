@@ -214,8 +214,9 @@ The videos come from this YouTube playlist:
     Tap it and it hops and yips; stroke it and it shuts its eyes and wags,
     and keeps on and it rolls over for a belly rub. Drag the ball and let go
     to throw it: the puppy chases it and brings it back (a tap kicks the
-    ball, and a ball left lying is fetched after a while). **Feed** pours
-    kibble into the bowl and the puppy eats it; it sniffs an empty bowl,
+    ball, and a ball left lying is fetched after a while). **Feed** fills
+    the bowl with a heap of kibble, and the puppy eats it down a bite at a
+    time, the food sinking into the bowl as it goes; it sniffs an empty bowl,
     whines, and the Feed button glows. It is hungry twice a day and gets
     dirtier through the day (some mud within the hour, wanting a bath after
     six), a little more as it runs about and after each bone it digs. The
@@ -234,7 +235,9 @@ The videos come from this YouTube playlist:
     Bath, Bones and leaving the tab put it away too. On a phone with Feed,
     Hose and Bath all showing, each picture sits over its word, and on a tiny
     sideways phone only the pictures show. Every few hours it wants to play: a fetch, a belly rub or
-    **Bones**, where a bone pokes out of a mound of earth: each tap or rub on
+    **Bones**, where a bone pokes out of a mound of earth somewhere new each
+    time (anywhere on the grass, every part of the yard getting its turn,
+    never on the bowl or under the puppy): each tap or rub on
     it is a dig that throws up earth and brings the bone up a step (three
     digs for the first), the puppy runs over to dig with you, and it pops
     out with a point.
@@ -1304,7 +1307,24 @@ move every frame but are drawn about twenty times a second at most (shown
 first that the same scenes break the limit with it taken out). Bones is dug
 a step at a time, by taps and by a rub, the bone stays as dug through a 5 s
 wait (the old bone sank and ended the game by then), the third bone takes a
-dig more, and the game ends 7 s after the last dig, not before. The hose:
+dig more, and the game ends 7 s after the last dig, not before.
+`bone-spots` digs twelve bones in a row on a tablet, a phone and a sideways
+phone: each comes up well away from the last, never on the bowl or under the
+puppy, no two of the twelve within a fifth of a unit, and they reach every
+quarter of the yard; ninety more from the picker, with the puppy at home,
+reach near both sides, the back and the front, no two of any twelve in a row
+within 0.15 units (the old picker kept them to the middle half of the
+tablet's width and, with the puppy in the middle, put six in a row on one
+spot). The picker takes the roomiest of twenty clear spots, the one farthest
+from the last twelve bones. `bowl` measures the food at every kibble count on
+every screen: nothing over the bowl's front rim or sides, a full bowl filled
+and heaped over the rim, under two thirds full sitting down in the bowl,
+less with every bite, and the bowl's inside showing as it empties. Ten
+faults planted one at a time (the old picker; bones kept to the puppy's own
+ground, on the bowl, under the puppy or right by the last; the first clear
+spot taken instead of the roomiest; the old food
+piled over the rim, food not kept in the bowl, food that never goes down and
+no heap) are each caught. The hose:
 the puppy's dirt, drawn at every level from clean to filthy, grows a little
 at each step with no jump (paws and coat first, its face only past half),
 and running about muddies it while sitting does not; Hose sprays the moment
@@ -1323,7 +1343,7 @@ water waiting for a resting finger, no washing, no leaps, a hose never put
 away, clean running, dirt only past half, the oldest finger aiming, the
 splash cut off at the edge, squashed buttons and the old slow mud) are each
 caught.
-`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,hose,hose-fit,fingers,life,recordings,paint` runs
+`ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,hose,hose-fit,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

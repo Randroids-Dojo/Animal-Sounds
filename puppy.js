@@ -91,6 +91,8 @@ const Puppy = (() => {
   // the most any takes.
   const DIGS_FIRST = 3;
   const DIGS_MOST = 7;
+  // Where a bone comes up: the roomiest of this many clear spots.
+  const BONE_CHOICES = 20;
   // A rub on the bone digs once for this much finger travel (units).
   const DIG_RUB = 0.45;
   // After the last dig, the puppy keeps at it this long (s). A pause this
@@ -809,24 +811,118 @@ const Puppy = (() => {
     ctx.restore();
     ellipse(ctx, 0, -h, w, h * 0.42);
     ink(ctx, "#A8DCF3", line);
-    ellipse(ctx, 0, -h + h * 0.06, w * 0.8, h * 0.28);
+    const mouth = bowlMouth(unit);
+    ellipse(ctx, 0, mouth.y, mouth.rx, mouth.ry);
     ctx.fillStyle = "#5BA7CF";
     ctx.fill();
     if (kibble > 0) {
-      const rng = seeded(5);
-      for (let index = 0; index < kibble * 3; index += 1) {
-        const a = rng() * TAU;
-        const r = Math.sqrt(rng());
-        const x = Math.cos(a) * r * w * 0.68;
-        const y = -h + Math.sin(a) * r * h * 0.22 - (index / (KIBBLE * 3)) * h * 0.35;
-        ellipse(ctx, x, y, unit * 0.026, unit * 0.02, rng() * TAU);
-        ctx.fillStyle = rng() < 0.5 ? "#A8693A" : "#C98A4B";
-        ctx.fill();
-        ctx.lineWidth = line * 0.6;
-        ctx.strokeStyle = INK;
-        ctx.stroke();
+      drawFood(ctx, unit, line, clamp(kibble / KIBBLE, 0, 1));
+      // The rim's front edge over the food, so the food is in the bowl.
+      ctx.beginPath();
+      ctx.ellipse(0, -h, w, h * 0.42, 0, 0, Math.PI);
+      ctx.ellipse(0, mouth.y, mouth.rx, mouth.ry, 0, Math.PI, 0, true);
+      ctx.closePath();
+      ctx.fillStyle = "#A8DCF3";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(0, -h, w, h * 0.42, 0, 0, Math.PI);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = line;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, mouth.y, mouth.rx, mouth.ry, 0, Math.PI * 0.08, Math.PI * 0.92);
+      ctx.lineWidth = line * 0.55;
+      ctx.stroke();
+    }
+  }
+
+  // The bowl's open top (the dark inside, under its rim), for a bowl of
+  // this unit with its foot on y = 0.
+  function bowlMouth(unit) {
+    const h = unit * 0.13;
+    return { y: -h * 0.94, rx: unit * 0.27 * 0.8, ry: h * 0.28 };
+  }
+
+  // Where the food is in the bowl, this full (0 to 1): its top, an ellipse
+  // on the bowl's open top when about three quarters full, lower in the
+  // bowl (so only its front shows, the inside showing behind) when less,
+  // and heaped up over the rim (by rise) when more. Seen through the open
+  // top, or above it where it is heaped.
+  function bowlFood(unit, full) {
+    const mouth = bowlMouth(unit);
+    const level = clamp(full / 0.72, 0, 1);
+    return {
+      mouth,
+      x: 0,
+      y: mouth.y + (1 - level) * mouth.ry * 1.55,
+      rx: mouth.rx * lerp(0.88, 1, level),
+      ry: mouth.ry * lerp(0.88, 1, level),
+      rise: unit * 0.13 * 0.5 * clamp((full - 0.72) / 0.28, 0, 1),
+    };
+  }
+
+  // Kibble packed into the bowl, back to front so the front pieces lie over
+  // the ones behind, on a dark bed that shows between them.
+  function drawFood(ctx, unit, line, full) {
+    const food = bowlFood(unit, full);
+    const { mouth } = food;
+    // How high the food's top is over a point (px, py) on its foot: a dome
+    // when heaped, flat otherwise.
+    const lift = (px, py) => food.rise * Math.max(0, 1 - (px / food.rx) ** 2 - ((py - food.y) / food.ry) ** 2);
+    // The food's outline: the front half of its foot, and over it the top
+    // of its heap (sampled), all inside the bowl's open top unless heaped.
+    const outline = () => {
+      ctx.beginPath();
+      ctx.ellipse(food.x, food.y, food.rx, food.ry, 0, 0, Math.PI);
+      for (let step = 0; step <= 24; step += 1) {
+        const px = food.rx * ((2 * step) / 24 - 1);
+        const across = Math.sqrt(Math.max(0, 1 - (px / food.rx) ** 2));
+        let top = food.y;
+        for (let k = 0; k <= 12; k += 1) {
+          const py = food.y + food.ry * across * (k / 6 - 1);
+          top = Math.min(top, py - lift(px, py));
+        }
+        ctx.lineTo(px, Math.min(top, food.y - food.ry * across));
+      }
+      ctx.closePath();
+    };
+    ctx.save();
+    // Below the open top's middle the food stays inside it; above, a heap
+    // may stand over the back of the rim.
+    ctx.beginPath();
+    ctx.ellipse(0, mouth.y, mouth.rx, mouth.ry, 0, 0, TAU);
+    ctx.rect(-mouth.rx, mouth.y - unit, mouth.rx * 2, unit);
+    ctx.clip("nonzero");
+    outline();
+    ctx.fillStyle = "#6E4325";
+    ctx.fill();
+    // The pieces, on a jittered grid over the food's foot, each lifted to
+    // the heap's top; the same pieces every time, fewer as it goes down.
+    const rng = seeded(5);
+    const size = unit * 0.017;
+    const pieces = [];
+    for (let row = -1; row <= 8; row += 1) {
+      for (let column = -12; column <= 12; column += 1) {
+        const jx = (rng() - 0.5) * 0.9;
+        const jy = (rng() - 0.5) * 0.9;
+        const tone = rng();
+        const turn = rng() * TAU;
+        const px = (column + jx + (row % 2) * 0.5) * size * 1.55;
+        const py = food.y - food.ry + (row + jy) * food.ry * 0.27;
+        if (((px / food.rx) ** 2 + ((py - food.y) / food.ry) ** 2) > 1.02) continue;
+        pieces.push({ x: px, y: py - lift(px, py), tone, turn });
       }
     }
+    pieces.sort((a, b) => a.y - b.y);
+    ctx.lineWidth = line * 0.5;
+    ctx.strokeStyle = INK;
+    for (const piece of pieces) {
+      ellipse(ctx, piece.x, piece.y, size, size * 0.75, piece.turn);
+      ctx.fillStyle = piece.tone < 0.4 ? "#A8693A" : piece.tone < 0.8 ? "#C08048" : "#8F5530";
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function paintYard(ctx, W, H, geo) {
@@ -1005,6 +1101,9 @@ const Puppy = (() => {
     // digs of need so far, out how far up it is drawn, rub the finger travel
     // toward the next dig, dugAt the last dig's time.
     const bone = { shown: false, x: 0, y: 0, digs: 0, need: 0, out: 0, rub: 0, dugAt: -Infinity };
+    // The last bones' spots (see boneSpot), newest last, kept from game to
+    // game.
+    const recentBones = [];
     // The hose: out (on) while its button is pressed in, coming up or going
     // down (show, 0 to 1). Each finger on the stage aims it, by pointer id,
     // newest last. The stream grows from the nozzle (head, 0 to 1 along it)
@@ -1468,10 +1567,51 @@ const Puppy = (() => {
       showNeeds();
     }
 
-    function spawnBone() {
+    // Where the next bone comes up: anywhere on the grass it fits whole (not
+    // only where the puppy itself may stand), clear of the bowl, the ball
+    // and the puppy, and well away from the last bone. Of BONE_CHOICES such
+    // spots picked at random, the one with the most room from the last
+    // twelve bones wins, so the bones fill the yard: every part of it gets
+    // its turn, the bit of grass left by the bowl too, and no two bones in
+    // a dozen come up at nearly the same spot.
+    function boneSpot() {
       const L = geo.unit;
-      const area = { left: geo.left, right: geo.right, top: geo.top + L * 0.2, bottom: geo.bottom };
-      const spot = PetKit.spotIn(random, area, pup.x, pup.y, L * 1.1, geo.width + geo.height);
+      const area = { left: L * 0.34, right: geo.width - L * 0.34, top: geo.top, bottom: geo.bottom };
+      if (area.right < area.left) area.left = area.right = geo.width / 2;
+      const reach = Math.max(L * 0.35, 44);
+      const dish = bowlRect();
+      const body = puppyRect();
+      const clear = (x, y) => {
+        const tapY = y - L * 0.12;
+        if (insideEllipse(x, tapY, dish.x, dish.y, dish.rx + reach, dish.ry + reach)) return false;
+        if (insideEllipse(x, tapY, body.x, body.y, body.rx + L * 0.3, body.ry + L * 0.2)) return false;
+        if (ball.held === null && Math.hypot(x - ball.x, y - ball.y) < L * 0.45) return false;
+        const last = recentBones[recentBones.length - 1];
+        if (last && Math.hypot(x - last.x, y - last.y) < L * 0.7) return false;
+        return true;
+      };
+      let best = null;
+      for (let tries = 0, found = 0; found < BONE_CHOICES && tries < BONE_CHOICES * 10; tries += 1) {
+        const x = lerp(area.left, area.right, random());
+        const y = lerp(area.top, area.bottom, random());
+        if (!clear(x, y)) continue;
+        found += 1;
+        const room = recentBones.reduce((near, one) => Math.min(near, Math.hypot(x - one.x, y - one.y)), Infinity);
+        if (!best || room > best.room) best = { x, y, room };
+      }
+      if (best) return { x: best.x, y: best.y };
+      // Nowhere clear (a tiny yard): anywhere, never one fixed spot.
+      return { x: lerp(area.left, area.right, random()), y: lerp(area.top, area.bottom, random()) };
+    }
+
+    function rememberBone(spot) {
+      recentBones.push(spot);
+      if (recentBones.length > 12) recentBones.shift();
+    }
+
+    function spawnBone() {
+      const spot = boneSpot();
+      rememberBone(spot);
       const need = Math.min(DIGS_MOST, DIGS_FIRST + Math.floor(game.score / 2));
       Object.assign(bone, { shown: true, x: spot.x, y: spot.y, digs: 0, need, out: 0, rub: 0, dugAt: -Infinity });
       // A pause counts from when there is something to dig.
@@ -2411,6 +2551,60 @@ const Puppy = (() => {
     // The puppy standing still, drawn at each mud level (and once soaked):
     // how many pixels differ from it clean (by more than a hair) in its legs,
     // coat and head, and by how much in all (0 to 1 a pixel, summed).
+    // The food in the bowl at each kibble count, from full to empty, on a
+    // canvas the bowl's size (sizes in pixels): food is what differs from
+    // the empty bowl. spill: food (brown) outside the bowl's open top, other
+    // than a heap over the back of the rim; cover: how much of the open top
+    // it hides; overRim: food higher than the rim's top; aboveMouth: food
+    // higher than the open top's back edge.
+    function bowlDrawn() {
+      const { width, height, ox, oy, density } = bowlSprite;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(width * density);
+      canvas.height = Math.round(height * density);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const unit = geo.unit;
+      const drawn = (kibble) => {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(density, 0, 0, density, ox * density, oy * density);
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        drawBowl(ctx, unit, kibble);
+        return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      };
+      const empty = drawn(0);
+      const mouth = bowlMouth(unit);
+      const rimTop = -unit * 0.13 * 1.42;
+      const edge = 1.5;
+      const inside = (x, y, grow) => (x / (mouth.rx + grow)) ** 2 + ((y - mouth.y) / (mouth.ry + grow)) ** 2 <= 1;
+      const levels = [];
+      for (let kibble = KIBBLE; kibble >= 0; kibble -= 1) {
+        const data = drawn(kibble);
+        const out = { kibble, food: 0, spill: 0, cover: 0, overRim: 0, aboveMouth: 0 };
+        let open = 0;
+        let hidden = 0;
+        for (let at = 0; at < data.length; at += 4) {
+          const index = at / 4;
+          const x = (index % canvas.width) / density - ox;
+          const y = Math.floor(index / canvas.width) / density - oy;
+          const changed = Math.max(...[0, 1, 2, 3].map((c) => Math.abs(data[at + c] - empty[at + c]))) > 24;
+          if ((x / (mouth.rx * 0.85)) ** 2 + ((y - mouth.y) / (mouth.ry * 0.85)) ** 2 <= 1) {
+            open += 1;
+            if (changed) hidden += 1;
+          }
+          if (!changed || !data[at + 3] || data[at] - data[at + 2] < 30 || data[at] < data[at + 1]) continue;
+          out.food += 1;
+          if (!inside(x, y, edge) && !(y < mouth.y && Math.abs(x) <= mouth.rx + edge)) out.spill += 1;
+          if (y < rimTop) out.overRim += 1;
+          if (y < mouth.y - mouth.ry - edge) out.aboveMouth += 1;
+        }
+        out.cover = +(hidden / Math.max(1, open)).toFixed(3);
+        levels.push(out);
+      }
+      return { kibble: KIBBLE, levels };
+    }
+
     function dirtDrawn(levels = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) {
       const { width, height, ox, oy, density } = puppySprite;
       const canvas = document.createElement("canvas");
@@ -2544,6 +2738,38 @@ const Puppy = (() => {
         if (name === "poses") return posesCutOff();
         // How much the dirt changes its drawing at each mud level.
         if (name === "dirt") return dirtDrawn(...args);
+        // How the food sits in the bowl at each kibble count.
+        if (name === "bowl") return bowlDrawn();
+        // The spots this many bones in a row would come up at, with the
+        // puppy, ball and bowl where they are, or with the puppy (and a
+        // ball it isn't holding) at home in the middle of the yard when
+        // home is set; the game's own record of its last bones and the
+        // puppy's place are left as they were. Also the puppy's and the
+        // bowl's rects the spots were picked around.
+        if (name === "bone-spots") {
+          const [count = 90, home = false] = args;
+          const kept = recentBones.splice(0);
+          const was = { x: pup.x, y: pup.y, ballX: ball.x, ballY: ball.y };
+          if (home) {
+            pup.x = geo.home.x;
+            pup.y = geo.home.y;
+            if (ball.held === null) {
+              ball.x = geo.home.x;
+              ball.y = geo.home.y;
+            }
+          }
+          const spots = [];
+          for (let index = 0; index < count; index += 1) {
+            const spot = boneSpot();
+            rememberBone(spot);
+            spots.push({ x: spot.x, y: spot.y });
+          }
+          const rects = { puppy: puppyRect(), bowl: bowlRect() };
+          Object.assign(pup, { x: was.x, y: was.y });
+          Object.assign(ball, { x: was.ballX, y: was.ballY });
+          recentBones.splice(0, recentBones.length, ...kept);
+          return { spots, ...rects };
+        }
         return null;
       },
       debug: () => (geo ? {

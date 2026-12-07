@@ -51,6 +51,14 @@
 //   earth and a scoop, and sends the puppy over to dig; left alone it stays
 //   as dug, never sinking, and a ring shows where to dig; a rub digs too;
 //   the third bone takes a dig more; the game ends 7 s after the last dig.
+// - bone-spots: twelve bones in a row on a tablet, a phone and a sideways
+//   phone come up all over the yard (in every quarter, near both sides, the
+//   back and the front), each well away from the last, never on the bowl
+//   or under the puppy.
+// - bowl: the food sits in the bowl at every kibble count on every screen:
+//   nothing over its front rim or sides, a full bowl filled and heaped over
+//   the rim, under two thirds full down in the bowl, less with every bite,
+//   and the bowl's inside showing as it empties.
 // - hose: the puppy's dirt is drawn a little more at every level (paws
 //   first, its face last) and running about makes it muddier; Hose brings a
 //   nozzle up and stays pressed in; a finger on the stage sprays water there
@@ -75,7 +83,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -974,6 +982,141 @@ async function checkBones(browser) {
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("bones: each dig brings the bone up a step, it never sinks, a rub digs too, the digs grow, and the game ends after a while with no digging");
+}
+
+// Bones comes up all over the yard: twelve bones dug up in a row on a
+// tablet, a phone and a sideways phone.
+async function checkBoneSpots(browser) {
+  const PHONE_SIDEWAYS = { label: "phone sideways", width: 800, height: 412 };
+  for (const viewport of [TABLET, PHONE, PHONE_SIDEWAYS]) {
+    const t = await openPets(browser, viewport, "puppy");
+    const label = viewport.label;
+    await wait(600);
+    await t.tapButton('#puppy-screen [data-pet-action="game"]');
+    const spots = [];
+    let state;
+    while (spots.length < 12) {
+      state = await t.until(`${label}: bone ${spots.length + 1}`, (value) => value.game?.bone && value.game.bone.digs === 0, 4000);
+      const { bone } = state.game;
+      const L = state.geo.unit;
+      const tapAt = { x: bone.x, y: bone.y - L * 0.12 };
+      const dish = state.rects.bowl;
+      const body = state.rects.puppy;
+      const inside = (point, rect, grow) => ((point.x - rect.x) / (rect.rx + grow)) ** 2 + ((point.y - rect.y) / (rect.ry + grow)) ** 2 <= 1;
+      // Never on the bowl, and never where the puppy stands.
+      assert.ok(!inside(tapAt, dish, Math.max(L * 0.35, 44) * 0.8), `${label}: bone ${spots.length + 1} is clear of the bowl ${JSON.stringify({ bone, dish })}`);
+      assert.ok(!inside(tapAt, body, 0), `${label}: bone ${spots.length + 1} is not under the puppy ${JSON.stringify({ bone, body })}`);
+      await t.assertArt(`${label} bone ${spots.length + 1}`);
+      spots.push({ x: bone.x, y: bone.y });
+      const score = state.game.score;
+      const point = t.at(state, tapAt.x, tapAt.y);
+      for (let dig = 0; dig < bone.need; dig += 1) {
+        await t.tap(point);
+        await wait(130);
+      }
+      await t.until(`${label}: bone ${spots.length} dug up`, (value) => value.game?.score === score + 1, 1500);
+    }
+    const L = state.geo.unit;
+    // Each bone well away from the one before (the old picker put six in a
+    // row on one spot on the tablet).
+    spots.slice(1).forEach((spot, index) => {
+      const gap = Math.hypot(spot.x - spots[index].x, spot.y - spots[index].y) / L;
+      assert.ok(gap >= 0.6, `${label}: bone ${index + 2} is well away from bone ${index + 1} (${gap.toFixed(2)} units)`);
+    });
+    // All over the grass, cut into quarters and ninths.
+    const grass = { top: state.geo.horizon, bottom: state.height, width: state.width };
+    const cut = (n, value) => Math.min(n - 1, Math.max(0, Math.floor(n * value)));
+    const spreadOf = (list) => {
+      const across = list.map((spot) => spot.x / grass.width);
+      const down = list.map((spot) => (spot.y - grass.top) / (grass.bottom - grass.top));
+      return {
+        quarters: new Set(list.map((spot, index) => `${cut(2, across[index])},${cut(2, down[index])}`)).size,
+        ninths: new Set(list.map((spot, index) => `${cut(3, across[index])},${cut(3, down[index])}`)).size,
+        across: [Math.min(...across), Math.max(...across)].map((v) => +v.toFixed(2)),
+        down: [Math.min(...down), Math.max(...down)].map((v) => +v.toFixed(2)),
+      };
+    };
+    // The twelve dug up: one in every quarter of the yard, and no two at
+    // nearly the same spot (a picker that takes the first clear spot, or
+    // the old grid of parts, puts two of a dozen within a fifth of a unit
+    // most games).
+    const played = spreadOf(spots);
+    assert.equal(played.quarters, 4, `${label}: bones in every quarter of the yard ${JSON.stringify(played)}`);
+    const closest = (list, span) => {
+      let near = Infinity;
+      list.forEach((spot, index) => list.slice(index + 1, index + span).forEach((other) => {
+        near = Math.min(near, Math.hypot(spot.x - other.x, spot.y - other.y) / L);
+      }));
+      return +near.toFixed(2);
+    };
+    played.closest = closest(spots, 12);
+    assert.ok(played.closest >= 0.2, `${label}: no two of the twelve bones at nearly the same spot ${JSON.stringify(played)}`);
+    // Ninety more in a row, from the picker itself, with the puppy at home
+    // in the middle of the yard (where it stands after the game depends on
+    // where the bones were, and a puppy at the front with the bowl and the
+    // ball beside it can leave no room in the front row): they reach near
+    // both sides, the back and the front (the old picker kept to the middle
+    // half of the tablet's width). How many ninths of the yard they reach
+    // is shown, not checked: the bowl and the puppy can take whole ninths
+    // of a phone's yard.
+    const picks = await t.page.evaluate(() => {
+      const before = petBoards.puppy.debug().puppy;
+      const result = petBoards.puppy.check("bone-spots", 90, true);
+      const after = petBoards.puppy.debug().puppy;
+      return { ...result, moved: before.x !== after.x || before.y !== after.y };
+    });
+    const many = picks.spots;
+    const picked = spreadOf(many);
+    picked.closest = closest(many, 12);
+    assert.ok(picked.closest >= 0.15, `${label}: no two of any twelve picked bones in a row at nearly the same spot ${JSON.stringify(picked)}`);
+    assert.ok(picked.across[0] < 0.2 && picked.across[1] > 0.8, `${label}: bones come up near both sides of the yard ${JSON.stringify(picked)}`);
+    assert.ok(picked.down[0] < 0.3 && picked.down[1] > 0.85, `${label}: bones come up near the back and the front of the yard ${JSON.stringify(picked)}`);
+    many.slice(1).forEach((spot, index) => {
+      const gap = Math.hypot(spot.x - many[index].x, spot.y - many[index].y) / L;
+      assert.ok(gap >= 0.6, `${label}: picked bone ${index + 2} is well away from the one before (${gap.toFixed(2)} units)`);
+    });
+    const inside = (point, rect, grow) => ((point.x - rect.x) / (rect.rx + grow)) ** 2 + ((point.y - rect.y) / (rect.ry + grow)) ** 2 <= 1;
+    many.forEach((spot, index) => {
+      const tapAt = { x: spot.x, y: spot.y - L * 0.12 };
+      assert.ok(!inside(tapAt, picks.bowl, Math.max(L * 0.35, 44) * 0.8), `${label}: picked bone ${index + 1} is clear of the bowl ${JSON.stringify({ spot, bowl: picks.bowl })}`);
+      assert.ok(!inside(tapAt, picks.puppy, 0), `${label}: picked bone ${index + 1} is not under the puppy ${JSON.stringify({ spot, puppy: picks.puppy })}`);
+    });
+    assert.equal(picks.moved, false, `${label}: the puppy is left where it stood`);
+    console.log(`  ${label}: played ${JSON.stringify(played)}, picked ${JSON.stringify(picked)}`);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("bone-spots: bones come up all over the yard, each well away from the last and no two of a dozen close, never on the bowl or under the puppy");
+}
+
+// The food sits in the bowl: measured at every kibble count, from full to
+// empty, on every screen.
+async function checkBowl(browser) {
+  for (const viewport of VIEWPORTS) {
+    const t = await openPets(browser, viewport, "puppy");
+    const label = viewport.label;
+    const { levels, kibble: FULL } = await t.page.evaluate(() => petBoards.puppy.check("bowl"));
+    const at = (kibble) => levels.find((level) => level.kibble === kibble);
+    const brief = JSON.stringify(levels.map(({ kibble, food, cover }) => [kibble, food, cover]));
+    // Nothing over the bowl's front rim or sides, at any level.
+    levels.forEach((level) => assert.equal(level.spill, 0, `${label}: ${level.kibble} kibble stays inside the bowl (${level.spill} px outside)`));
+    // Full, it fills the bowl and heaps up over the rim.
+    assert.ok(at(FULL).cover >= 0.97, `${label}: a full bowl is filled, none of its inside showing (${at(FULL).cover})`);
+    assert.ok(at(FULL).overRim > 0, `${label}: a full bowl heaps up over the rim`);
+    // Under two thirds full, it sits down in the bowl, below the rim.
+    levels.filter((level) => level.kibble <= Math.floor(FULL * 0.6)).forEach((level) => {
+      assert.equal(level.aboveMouth, 0, `${label}: ${level.kibble} kibble sits down in the bowl (${level.aboveMouth} px above it)`);
+    });
+    // Every bite takes some away, and the inside shows as it empties.
+    levels.slice(1).forEach((level, index) => {
+      assert.ok(level.food < levels[index].food, `${label}: less food at ${level.kibble} than at ${levels[index].kibble} ${brief}`);
+    });
+    assert.ok(at(1).food > 0 && at(0).food === 0, `${label}: the last piece shows, then none ${brief}`);
+    assert.ok(at(1).cover < 0.6, `${label}: nearly empty, the bowl's inside shows behind the food (${at(1).cover})`);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("bowl: the food sits in the bowl at every level, heaped when full, going down as it is eaten, never over the rim");
 }
 
 async function checkKittens(browser) {
@@ -1922,6 +2065,8 @@ async function busyRedraws(browser, uncapped) {
     if (runs("care")) await checkCare(browser);
     if (runs("games")) await checkGames(browser);
     if (runs("bones")) await checkBones(browser);
+    if (runs("bone-spots")) await checkBoneSpots(browser);
+    if (runs("bowl")) await checkBowl(browser);
     if (runs("hose")) await checkHose(browser);
     if (runs("hose-fit")) await checkHoseFit(browser);
     if (runs("kittens")) await checkKittens(browser);
