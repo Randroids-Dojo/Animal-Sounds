@@ -33,17 +33,21 @@ const RpsBoard = (() => {
   // 0.1 to 0.2 s in) lands on it.
   const VOICE_LEAD_MS = 100;
   // After the hands open: who won the round, then a new round may start
-  // (after the longest round line, "Same! Go again!", 1.03 s). A round
-  // someone won shows how first: a moment to see both shapes, then the
-  // winner's action, then the result.
+  // (NEXT_MS after the round's last line starts: "Same! Go again!", 1.03 s,
+  // the longest). A round someone won shows how first: a moment to see both
+  // shapes, then the winner's action, then the result.
   const RESULT_MS = 450;
   const SEE_MS = 400;
   const ACT_MS = 1300;
   const NEXT_MS = 1100;
-  // A round that wins the match: the cheer (after a second to see the
-  // hands, the star and the winner's hop), and how long it stays (after its
-  // line, "You won the game!", 1.19 s).
-  const CHEER_MS = 1000;
+  // A round someone won is said in two lines: how, with the result ("Rock
+  // beats scissors!", at most 1.25 s), then who won, this long after it
+  // ("You win!" or "I win!", or the game's line when the round wins it).
+  const SAY_WHO_MS = 1450;
+  // A round that wins the match: the cheer (after a moment to see the
+  // hands, the star and the winner's hop, and to hear how), and how long it
+  // stays (after its line, "You won the game!", 1.19 s).
+  const CHEER_MS = SAY_WHO_MS;
   const CHEER_FOR_MS = 2200;
   // How far a hand pulls back on each shake, in hand lengths.
   const LIFT = 0.24;
@@ -531,9 +535,11 @@ const RpsBoard = (() => {
       const act = action ? reveal + SEE_MS : null;
       const resultAt = action ? act + ACT_MS : reveal + RESULT_MS;
       const won = result.winner;
+      // Who won is said after how (none for a tie: "Same! Go again!").
+      const whoAt = winner ? resultAt + SAY_WHO_MS : null;
       const cheerAt = won ? resultAt + CHEER_MS : null;
-      const readyAt = won ? cheerAt + CHEER_FOR_MS : resultAt + NEXT_MS;
-      round = { t0: performance.now(), you, me, result, action, times: { beat, reveal, act, result: resultAt, cheer: cheerAt, ready: readyAt }, applied: false, resulted: false, cheered: false, fired: 0 };
+      const readyAt = won ? cheerAt + CHEER_FOR_MS : (whoAt ?? resultAt) + NEXT_MS;
+      round = { t0: performance.now(), you, me, result, action, times: { beat, reveal, act, result: resultAt, who: whoAt, cheer: cheerAt, ready: readyAt }, applied: false, resulted: false, cheered: false, fired: 0 };
       rounds += 1;
       playedThisVisit = true;
       SIDES.forEach((side) => showShape(side, "rock"));
@@ -550,6 +556,8 @@ const RpsBoard = (() => {
       });
       sound.open(at(reveal));
       if (action) ACTION_EVENTS[action.kind].forEach(([ms, what]) => sound[what](at(act + ms)));
+      // How the round was won ("Paper covers rock!"), then who won it.
+      if (winner) sound.line(Game.HOW[winner === "you" ? you : me], at(resultAt));
       if (won === "you") {
         sound.star(result.score.you, at(resultAt));
         sound.cheer(at(cheerAt));
@@ -559,10 +567,10 @@ const RpsBoard = (() => {
         sound.line("i-won", at(cheerAt));
       } else if (result.round === "you") {
         sound.star(result.score.you, at(resultAt));
-        sound.line("you-win", at(resultAt));
+        sound.line("you-win", at(whoAt));
       } else if (result.round === "me") {
         sound.lose(at(resultAt));
-        sound.line("i-win", at(resultAt));
+        sound.line("i-win", at(whoAt));
       } else {
         sound.same(at(resultAt));
         sound.line("same", at(resultAt));
@@ -769,6 +777,6 @@ const RpsBoard = (() => {
     return { activate, deactivate, resize, choose, debug, check, get active() { return active; } };
   }
 
-  return { create, BEAT_MS, RESULT_MS, SEE_MS, ACT_MS, NEXT_MS, CHEER_MS, CHEER_FOR_MS, VOICE_LEAD_MS, PUSH, HOP, DRAW_BACK, WOBBLE, LIFT, HAND, SNIPS, SNIP_SHUT_MS, BONK_AT, WRAP_IN_MS, LET_GO, BACK_BY, ACTION_EVENTS, lift, actionPose };
+  return { create, BEAT_MS, RESULT_MS, SEE_MS, ACT_MS, NEXT_MS, SAY_WHO_MS, CHEER_MS, CHEER_FOR_MS, VOICE_LEAD_MS, PUSH, HOP, DRAW_BACK, WOBBLE, LIFT, HAND, SNIPS, SNIP_SHUT_MS, BONK_AT, WRAP_IN_MS, LET_GO, BACK_BY, ACTION_EVENTS, lift, actionPose };
 })();
 if (typeof module !== "undefined") module.exports = RpsBoard;

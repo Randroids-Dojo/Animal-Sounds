@@ -125,6 +125,17 @@ test("every line has its recording, and the count is four of them", () => {
   }
 });
 
+test("how a round was won is said for each winning shape, naming both shapes", () => {
+  assert.deepEqual(Object.keys(RpsGame.HOW).sort(), [...SHAPES].sort());
+  for (const [shape, id] of Object.entries(RpsGame.HOW)) {
+    const line = RpsGame.LINES.find((each) => each.id === id);
+    assert.ok(line, `${id} is a line`);
+    const text = line.text.toLowerCase();
+    assert.ok(text.startsWith(shape) && text.includes(RpsGame.BEATS[shape]), `"${line.text}" says ${shape} beats ${RpsGame.BEATS[shape]}`);
+    assert.ok(!/win/.test(text), `"${line.text}" leaves who won to the next line`);
+  }
+});
+
 // The shapes, and the looks a hand shows for a moment as it wins or loses.
 const LOOKS = [...SHAPES, "scissors-shut", "scissors-bent", "paper-wrap"];
 

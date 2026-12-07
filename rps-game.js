@@ -29,9 +29,15 @@ const RpsGame = (() => {
     { id: "same", text: "Same! Go again!" },
     { id: "you-won", text: "You won the game!" },
     { id: "i-won", text: "I won the game!" },
+    { id: "rock-beats-scissors", text: "Rock beats scissors!" },
+    { id: "paper-covers-rock", text: "Paper covers rock!" },
+    { id: "scissors-cut-paper", text: "Scissors cut paper!" },
   ].map((line) => ({ ...line, audio: `audio/rps/${line.id}.mp3` }));
   // The four words of the count, one to each shake of the fists.
   const COUNT = ["rock", "paper", "scissors", "shoot"];
+  // How a round was won, by the winning shape: said first, then who won
+  // ("You win!", "I win!", or the game's line).
+  const HOW = { rock: "rock-beats-scissors", paper: "paper-covers-rock", scissors: "scissors-cut-paper" };
 
   const isShape = (shape) => SHAPES.includes(shape);
 
@@ -94,6 +100,6 @@ const RpsGame = (() => {
     return { version: VERSION, totals: { you: count(state.totals.you), me: count(state.totals.me) } };
   }
 
-  return { VERSION, SHAPES, BEATS, NAMES, TO_WIN, LINES, COUNT, outcome, pick, fresh, play, newMatch, load, serialize };
+  return { VERSION, SHAPES, BEATS, NAMES, TO_WIN, LINES, COUNT, HOW, outcome, pick, fresh, play, newMatch, load, serialize };
 })();
 if (typeof module !== "undefined") module.exports = RpsGame;

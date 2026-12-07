@@ -447,6 +447,8 @@ async function checkPlay(browser) {
     state = await t.ready();
     let heard = await t.sounds();
     for (const line of ["line rock", "line paper", "line scissors", "line shoot", "line same", "thump", "open", "same"]) assert.ok(heard.includes(line), `${label}: ${line} in ${heard}`);
+    const HOW = await t.page.evaluate(() => RpsGame.HOW);
+    assert.ok(Object.values(HOW).every((id) => !heard.includes(`line ${id}`)), `${label}: no how for a tie: ${heard}`);
     assert.equal(heard.filter((name) => name === "thump").length, 4, `${label}: a thump to each word`);
     assert.equal(await t.page.locator('[data-rps-shape="paper"]').getAttribute("aria-disabled"), "false");
 
@@ -457,11 +459,13 @@ async function checkPlay(browser) {
     assert.deepEqual(state.stars, { you: 0, me: 1 }, `${label}: my star`);
     heard = await t.sounds();
     assert.ok(heard.includes("line i-win") && heard.includes("lose"), `${label}: I win: ${heard}`);
+    assert.ok(heard.indexOf(`line ${HOW.paper}`) >= 0 && heard.indexOf(`line ${HOW.paper}`) < heard.indexOf("line i-win"), `${label}: "Paper covers rock!", then "I win!": ${heard}`);
     await t.clearSounds();
     state = await round(t, "rock", "scissors");
     assert.deepEqual(state.stars, { you: 1, me: 1 });
     heard = await t.sounds();
     assert.ok(heard.includes("line you-win") && heard.includes("star"), `${label}: you win: ${heard}`);
+    assert.ok(heard.indexOf(`line ${HOW.rock}`) >= 0 && heard.indexOf(`line ${HOW.rock}`) < heard.indexOf("line you-win"), `${label}: "Rock beats scissors!", then "You win!": ${heard}`);
     await t.clearSounds();
     await t.page.evaluate(() => rpsBoard.check("rig", "paper"));
     await t.choose("scissors");
@@ -477,6 +481,7 @@ async function checkPlay(browser) {
     assert.deepEqual(state.shownTotals, { you: 1, me: 0 });
     heard = await t.sounds();
     assert.ok(heard.includes("line you-won") && heard.includes("cheer") && !heard.includes("line you-win"), `${label}: the game's line, not the round's: ${heard}`);
+    assert.ok(heard.indexOf(`line ${HOW.scissors}`) >= 0 && heard.indexOf(`line ${HOW.scissors}`) < heard.indexOf("line you-won"), `${label}: "Scissors cut paper!", then "You won the game!": ${heard}`);
 
     // I win a match.
     await round(t, "paper", "scissors");
@@ -487,7 +492,8 @@ async function checkPlay(browser) {
     assert.equal(state.cheer, "I won the game!");
     state = await t.ready();
     assert.deepEqual(state.totals, { you: 1, me: 1 });
-    assert.ok((await t.sounds()).includes("line i-won"));
+    heard = await t.sounds();
+    assert.ok(heard.includes("line i-won") && heard.indexOf(`line ${HOW.rock}`) >= 0 && heard.indexOf(`line ${HOW.rock}`) < heard.indexOf("line i-won"), `${label}: "Rock beats scissors!", then "I won the game!": ${heard}`);
 
     // My shape is random: all three come up.
     const mine = await t.page.evaluate(async () => {
@@ -579,6 +585,7 @@ async function checkAct(browser) {
     const t = await openRps(browser, viewport);
     const label = viewport.label;
     await watchPieces(t.page);
+    const SAY_WHO_MS = await t.page.evaluate(() => RpsBoard.SAY_WHO_MS);
     const B = await t.page.evaluate(() => ({ ACT_MS: RpsBoard.ACT_MS, SEE_MS: RpsBoard.SEE_MS, RESULT_MS: RpsBoard.RESULT_MS, SNIPS: RpsBoard.SNIPS, SNIP_SHUT_MS: RpsBoard.SNIP_SHUT_MS, BONK_AT: RpsBoard.BONK_AT, ACTION_EVENTS: RpsBoard.ACTION_EVENTS }));
     const posed = (you, me, act) => t.page.evaluate(({ you, me, act }) => {
       const state = rpsBoard.check("pose", { you, me, act });
@@ -672,6 +679,15 @@ async function checkAct(browser) {
       const frames = log.filter((entry) => entry.frame && entry.t !== null);
       const marks = log.filter((entry) => entry.fx);
       const acts = heard.filter((entry) => ["snip", "bonk", "wrap"].includes(entry.name));
+      // What is said after the hands open: "Same! Go again!" for a tie; how
+      // the round was won with the result, then who won (or the game's line)
+      // a moment later.
+      const said = heard.filter((entry) => entry.name === "line" && !Game.COUNT.includes(entry.args[0])).map((entry) => [entry.args[0], Math.round(entry.args[1] * 1000)]);
+      const sayWho = outcome === "same" ? null : times.cheer !== null ? (outcome === "you" ? "you-won" : "i-won") : outcome === "you" ? "you-win" : "i-win";
+      const wantSaid = outcome === "same" ? [["same", times.result]] : [[Game.HOW[outcome === "you" ? you : me], times.result], [sayWho, times.who]];
+      assert.equal(said.length, wantSaid.length, `${name}: the lines said ${JSON.stringify(said)}`);
+      wantSaid.forEach(([id, ms], index) => assert.ok(said[index][0] === id && Math.abs(said[index][1] - ms) <= 1, `${name}: "${id}" at ${ms} ms ${JSON.stringify(said)}`));
+      if (outcome !== "same") assert.equal(times.who, times.result + SAY_WHO_MS, `${name}: who won is said a moment after how`);
       if (outcome === "same") {
         assert.equal(played.action, null, `${name}: no action for a tie`);
         assert.equal(times.result, times.reveal + B.RESULT_MS, `${name}: the result as soon as before`);
@@ -745,6 +761,9 @@ async function checkBeat(browser) {
   // Let the recordings load.
   await t.page.waitForFunction(() => RpsGame.LINES.every((line) => rpsClipBuffers.get(line.id)), null, { timeout: 8000 });
   const lead = await t.page.evaluate(() => RpsBoard.VOICE_LEAD_MS);
+  // Each way of winning is said, in full, before who won is.
+  const { HOW, howLengths, sayWho } = await t.page.evaluate(() => ({ HOW: RpsGame.HOW, howLengths: Object.values(RpsGame.HOW).map((id) => [id, rpsClipBuffers.get(id).duration * 1000]), sayWho: RpsBoard.SAY_WHO_MS }));
+  howLengths.forEach(([id, ms]) => assert.ok(ms <= sayWho - 150, `the recording of ${id} (${ms.toFixed(0)} ms) is over well before who won is said (${sayWho} ms)`));
   // The last round is tapped with the audio asleep (as after another page or
   // a dim) and slow to wake: 300 ms, as a slow tablet might take.
   for (const [you, me, asleep] of [["rock", "scissors"], ["paper", "paper"], ["scissors", "rock"], ["rock", "scissors"], ["paper", "rock", true]]) {
@@ -831,9 +850,19 @@ async function checkBeat(browser) {
       const late = voice.endedAt - (voice.endsAt - voice.lag * 1000);
       assert.ok(Math.abs(late) <= 60, `${label}: ${voice.id} ends when it was set to (${late.toFixed(0)} ms late)`);
     });
+    // After the hands open: "Same! Go again!" for a tie; otherwise how the
+    // round was won, then who won, each said in full, the second once the
+    // first is over, and the last over before the next round can start.
     const after = result.voices.filter((voice) => !count.includes(voice));
-    assert.equal(after.length, 1, `${label}: one line for the result (${after.map((voice) => voice.id)})`);
+    const outcome = await t.page.evaluate(([you, me]) => RpsGame.outcome(you, me), [you, me]);
+    assert.equal(after.length, outcome === "same" ? 1 : 2, `${label}: the lines after the result (${after.map((voice) => voice.id)})`);
     after.forEach((voice) => assert.ok(voice.length === voice.full, `${label}: ${voice.id} is said in full`));
+    if (outcome !== "same") {
+      const [how, who] = after;
+      assert.equal(how.id, HOW[outcome === "you" ? you : me], `${label}: how the round was won is said first`);
+      assert.ok(who.startsAt - how.endedAt >= 100, `${label}: "${how.id}" is over before "${who.id}" starts (${(who.startsAt - how.endedAt).toFixed(0)} ms between)`);
+    }
+    assert.ok(after.at(-1).endedAt <= tapped + times.ready + 25, `${label}: the last line is over before the next round can start (${(after.at(-1).endedAt - tapped - times.ready).toFixed(0)} ms)`);
   }
   assert.ok(lead > 0 && lead < 200);
   assert.deepEqual(t.errors, []);

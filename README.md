@@ -545,7 +545,11 @@ The videos come from this YouTube playlist:
     rustle. The winner is back at rest before the word. A tie has no action,
     and reduced motion skips it.
   - The round's word follows ("You win!", "I win!" or "Same!", said as
-    "Same! Go again!"); the winner's hand hops, the loser's draws back, and
+    "Same! Go again!"). A round someone won is said in two lines: how it was
+    won ("Rock beats scissors!", "Paper covers rock!" or "Scissors cut
+    paper!") with the word, then who won ("You win!" or "I win!", or "You
+    won the game!" or "I won the game!" when the round wins it) 1.45 s
+    later, once the first line is over. The winner's hand hops, the loser's draws back, and
     the winner gets a star. Two stars win the game (best of three; a round
     with the same shape on both hands is played again, not counted). The
     game's winner gets a card ("You won the game!" or "I won the game!"), and
@@ -1118,12 +1122,16 @@ fingers, and the paper's colour covers the rock; three snips drop nine
 scraps by the paper's fingers, the bonk's star is by both hands, the winner
 is drawn over the loser and back at rest before the word, each action sound
 is set for its moment, nothing is said or starred before the action ends,
+how the round was won is set for the result and who won for 1.45 s after,
 and a tie has none; follows each frame
 of five rounds to check the fists land on each beat and are up between,
 the first word is heard a beat less the lead after the tap and each one a
 beat after the one before, each word's recording fits its beat (so none is
 trimmed), every line ends when it was set to (the last round is tapped with
-the audio asleep and slow to wake, as after another page), the shapes
+the audio asleep and slow to wake, as after another page), how a round was
+won is heard in full and over before who won starts (every recording of
+how is at least 150 ms shorter than the wait), the last line is over before
+the next round can start, the shapes
 change only as the hands open, and the hands only move; taps during a round or the cheer start nothing; a palm, a
 slide and a long press choose nothing while a thumb on the grip band does
 not block a tap; leaving or dimming before the hands open calls the round
@@ -1150,11 +1158,16 @@ ignored, the corner sizing removed, plain clicks instead of tile taps, no
 save, the word's gap removed, sounds left playing, a tie counted, sounds set
 without waiting for the audio to wake, a cup measured mid-pop, a pop left to
 play again, the reduced-motion rules removed, a word trimmed) and caught it.
+What is said after a round was shown six more (how it was won not said, who
+won said over it, the loser's way said, too short a wait before who won,
+the next round ready before who won is said, how said for a tie) and
+caught each.
 `node --test tests/*.test.js` includes the RPS rules
 (`tests/rps-game.test.js`: each shape's wins, losses and ties, the app's
 shape even and always one of the three, best of three with ties not
 counting, games won adding up, saves trusted only as far as they check out,
-a recording for every line, every shape drawn with no broken numbers, the
+a recording for every line, a line for how each shape wins naming both
+shapes and leaving who won to the next line, every shape drawn with no broken numbers, the
 fists down on each beat and up between, each shape's pieces holding
 every line it draws, and each action starting and ending at rest, reaching
 across the gap and no further than a hand, snipping, bonking, pressing and
