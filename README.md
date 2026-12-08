@@ -738,6 +738,12 @@ The videos come from this YouTube playlist:
   counting. Watching the fish swim does not count.
   The whole wake gesture is consumed, including extra fingers, swipes, and
   delayed clicks, so it cannot activate controls behind the dimming layer.
+  A finger whose release never reached the page (the tablet's WebView can
+  lose one) does not keep the gesture going: the guard lets go of touches
+  once no finger is left on the screen, and of every finger when the app
+  dims. Before, one lost release made the waking tap swallow every later tap
+  and press on the pages (Feed, a board's reset) until the app restarted,
+  while the tabs, which read touch events, still worked.
   Swipes, wake taps, close controls, and passive video playback do not count.
 - The header's **Today** timer shows the accumulated active time for the local
   calendar day, including the current active second and excluding dimmed or
@@ -1009,7 +1015,12 @@ checks both landscape directions, loose-piece dragging, rotation during a
 drag, puzzle completion, return navigation, and the touch-input checks.
 Run `node tests/browser-wake.cjs` with the same setup to check that dim-screen
 taps, multi-touch, swipes, and delayed clicks only wake the app, while the next
-gesture works normally.
+gesture works normally. It also loses a finger's release on purpose (before
+the dim, during the waking tap, and one the browser still counts as down
+through the dim) and checks that the tap after waking works each time, and
+that a held mouse button still holds its waking gesture. Four faults planted
+one at a time (the app as it was, each of the two releases left out, and a
+mouse button let go with the touches) are each caught.
 Run `node tests/browser-covers.cjs` with the same setup to check that the break
 screen and the dim cover every page, on a tablet and a sideways phone. Each
 page is photographed under each cover twice, once with the page hidden: under

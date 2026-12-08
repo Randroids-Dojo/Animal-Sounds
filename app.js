@@ -155,7 +155,8 @@ let suppressTouchClicksUntil = 0;
 let puzzleCompleting = false;
 let puzzleSuccessTimer = null;
 let audioContext = null;
-const downPointers = new Set();
+// Pointers down, by ID, with their type.
+const downPointers = new Map();
 const wakePointers = new Set();
 let wakingGesture = false;
 let suppressWakeClick = false;
@@ -331,6 +332,11 @@ function startCounting(now = Date.now()) {
 
 function showIdleDim(now = Date.now()) {
   stopCounting(now);
+  // A finger still counted as down after the quiet minute is one whose
+  // release was lost (even the browser can think it is still down), so the
+  // waking tap starts afresh. A real resting finger then wakes the screen
+  // only by a new touch.
+  releaseWakeGesture();
   cancelTileTaps();
   cancelPuzzleDrag();
   stopLesson();
@@ -378,7 +384,7 @@ function guardWakePointer(event) {
   if (down && inSafeArea(event.clientX, event.clientY)) return;
   const ended = event.type === "pointerup" || event.type === "pointercancel";
   if (down) {
-    downPointers.add(event.pointerId);
+    downPointers.set(event.pointerId, event.pointerType);
     if (!wakingGesture) {
       // A fresh gesture is immediately usable, including a reused mouse ID.
       wakePointers.delete(event.pointerId);
@@ -388,7 +394,7 @@ function guardWakePointer(event) {
   if (!idleDim.hidden && event.type !== "pointercancel" && downPointers.has(event.pointerId)) {
     wakingGesture = true;
     wakePointers.clear();
-    downPointers.forEach((pointerId) => wakePointers.add(pointerId));
+    downPointers.forEach((_, pointerId) => wakePointers.add(pointerId));
     wakeIdleScreen();
   }
   if (wakingGesture && down) wakePointers.add(event.pointerId);
@@ -428,6 +434,19 @@ function guardWakeClick(event) {
 function releaseWakeGesture() {
   downPointers.clear();
   wakingGesture = false;
+}
+
+// With no finger left on the screen, no touch pointer is still down, even
+// one whose release never reached the page (a WebView can lose one). Left
+// in, it kept the wake gesture going forever: the dim's waking tap then
+// swallowed every later tap and press on the pages, while the tabs, which
+// read touch events, still worked.
+function releaseLostTouches(event) {
+  if (event.touches.length) return;
+  downPointers.forEach((type, pointerId) => {
+    if (type === "touch") downPointers.delete(pointerId);
+  });
+  if (!downPointers.size) wakingGesture = false;
 }
 
 function stopPlaybackForLimit() {
@@ -1898,6 +1917,9 @@ window.addEventListener("resize", remeasureResetHold);
   document.addEventListener(type, guardWakePointer, { capture: true, passive: false });
 });
 document.addEventListener("click", guardWakeClick, { capture: true });
+["touchend", "touchcancel"].forEach((type) => {
+  document.addEventListener(type, releaseLostTouches, { capture: true, passive: true });
+});
 window.addEventListener("blur", releaseWakeGesture);
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 // Fingers sliding along the grip band alone must not scroll the page. The

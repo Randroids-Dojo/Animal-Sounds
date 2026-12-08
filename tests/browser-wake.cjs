@@ -103,6 +103,69 @@ const assert = require("node:assert/strict");
     await page.keyboard.press("Enter");
     assert.equal(await page.evaluate(() => document.body.dataset.page), "animals");
 
+    // A touch whose release never reaches the page (a WebView can lose one)
+    // must not lock the page. It used to keep the wake gesture going after
+    // the dim's waking tap, which then swallowed every later tap and press
+    // on the pages (Feed, a board's reset) while the tabs, which read touch
+    // events, still worked; another dim and wake did not help.
+    const lost = (pointerId) => page.evaluate((id) => document.documentElement.dispatchEvent(new PointerEvent("pointerdown", {
+      pointerId: id, pointerType: "touch", isPrimary: true, clientX: 400, clientY: 700, bubbles: true, cancelable: true,
+    })), pointerId);
+    const playedAfter = async (label, at, id) => {
+      await page.evaluate(() => { window.playedAnimals = []; });
+      await touch("touchStart", [{ ...await center(at), id }]);
+      await touch("touchEnd", []);
+      await page.waitForFunction(() => window.playedAnimals.length === 1, null, { timeout: 2000 }).catch(() => {});
+      assert.deepEqual(await page.evaluate(() => window.playedAnimals), ["Rabbit"], label);
+    };
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // Lost before the dim.
+    await lost(901);
+    await page.evaluate(() => showIdleDim());
+    await touch("touchStart", [{ ...await center(horse), id: 10 }]);
+    await checkAwake();
+    await touch("touchEnd", []);
+    await playedAfter("a release lost before the dim: the tap after the waking tap works", rabbit, 11);
+    // Lost while waking, from a second finger: lifting the last finger
+    // clears it.
+    await page.evaluate(() => showIdleDim());
+    await touch("touchStart", [{ ...await center(horse), id: 12 }]);
+    await checkAwake();
+    await lost(902);
+    await touch("touchEnd", []);
+    assert.deepEqual(await page.evaluate(() => [downPointers.size, wakingGesture]), [0, false], "no finger left on the screen, none held");
+    await playedAfter("a release lost while waking: the next tap works", rabbit, 13);
+    // A finger even the browser still counts as down (no touchend says the
+    // screen is clear) is let go when the dim comes. (A touchStart lists
+    // every finger down; a touchEnd lists the fingers that lift.)
+    const ghost = { x: 400, y: 1250, id: 14 };
+    await touch("touchStart", [ghost]);
+    await page.evaluate(() => showIdleDim());
+    const waker = { ...await center(horse), id: 15 };
+    await touch("touchStart", [ghost, waker]);
+    await checkAwake();
+    await touch("touchEnd", [waker]);
+    await page.evaluate(() => { window.playedAnimals = []; });
+    const next = { ...await center(rabbit), id: 16 };
+    await touch("touchStart", [ghost, next]);
+    await touch("touchEnd", [next]);
+    await page.waitForFunction(() => window.playedAnimals.length === 1, null, { timeout: 2000 }).catch(() => {});
+    assert.deepEqual(await page.evaluate(() => window.playedAnimals), ["Rabbit"], "a finger counted as down through the dim: the next tap works");
+    await touch("touchEnd", []);
+    // A mouse button still held is no lost touch: the gesture it woke the
+    // screen with goes on until it is let go.
+    await page.evaluate(() => showIdleDim());
+    await page.mouse.move(400, 700);
+    await page.mouse.down();
+    await checkAwake();
+    await touch("touchStart", [{ x: 400, y: 900, id: 17 }]);
+    await touch("touchEnd", []);
+    assert.equal(await page.evaluate(() => wakingGesture), true, "a held mouse button still holds the waking gesture");
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => wakingGesture), false, "let go, it ends");
+    await page.waitForTimeout(130);
+    assert.deepEqual(await page.evaluate(() => window.playedAnimals), ["Rabbit"], "nothing in that gesture played");
+
     // The waking swipe must not pan the grid; the next swipe can scroll it.
     await page.evaluate(() => { window.scrollTo(0, 0); showIdleDim(); });
     for (const waking of [true, false]) {
@@ -115,7 +178,7 @@ const assert = require("node:assert/strict");
       else await page.waitForFunction(() => window.scrollY > 0);
     }
     assert.deepEqual(errors, []);
-    console.log("Wake-only gesture checks passed: multi-touch, delayed click, puzzle drag, cancellation, mouse, keyboard, and scrolling.");
+    console.log("Wake-only gesture checks passed: multi-touch, delayed click, puzzle drag, cancellation, mouse, keyboard, lost releases, and scrolling.");
   } finally {
     await browser.close();
   }
