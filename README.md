@@ -970,6 +970,59 @@ at 602x1007 CSS px, device scale 1.33125 and CPU throttling 6x stands in
 for the tablet roughly (its graphics are about twice as fast as the
 tablet's for Words).
 
+## Black box for locked buttons
+
+On the tablet the buttons on the pages have locked up (Feed, a board's
+reset, the tiles) while the tabs kept working, until a restart. FreeKiosk's
+WebView cannot be inspected, so the page records what reaches it and sends
+reports home (`kiosk-log.js`, loaded first). It never stops or changes an
+event, and every part of it is wrapped so a fault in it cannot break the
+app. It records:
+
+- Every pointer, touch and click as it arrives (not moves, which are only
+  counted), with where it landed, the contact's size, how old the event
+  was, and the wake guard's state (`wakingGesture`, how many pointers it
+  thinks are down). A second listener notes whether the event got through:
+  the wake guard is the only thing that stops events, so a pointerdown that
+  never reaches the window again was swallowed by it. For touch pointers
+  it also notes whether `app.js` followed the tap and queued it to play.
+- The dim, the break screen, the video, page changes, the page hidden or
+  shown, focus, resizes, errors, and each `commitBestTileTap` and `play`
+  call.
+- Suspected locks, each sent at once: three lone taps in half a minute
+  whose pointerdowns were swallowed with the screen awake (the old lock),
+  three lone touches that bring no pointer events at all (the browser has
+  stopped sending them, which the tabs, reading touch events, would not
+  notice), and a touch held down over a minute.
+
+The last 300 events are saved in localStorage every ten seconds and when the
+page hides, so after a restart the boot report carries the session before
+it. Reports go to `api/diag` (`api/diag.js`) when the page boots, on a
+suspected lock or an error (each kind at most every two minutes and four
+times a session; another site's script errors, which carry no details, are
+only noted), and when the app dims or the screen goes off if something was
+touched since the last one. They are kept in the shared Upstash store under
+`animal-sounds:diag:v1:` (the project's `KV_REST_API_*` variables): per
+device, the newest 25 alerts and 25 routine reports, for 30 days, at most
+eight devices and 96 KB a report. Each report says whether the page has the
+lost-touch fix (`markers.lostTouchFix`) and which deployment answered its
+first report (`shaAtBoot`).
+
+To read them:
+
+```sh
+vercel env pull .env.diag --environment=production   # once; .env* is not committed
+node scripts/read-diag.mjs                    # every device and its newest reports
+node scripts/read-diag.mjs <device> --alerts  # its alerts as timelines
+node scripts/read-diag.mjs <device> --json    # the raw reports
+```
+
+The timelines mark swallowed pointerdowns (`SWALLOWED`) and lone touches
+without pointer events (`NO POINTER EVENTS`). `--delete <device>` forgets a
+device. Automated browsers (`navigator.webdriver`) record but never send
+unless localStorage `animal-sounds-kiosk-log-send` is `1`, so the test suites
+and production checks create no devices.
+
 ## Local development
 
 Run the touch-input and playback regression checks with `node --test tests/*.test.js`.
@@ -1021,6 +1074,17 @@ through the dim) and checks that the tap after waking works each time, and
 that a held mouse button still holds its waking gesture. Four faults planted
 one at a time (the app as it was, each of the two releases left out, and a
 mouse button let go with the touches) are each caught.
+Run `node tests/browser-kiosk-log.cjs` with the same setup to check the black
+box with the endpoint stubbed: an ordinary tap's record (pointerdown,
+touchstart, pointerup, touchend, the commit and the play, each marked as
+delivered), a lock of the old kind (taps swallowed with the screen awake),
+touches with no pointer events, a touch held over a minute, errors and
+rejections (another site's detail-less errors only noted), the dim's
+report only after a touch, a failing endpoint costing nothing, the session
+before a reload sent with the next boot, reports trimmed oldest first, and an
+automated browser sending nothing unless asked. `node --test
+tests/diag-api.test.js` checks the endpoint with the store stubbed. Seventeen
+faults planted one at a time in `kiosk-log.js` are each caught.
 Run `node tests/browser-covers.cjs` with the same setup to check that the break
 screen and the dim cover every page, on a tablet and a sideways phone. Each
 page is photographed under each cover twice, once with the page hidden: under
