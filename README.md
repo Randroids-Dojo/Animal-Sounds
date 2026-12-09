@@ -1083,7 +1083,7 @@ rejections (another site's detail-less errors only noted), the dim's
 report only after a touch, a failing endpoint costing nothing, the session
 before a reload sent with the next boot, reports trimmed oldest first, and an
 automated browser sending nothing unless asked. `node --test
-tests/diag-api.test.js` checks the endpoint with the store stubbed. Seventeen
+tests/diag-api.test.js` checks the endpoint with the store stubbed. Eighteen
 faults planted one at a time in `kiosk-log.js` are each caught.
 Run `node tests/browser-covers.cjs` with the same setup to check that the break
 screen and the dim cover every page, on a tablet and a sideways phone. Each

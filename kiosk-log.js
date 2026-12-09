@@ -221,7 +221,8 @@
     if ((alertsSent[key] || 0) >= MAX_SENDS_EACH || at - (lastAlertAt[key] ?? -Infinity) < ALERT_GAP_MS) return;
     lastAlertAt[key] = at;
     alertsSent[key] = (alertsSent[key] || 0) + 1;
-    send(reason, extra);
+    // Once the event that raised it has finished, so it is recorded whole.
+    setTimeout(safe(() => send(reason, extra)), 0);
   }
 
   function save() {

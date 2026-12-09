@@ -52,6 +52,9 @@ const PLANTED = /kiosk log test/;
       await page.waitForTimeout(50);
     }
   };
+  // The leave-page report goes by beacon, which can get past the stub and
+  // reach a real endpoint; the reload test does not need it.
+  const muteBeacons = () => page.evaluate(() => { navigator.sendBeacon = () => true; }).catch(() => {});
   const events = () => page.evaluate(() => kioskLog.events.map((entry) => ({ ...entry })));
   const since = async (mark) => (await events()).filter((entry) => entry.t >= mark);
   const now = () => page.evaluate(() => kioskLog.events.at(-1).t);
@@ -131,6 +134,8 @@ const PLANTED = /kiosk log test/;
     for (let n = 0; n < 3; n += 1) await tap(tilePoint, 10 + n);
     const swallowed = await report("swallowed", (one) => one.reason === "suspect" && one.extra?.detector === "swallowed");
     assert.equal(swallowed.state.waking, true);
+    const starts = swallowed.events.filter((entry) => entry.k === "ts");
+    assert.ok(starts.length >= 4 && starts.every((entry) => entry.ok === 1), "the touch that raised the alert is recorded whole");
     assert.ok(swallowed.state.down.includes(424242));
     seen = await since(mark);
     const downs = seen.filter((entry) => entry.k === "pd");
@@ -230,6 +235,7 @@ const PLANTED = /kiosk log test/;
     // The session before a reload comes home with the next boot.
     const session = await page.evaluate(() => kioskLog.session);
     reports.length = 0;
+    await muteBeacons();
     await page.reload();
     await page.locator(".tile").first().waitFor();
     const reboot = await report("boot after reload", (one) => one.reason === "boot", 7000);
@@ -290,6 +296,7 @@ const PLANTED = /kiosk log test/;
     assert.deepEqual(unexpected, [], "no page errors");
     console.log("Kiosk log passed: taps recorded with the guard's state, swallowed taps, missing pointer events and long holds reported, errors and the dim sent, the last session sent after a reload, sends bounded and silent when they fail, nothing sent from automated browsers unless asked.");
   } finally {
+    await muteBeacons();
     await browser.close();
   }
 })().catch((error) => {
