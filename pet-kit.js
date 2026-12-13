@@ -1,9 +1,8 @@
 "use strict";
 
-// What the play pets share (puppy.js, turtle.js, kittens.js): the stage,
+// What the play pets share: the stage,
 // drawing helpers, the frame loop and the touches. Each pet is one drawn
-// scene with a few things to do right away. Nothing is saved and nothing
-// builds up while the app is closed.
+// scene with a few things to do right away.
 //
 // Cheap to draw on the kiosk tablet, like the goldfish: the scene behind is
 // painted once per size into one canvas; each animal and thing has its own
@@ -195,7 +194,7 @@ const PetKit = (() => {
   //   tap(x, y, hit)        a tap; hit as found when the finger came down.
   //   stroke(x, y, hit, moved, id), strokeEnd(id)
   //   grab(id, x, y, hit) -> true to carry it; carry(id, x, y);
-  //   drop(id, x, y, vx, vy) (pixels a second)
+  //   drop(id, x, y, vx, vy, lifted) (pixels a second, true on release)
   //   lead(id, x, y), leadEnd(id)
   //   action(name)          a button under the stage (Feed).
   //   sleep()               leaving: settle everything at once.
@@ -203,7 +202,7 @@ const PetKit = (() => {
   //   debug()               extra facts for checks.
   // options: screen, touchLimits, dragSlop, played(), reducedMotion(), and
   // for care: load() and save(state) (the pet's saved state), say(line) (a
-  // line in Randy's voice), talking() (a line is still playing) and now().
+  // recorded line), talking() (a line is still playing) and now().
   function board(options, spec) {
     const { screen, touchLimits, dragSlop = 4, played = () => {}, reducedMotion = () => false } = options;
     const root = screen.querySelector(".pet-stage");
@@ -267,7 +266,12 @@ const PetKit = (() => {
       get clock() { return clock; },
       get width() { return width; },
       get height() { return height; },
-      // The pet's saved state, a line in Randy's voice, and the time.
+      // A scene change at the same size, e.g. from the stall to the meadow.
+      repaint() {
+        layer.querySelectorAll(".pet-float").forEach((element) => element.remove());
+        if (width && height) spec.paint(backdrop.getContext("2d"), width, height);
+      },
+      // The pet's saved state, a recorded line, and the time.
       load: () => {
         try {
           return options.load?.() ?? null;
@@ -310,8 +314,9 @@ const PetKit = (() => {
         const button = buttons[name];
         if (!button || button.hidden === !shown) return;
         button.hidden = !shown;
+        // Even the shortest button must enter above the grip band.
         if (shown && !reducedMotion()) button.animate([
-          { opacity: 0, transform: "translateY(16px) scale(0.8)" },
+          { opacity: 0, transform: "translateY(8px) scale(0.8)" },
           { opacity: 1, transform: "none" },
         ], { duration: 450, easing: "ease-out" });
       },
@@ -551,7 +556,7 @@ const PetKit = (() => {
           vy = (last.y - first.y) / seconds;
         }
         kit.note(`drop ${Math.round(Math.hypot(vx, vy))}`);
-        spec.drop?.(finger.id, finger.x, finger.y, vx, vy);
+        spec.drop?.(finger.id, finger.x, finger.y, vx, vy, lifted);
       } else if (finger.mode === "lead") spec.leadEnd?.(finger.id);
     }
 

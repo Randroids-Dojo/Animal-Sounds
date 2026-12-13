@@ -1,9 +1,8 @@
 "use strict";
 
-// What the play pets' scenes say when a pet is tapped, in Randy's voice,
-// like fish-talk.js: a short line about how it is doing right now. The
-// recordings are in audio/puppy/, audio/turtle/ and audio/kittens/
-// (scripts/build-pet-voice.py makes them from these lines).
+// Tap a pet to hear a short line about how it is doing, like fish-talk.js.
+// The recordings live under audio/ in each pet's folder. See
+// scripts/build-pet-voice.py and scripts/build-horse-voice.py.
 //
 // Needs come every other tap, so the child hears them often; in between come
 // a need just seen to, how happy it is, its age or size (sharing one turn),
@@ -32,6 +31,28 @@
   }
 
   const LINES = {
+    horse: lines("horse", "The horse is", "The horse came home today!", {
+      hungry: ["The horse is hungry!", "Let's feed the horse a carrot!", "The horse wants a carrot!"],
+      dusty: ["The horse is dusty.", "Let's brush the horse!"],
+      playful: ["Let's go for a ride!", "The horse wants to play!"],
+      ate: ["Crunch, crunch! What a yummy carrot!", "The horse has a full tummy."],
+      brushed: ["What a shiny coat!", "The horse loves being brushed."],
+      rode: ["That was a fun ride!"],
+      happy: ["The horse is happy!", "Look at that long, fluffy tail!"],
+      baby: ["A baby horse is called a foal."],
+      growing: ["The horse is growing!"],
+      grown: ["The horse is all grown up!"],
+      hello: ["Hello, horse!", "Look at those little ears!"],
+      curious: ["Ears forward! The horse is curious."],
+      relaxed: ["Look at those floppy ears. The horse is resting."],
+      listening: ["One ear back! The horse is listening to the rider."],
+      pooped: ["Oops! The horse made a poop!"],
+      cover: ["Cover the poop with shavings!"],
+      scoop: ["Now scoop it up!"],
+      tidy: ["The stall is all clean!"],
+      gameStart: ["Ride to the stars!"],
+      gameEnd: ["What a great ride!"],
+    }),
     puppy: lines("puppy", "The puppy is", "The puppy was born today!", {
       hungry: ["The puppy is hungry!", "Time to feed the puppy!", "The puppy wants some food."],
       muddy: ["The puppy is all muddy!", "Bath time for the puppy!", "Muddy paws! The puppy needs a bath."],
@@ -86,14 +107,17 @@
 
   // Each need's line when it shows, and when it was just seen to.
   const NEED_FACTS = {
+    horse: { hunger: ["hungry", "ate"], coat: ["dusty", "brushed"], play: ["playful", "rode"] },
     puppy: { hunger: ["hungry", "ate"], mud: ["muddy", "clean"], play: ["playful", null] },
     turtle: { hunger: ["hungry", "ate"], chill: ["chilly", "warm"], moss: ["mossy", "shiny"] },
     kittens: { hunger: ["hungry", "ate"], play: ["playful", "played"], fluff: ["fluffy", "brushed"] },
   };
 
-  // The puppy's poops, after its needs: on the grass, in the scooper (both
-  // things to do), and the yard just cleaned up (a thing done).
-  const POOP_FACTS = { puppy: { poops: "poopy", scooped: "trash", cleaned: "tidy" } };
+  // After the pet's needs, suggest the next step of cleanup.
+  const POOP_FACTS = {
+    puppy: { poops: "poopy", scooped: "trash", cleaned: "tidy" },
+    horse: { poops: "cover", covered: "scoop", cleaned: "tidy" },
+  };
 
   // The games count with the goldfish's recordings.
   const COUNT = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve",
@@ -128,8 +152,9 @@
       .map((name) => NEED_FACTS[kind][name][1]);
     const poop = POOP_FACTS[kind];
     if (poop) {
-      if (look.poops > 0) status.push(poop.poops);
-      if (look.scooped > 0) status.push(poop.scooped);
+      if (poop.covered && look.covered) status.push(poop.covered);
+      else if (look.poops > 0) status.push(poop.poops);
+      if (poop.scooped && look.scooped > 0) status.push(poop.scooped);
       if (look.cleaned) about.push(poop.cleaned);
     }
     if (!status.length) about.push("happy");

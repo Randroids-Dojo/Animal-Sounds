@@ -3,7 +3,7 @@
 Real recordings (nothing synthesized) for the pet play scenes, in `audio/pets/`. Each clip keeps
 the license of its original below.
 
-Every clip was cut from its original to the sound alone, starting a few milliseconds before the
+Except for the horse (processing below), each clip was cut from its original to the sound alone, starting a few milliseconds before the
 sound, with cuts on zero crossings. Then: a gentle high-pass at 40 Hz (30 Hz for the purr) to remove
 rumble, a 6 ms fade in and 12 ms fade out (8 ms and 15 ms for the panting; none for the purr, which
 loops), mono, 44.1 kHz, 96 kbps MP3. Levels are matched by loudness (K-weighted, loudest 200 ms) so
@@ -12,6 +12,8 @@ the clips sound about equally loud, with peaks at or below -3 dBFS. The panting 
 
 The Freesound originals were taken from Freesound's public 128 kbps MP3 previews (found through
 Openverse), since the original files need a Freesound login.
+
+- **horse-neigh.mp3** comes from [Wiehern.ogg](https://commons.wikimedia.org/wiki/File:Wiehern.ogg), recorded by Hü and released into the public domain. The extract runs from 0.045 to 1.825 s of the 2022 revision, with a 40 Hz high-pass, 6 ms and 30 ms fades and 9.5 dB gain. It is a mono 44.1 kHz, 96 kbps MP3.
 
 - **puppy-yip.mp3**: [Bellender Zwergspitz.webm](https://commons.wikimedia.org/wiki/File:Bellender_Zwergspitz.webm), Fiver, der Hellseher. [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0). One bark of a barking Pomeranian, 2.880–3.060 s of the video's sound track (0.18 s).
 - **puppy-bark.mp3**: [Bellender Zwergspitz.webm](https://commons.wikimedia.org/wiki/File:Bellender_Zwergspitz.webm), Fiver, der Hellseher. [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0). Two barks in a row from the same video, 6.174–6.560 s (0.39 s).

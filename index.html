@@ -41,6 +41,8 @@
   <script defer src="puppy.js"></script>
   <script defer src="turtle.js"></script>
   <script defer src="kittens.js"></script>
+  <script defer src="horse-art.js"></script>
+  <script defer src="horse.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body data-page="animals" data-group="learn">
@@ -82,6 +84,7 @@
         <button type="button" data-page-target="turtle" aria-pressed="false"><span class="tab-face">🐢 <span class="tab-label">Turtle</span></span></button>
         <button type="button" data-page-target="puppy" aria-pressed="false"><span class="tab-face">🐶 <span class="tab-label">Puppy</span></span></button>
         <button type="button" data-page-target="kittens" aria-pressed="false"><span class="tab-face">🐱 <span class="tab-label">Kittens</span></span></button>
+        <button type="button" data-page-target="horse" aria-pressed="false"><span class="tab-face">🐴 <span class="tab-label">Horse</span></span></button>
       </div>
     </nav>
   </header>
@@ -245,7 +248,7 @@
         </div>
       </section>
       <!-- The play pets: each scene draws itself into its stage (pet-kit.js
-           and puppy.js, turtle.js, kittens.js). -->
+           and puppy.js, turtle.js, kittens.js, horse.js). -->
       <!-- Each has a game on the stage's top-right corner (its badge is the
            best score), Feed, and a button that shows only when needed. -->
       <section id="puppy-screen" class="app-screen pet-screen" aria-label="Pet puppy" hidden inert>
@@ -277,6 +280,19 @@
         <div class="pet-controls">
           <button type="button" class="pet-button" data-pet-action="feed"><img src="images/pets/catfood.svg" alt=""><span>Feed</span></button>
           <button type="button" class="pet-button" data-pet-action="yarn" hidden><img src="images/pets/yarn.svg" alt=""><span>Yarn</span></button>
+        </div>
+      </section>
+      <section id="horse-screen" class="app-screen pet-screen" aria-label="Pet horse" hidden inert>
+        <div class="pet-stage-wrap">
+          <div class="pet-stage" role="img" aria-label="A golden horse in a stall. Tap a pile to cover it, then tap again to scoop."></div>
+          <button type="button" class="pet-game" data-pet-action="game" aria-label="Ride the horse"><img src="images/pets/ride.svg" alt=""><span>Ride</span><span class="pet-game-best" hidden></span></button>
+        </div>
+        <div class="pet-controls">
+          <button type="button" class="pet-button" data-pet-action="feed"><img src="images/pets/carrot.svg" alt=""><span>Feed</span></button>
+          <button type="button" class="pet-button" data-pet-action="brush"><img src="images/pets/brush.svg" alt=""><span>Brush</span></button>
+          <button type="button" class="pet-button" data-pet-action="cover" hidden><img src="images/pets/cover.svg" alt=""><span>Cover</span></button>
+          <button type="button" class="pet-button" data-pet-action="scoop" hidden><img src="images/pets/scoop.svg" alt=""><span>Scoop</span></button>
+          <button type="button" class="pet-button" data-pet-action="done" hidden><img src="images/pets/finish.svg" alt=""><span>Done</span></button>
         </div>
       </section>
       <section id="words-screen" class="app-screen" aria-label="Spell a word" hidden inert>

@@ -19,7 +19,7 @@ The videos come from this YouTube playlist:
   are the lowercased name with spaces as dashes).
 - The pages come in three groups, picked with three big buttons under the
   title: **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons),
-  **Games** (Puzzle, House, RPS, Boards) and **Pets** (Fish, Turtle, Puppy, Kittens).
+  **Games** (Puzzle, House, RPS, Boards) and **Pets** (Fish, Turtle, Puppy, Kittens, Horse).
   The group buttons stand like folder tabs on a shelf that holds the chosen
   group's page tabs. The chosen group's tab is taller, outlined and in the
   shelf's colour (green for Learn, yellow for Games, pink for Pets), and runs
@@ -177,10 +177,9 @@ The videos come from this YouTube playlist:
     record the missing ones (or pass ids to redo some). It renders two takes,
     checks each with Whisper, and keeps the right one closest to the pitch of
     the other names. The fish and its icons are original artwork.
-- **Turtle**, **Puppy** and **Kittens**, under **Pets**, are play scenes: one
-  drawn scene each, with something to do the moment it opens. Tapping the
-  grass, or resting a finger on it, sends the puppy or the turtle there, and a
-  moving finger leads it.
+- **Turtle**, **Puppy**, **Kittens** and **Horse** each have a play scene
+  under **Pets**. Tap the ground or rest a finger on it to call the puppy,
+  turtle or horse over. Move your finger to lead it.
 - They are cared for like the goldfish, each in its own way. The care rules
   are in `pet-care.js` (node-tested): each pet lives in real time, saved on
   the device (`animal-sounds-<pet>-v1`), so its needs build up while the app
@@ -191,25 +190,29 @@ The videos come from this YouTube playlist:
     icon of what helps, and that button breathes. A new pet is a little
     hungry, so Feed is the first thing to do. Bath, Sun and Yarn appear only
     when they are needed, like the fish's Change water.
-  - Tap the puppy, the turtle or the mother cat and Randy says how it is
-    (`pet-talk.js`, as `fish-talk.js` does for the fish): a need, something
+  - Tap the puppy, turtle, mother cat or horse to hear how it is doing
+    (`pet-talk.js`, as `fish-talk.js` does for the fish). Hear a need, something
     just done for it, its age, its size or a hello, each line used before
     any repeats, and never cut short by another tap.
   - Each has a game on the stage's top-right corner, with its best score as a
-    badge, played like the fish's Rings: Randy says how to play, each catch
-    counts aloud ("One!" to "Twenty!") with a chime that climbs a scale, the
-    next target comes quicker (`PetKit.gameTime`), and a miss shows the score
+    badge. Each game starts with a spoken hint and counts each catch aloud
+    ("One!" to "Twenty!") with a chime that climbs a scale. In Flies and
+    Peekaboo the next target comes quicker (`PetKit.gameTime`), and a miss shows the score
     and the best (a star and "New high score!" for a new best). Bones has no
     miss: a bone stays as dug however long it waits, each bone takes a dig
     more every second one, and the game ends 7 s after the last dig. The care
     buttons step aside during a game, and leaving the tab ends it quietly.
-  - The pets' 160 lines are recorded in Randy's voice in `audio/puppy/`,
+    In Ride a star waits for the rider until she reaches it or the ride ends.
+  - Randy's voice is in `audio/puppy/`,
     `audio/turtle/` and `audio/kittens/`. Change or add a line in
     `pet-talk.js`, then run
     `../ChannelKnowledgeBase/.venv/bin/python scripts/build-pet-voice.py` to
     record the missing ones (or pass `puppy`, or `puppy/hungry-1`, to redo
     some). Like the fish's, each take is checked with Whisper; a line Whisper
     cannot confirm (a made-up word like "wag, wag") is reported, not kept.
+    The horse's own lines in `audio/horse/` use a local narrator. See
+    `scripts/build-horse-voice.py` to make them. Ride uses the same recorded
+    counts and high score announcement as the other games.
   - **Puppy** (`puppy.js`): a puppy in a back yard with a ball and a bowl.
     Tap it and it hops and yips; stroke it and it shuts its eyes and wags,
     and keeps on and it rolls over for a belly rub. Drag the ball and let go
@@ -304,6 +307,20 @@ The videos come from this YouTube playlist:
     bed, the floor and a basket always leaps up and over the rim, and changes
     which side of it it is drawn on only at the top of the leap, so it never
     shows through the bed or a basket. The kittens grow into young cats.
+  - **Horse** (`horse.js` and `horse-art.js`) lives in a wooden stall. Tap
+    the palomino to hear a whinny. **Feed** gives it a carrot to crunch in
+    four bites. Stroke its coat or tap **Brush** to get the dust off. Watch
+    its ears point forward when curious, relax under a stroke and turn
+    toward the rider in the meadow.
+    - Tap a pile of poop to **Cover** it with wood shavings. Tap again to
+      **Scoop** it into the purple tub. You can also use the buttons or
+      drag the pink fork from the tub to the pile for each step. A covered
+      pile stays covered between visits. A new stall starts with one pile.
+      Up to four can build up over time or after meals.
+    - Tap the saddle for **Ride**. Tap the meadow or drag a finger to guide
+      the little girl and her horse around it. Each star they reach earns
+      one point. Tap the **Done** flag or pause for 12 seconds to finish.
+      The horse's care, stall and best score are saved on this device.
   - The scenes share `pet-kit.js`: the gestures (tap, stroke, carry, lead,
     with the same palm and grip-band rules as the rest of the app), floating
     hearts, and the drawing rules. Each backdrop is painted once per size;
@@ -314,7 +331,7 @@ The videos come from this YouTube playlist:
     moves across the stage every frame; a blink, a turn or a new pose is
     drawn at once. Resting cats are drawn about eight times a second. The
     recordings load just after the app has started, not while it starts. The yip, bark, panting, whine, kitten mews,
-    purr and lettuce munch are real recordings in `audio/pets/`, credited in
+    purr, lettuce munch, ribbit and whinny are real recordings in `audio/pets/`, credited in
     [PETS_CREDITS.md](PETS_CREDITS.md) (Freesound and Wikimedia Commons, CC0,
     public domain or CC BY-SA 4.0), and played through Web Audio (`petSounds`
     in `app.js`); the purr loops seamlessly. The rest (the turtle's shell
@@ -915,6 +932,9 @@ Test with the kiosk locked:
 - [ ] On **Puppy**, **Turtle** and **Kittens**, tap, stroke and lead each
       animal, throw the ball and press **Feed**: each answers at once, with
       its sound, and nothing stutters.
+- [ ] On **Horse**, feed a carrot, brush the coat, then cover and scoop a
+      pile. Try the buttons and the pink fork. Tap **Ride**, lead the rider
+      to two stars, then tap **Done** and check the best score on the saddle.
 - [ ] On **Kittens**, drag the ball of yarn about, over the bed and down in
       front of it, then let go; pick it up again by the end of its string
       and dangle it over the kittens; press **Yarn** and play **Peekaboo** — the
@@ -950,8 +970,8 @@ keeps it so:
   what they will show, off screen, in idle moments (`warmUpBoards` in
   `app.js`, `warmUp` in `word-board.js` and `house-board.js`); House also
   keeps that room's things.
-- Pets draw their steady motions about twenty times a second (see Turtle,
-  Puppy and Kittens above), and their recordings load just after startup.
+- Pets draw their steady motions about twenty times a second, and their
+  recordings load just after startup.
 
 To measure on a device, two scripts run inside the page (inject them with
 the device harness, or a desktop Chrome through Playwright):
@@ -1443,7 +1463,11 @@ six times. Each check is first shown its fault
 (movers painted into the page, the water redrawn, a scaled fish, slow frames).
 On the Pixel 8 Pro the same scene ran at about 60 fps; the tablet's frame rate
 is still unmeasured.
-Run `node tests/browser-pets.cjs` to play the Turtle, Puppy and Kittens tabs
+Run `ONLY=horse,horse-fit node tests/browser-pets.cjs` for horse care,
+two-step cleaning by button, tap or fork, a reload with a covered pile,
+steering a ride by tap and drag, turning the screen mid-ride, saving the
+best score and waking from the dim.
+Run `node tests/browser-pets.cjs` to play the Turtle, Puppy, Kittens and Horse tabs
 with real touches: each scene fits phones down to 320 px, the tablet and both
 sideways, clear of the grip band, with nothing scrolling; the puppy hops,
 rolls over for a belly rub (quick tummy taps do not stack its panting),

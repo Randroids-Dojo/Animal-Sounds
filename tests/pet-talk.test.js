@@ -139,3 +139,17 @@ test("the puppy talks about its poops: to scoop, to put in the trash, and the ya
     for (const line of PetTalk.LINES.puppy[key]) assert.match(line.text, /poop|trash|clean/i, line.id);
   }
 });
+
+test("horse cleanup prompts follow the visible step", () => {
+  const horse = PetCare.create("horse", T0);
+  PetCare.relieve(horse, "hunger", 1, T0);
+  PetCare.placePoop(horse, 0.72, 0.825);
+  const prompts = () => factsFor(horse, T0).status.map((fact) => fact.key);
+  assert.deepEqual(prompts(), ["cover"]);
+  PetCare.cover(horse, 0);
+  assert.deepEqual(prompts(), ["scoop"]);
+  PetCare.scoop(horse, 0);
+  PetCare.trash(horse, T0);
+  assert.deepEqual(prompts(), []);
+  assert.ok(factsFor(horse, T0).about.some((fact) => fact.key === "tidy"));
+});

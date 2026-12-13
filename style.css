@@ -211,6 +211,12 @@ body[data-page="puzzle"] #safe-area > div { background: none; }
   font-weight: 600;
 }
 
+/* Leave room for both hold targets inside the narrowest grip band. */
+@media (max-width: 355px) {
+  .topbar h1 { font-size: 1rem; letter-spacing: 0.02em; }
+  #daily-time span { display: none; }
+}
+
 /* Three big group buttons, Learn, Games and Pets, stand like folder tabs on
    a shelf that holds the chosen group's pages. The chosen group's tab is
    taller, outlined and in the shelf's colour, and runs into the shelf with
@@ -437,6 +443,19 @@ body[data-tab-rows="one"] #page-tabs .page-tab-row button {
   }
 
   .tab-face .tab-label { font-size: 0.82rem; }
+}
+
+/* The pets have short names. Keep them under the picture when the fifth
+   tab brings a sideways phone just below the longer names' cutoff. */
+@container page-tab (min-width: 56px) and (max-width: 69px) {
+  .page-tab-row[data-group="pets"] .tab-face { font-size: 1.3rem; }
+  .page-tab-row[data-group="pets"] .tab-face .tab-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    font-size: 0.77rem;
+  }
 }
 
 @container page-tab (max-width: 69px) {
@@ -1077,6 +1096,7 @@ body[data-tab-rows="one"] #page-tabs .page-tab-row button {
 /* Like the puzzle, the tank is a fixed play surface: no page scroll or pan,
    so a finger dragging across the water leads the fish instead. */
 body[data-page="fish"],
+body[data-page="horse"],
 body[data-page="puppy"],
 body[data-page="turtle"],
 body[data-page="kittens"] {
@@ -1087,10 +1107,12 @@ body[data-page="kittens"] {
 }
 
 body[data-page="fish"] #page-viewport,
+body[data-page="horse"] #page-viewport,
 body[data-page="puppy"] #page-viewport,
 body[data-page="turtle"] #page-viewport,
 body[data-page="kittens"] #page-viewport { min-height: 0; }
 body[data-page="fish"] #pages,
+body[data-page="horse"] #pages,
 body[data-page="puppy"] #pages,
 body[data-page="turtle"] #pages,
 body[data-page="kittens"] #pages { height: 100%; }
@@ -1624,6 +1646,7 @@ body[data-page="kittens"] #pages { height: 100%; }
 /* The pets never scroll, so the band can be clear, as for the house: water
    and yarn that reach into it still show (it still stops touches). */
 body[data-page="puppy"] #safe-area > div,
+body[data-page="horse"] #safe-area > div,
 body[data-page="turtle"] #safe-area > div,
 body[data-page="kittens"] #safe-area > div { background: none; }
 
@@ -1663,6 +1686,23 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 }
 
 #kittens-screen .pet-stage { background: #E9C79F; }
+#horse-screen .pet-stage { background: #F8D798; isolation: isolate; }
+#horse-screen [data-pet-action="brush"] { background: var(--seafoam); }
+#horse-screen [data-pet-action="cover"] { background: var(--lilac); }
+#horse-screen [data-pet-action="scoop"] { background: var(--blossom); }
+#horse-screen [data-pet-action="done"] { visibility: visible; background: var(--seafoam); }
+#horse-screen .pet-controls { position: relative; }
+#horse-screen [data-pet-action="done"]:not([hidden]) { position: absolute; inset: 0 0 4px; margin: auto; width: fit-content; height: fit-content; }
+@media (max-height: 500px), (max-width: 390px) {
+  #horse-screen .pet-score { top: 6px; padding: 1px 9px 1px 4px; font-size: 1.15rem; border-width: 2px; }
+  #horse-screen .pet-score img { width: 24px; height: 24px; }
+  #horse-screen .pet-results { top: 50%; padding: 8px 22px; }
+  #horse-screen .pet-results img { width: 28px; height: 28px; }
+  #horse-screen .pet-results strong { font-size: 2rem; }
+  #horse-screen .pet-results.new-best::before { top: -23px; font-size: 2rem; }
+}
+.pet-star { background-image: url("images/pets/star.svg"); }
+.pet-shaving { background: #FFF2C6; border: 1px solid #DEA053; border-radius: 50% 5%; }
 
 .pet-backdrop,
 .pet-layer {
@@ -1740,9 +1780,9 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 /* Mud washed off the puppy by the hose. */
 .pet-drop.muddy { background: #8A5A35; }
 
-/* Three buttons under the puppy (Feed, Hose and Bath) on a phone: each
-   picture over its word, so all three fit across. */
-@media (max-width: 460px) {
+/* With three care buttons under the scene, stack each picture over
+   its word until all three can fit side by side. */
+@media (max-width: 460px), (orientation: portrait) and (max-width: 600px) {
   .pet-controls:has(> .pet-button:not([hidden]) ~ .pet-button:not([hidden]) ~ .pet-button:not([hidden])) .pet-button {
     flex: 1 1 0;
     flex-direction: column;

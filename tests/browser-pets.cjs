@@ -1,7 +1,7 @@
 "use strict";
 
 // Run against the local static server (or pass a deployed URL). Plays the
-// Pets group's play scenes (Puppy, Turtle, Kittens) with real touches and
+// Pets group's play scenes (Puppy, Turtle, Kittens, Horse) with real touches and
 // checks what a child would see and hear.
 // - layout: each scene fits phones (down to 320 px), the tablet and both
 //   sideways, clear of the grip band, with the animals on the stage and
@@ -51,7 +51,11 @@
 //   is in Randy's voice, and a tap while it talks says nothing more. Each is
 //   saved: a reload brings it back with its best score, hours away make it
 //   hungrier, and it grows bigger with care.
-// - games: Bones, Flies and Peekaboo start with their line, hide the care
+// - horse: feed, brush and stroke, cover with bedding before scooping,
+//   reload a covered pile, drag the fork, steer to stars and end a ride.
+// - horse-fit: clean a full stall and ride a grown horse on small screens
+//   and the kiosk, turning the screen mid-ride.
+// - games: Bones, Flies, Peekaboo and Ride start with their line, hide the care
 //   buttons and show the score; a catch counts aloud; a miss (for Bones, a
 //   while with no digging) ends with the score, the best and its star,
 //   saved and on the game's badge; leaving mid-game ends it quietly.
@@ -105,7 +109,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -124,7 +128,7 @@ const VIEWPORTS = [
   { label: "phone sideways", width: 800, height: 412 },
   { label: "tiny phone sideways", width: 568, height: 320 },
 ];
-const PETS = ["puppy", "turtle", "kittens"];
+const PETS = ["puppy", "turtle", "kittens", "horse"];
 const ONLY = (process.env.ONLY || "").split(",").filter(Boolean);
 const runs = (part) => !ONLY.length || ONLY.includes(part);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -157,7 +161,7 @@ async function openPets(browser, viewport = TABLET, pet = "puppy", setup = null)
     });
   });
 
-  // Every line said in Randy's voice, by its recording.
+  // Every spoken line, by its recording.
   const spySpeech = () => page.evaluate(() => {
     window.spokenLog = [];
     const real = speak;
@@ -326,6 +330,11 @@ async function checkLayout(browser) {
         const frogSweep = await t.page.evaluate(() => petBoards.turtle.check("frog poses"));
         assert.ok(frogSweep.poses > 60, `${label}: the sweep drew the frog's looks`);
         assert.deepEqual(frogSweep.cut.slice(0, 5), [], `${label}: no look of the frog is cut off (${frogSweep.cut.length} of ${frogSweep.poses})`);
+      } else if (pet === "horse") {
+        inside(state.pony, "horse");
+        inside(state.tub, "tub");
+        state.piles.forEach((pile) => inside(pile, "pile"));
+        assert.ok(state.ground.left < state.ground.right && state.ground.top < state.ground.bottom, `${label}: room to walk`);
       } else {
         state.kittens.forEach((kitten, index) => inside(kitten.hit, `kitten ${index}`));
         inside(state.rects.head, "mother's head");
@@ -342,6 +351,174 @@ async function checkLayout(browser) {
     await t.context.close();
   }
   console.log("layout: every pet fits every screen, clear of the grip band");
+}
+
+async function checkHorse(browser) {
+  const t = await openPets(browser, KIOSK, "horse");
+  const button = (name) => t.tapButton(`#horse-screen [data-pet-action="${name}"]`);
+  const savedHorse = () => t.page.evaluate(() => JSON.parse(localStorage.getItem("animal-sounds-horse-v1")));
+  const reload = async () => {
+    await t.page.reload();
+    await t.page.locator(".tile").first().waitFor();
+    await t.spySpeech();
+    await t.wake();
+    await t.open("horse");
+    return t.debug();
+  };
+  let s = await t.debug();
+  const point = (p) => t.at(s, p.x, p.y);
+  assert.equal(s.thought, "carrot");
+  assert.deepEqual(s.wanted, ["feed"]);
+  assert.equal(s.piles.length, 1);
+  assert.ok(s.shownButtons.includes("cover") && !s.shownButtons.includes("scoop"));
+  const neck = t.at(s, s.pony.x + 37 * s.pony.size, s.pony.y - 97 * s.pony.size);
+  await t.tap(neck);
+  assert.ok((await t.sounds()).includes("horse.neigh"));
+  assert.match((await t.spoken())[0], /^audio\/horse\/hungry-/);
+  await t.press(1, neck);
+  await t.glide(1, t.line(neck, { x: neck.x - 60, y: neck.y + 10 }, 8));
+  await t.lift(1);
+  assert.equal((await t.debug()).pose.ears, "rest", "ears relax during a stroke");
+  await button("brush");
+  await t.until("brush moves over the coat", (v) => v.job === "brush");
+  await t.assertArt("brushing the horse");
+  await t.until("coat brushed", (v) => !v.job && v.look.just.coat);
+  await button("feed");
+  await t.until("eating a carrot", (v) => v.pose.carrot > 0);
+  await t.assertArt("eating a carrot");
+  s = await t.until("four bites", (v) => !v.job && v.care.mealPoopAt);
+  assert.ok(s.care.needs.hunger < 0.01);
+  assert.equal((await t.sounds()).filter((name) => name === "horse.crunch").length, 4);
+
+  // Palm, cover, reload, scoop. Check the visible bedding as well as the save.
+  const pilePixels = () => t.page.locator("#horse-screen .stall-pile").first().evaluate((canvas) => canvas.toDataURL());
+  const bare = await pilePixels();
+  await t.tap(point(s.piles[0]), 3, { radiusX: 65, radiusY: 65 });
+  assert.equal((await t.debug()).tool, null);
+  await button("cover");
+  s = await t.until("covered", (v) => v.piles[0]?.covered && v.shownButtons.includes("scoop"));
+  assert.notEqual(await pilePixels(), bare, "shavings drawn over the pile");
+  assert.equal((await savedHorse()).poops[0].covered, true);
+  s = await reload();
+  assert.equal(s.piles[0].covered, true, "still covered after a restart");
+  await button("scoop");
+  await t.until("on the fork", (v) => v.care.scooped === 1 && !v.piles.length);
+  await t.assertArt("loaded fork");
+  s = await t.until("tipped into the tub", (v) => !v.tool && v.look.cleaned);
+  assert.equal((await savedHorse()).scooped, 0);
+  assert.ok((await t.spoken()).includes("audio/horse/tidy-1.mp3"));
+
+  // Advance the clock past the carrot. The next pile lands in the stall.
+  await t.page.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 26000;
+  });
+  s = await t.until("poop after the carrot", (v) => !v.job && v.piles.length && v.log.includes("poop"), 6000);
+  assert.equal(s.piles[0].covered, false);
+  const from = point(s.tub);
+  const to = point(s.piles[0]);
+  await t.press(4, from);
+  await t.glide(4, t.line(from, to, 6));
+  await t.page.evaluate(() => showIdleDim());
+  await t.lift(4);
+  await t.wake();
+  s = await t.debug();
+  assert.ok(!s.tool && !s.piles[0].covered, "interrupted drag puts the fork away without covering");
+  await t.press(4, from);
+  await t.glide(4, t.line(from, to, 12));
+  assert.equal((await t.debug()).tool, "drag");
+  await t.lift(4);
+  s = await t.until("dragging the fork covered it", (v) => !v.tool && v.piles[0].covered);
+  await t.tap(to);
+  await t.until("tapping scooped it", (v) => v.care.scooped === 1);
+  await t.open("puppy");
+  assert.equal((await savedHorse()).scooped, 0, "leaving finishes the tip");
+  await t.open("horse");
+  assert.equal((await t.debug()).piles.length, 0);
+  await button("game");
+  s = await t.until("saddle up", (v) => v.game?.target && v.pose.rider);
+  assert.equal(s.pose.ears, "listen");
+  assert.equal(await t.page.locator("#horse-screen .stall-fork").isVisible(), false);
+  const first = point(s.game.target);
+  const start = { x: s.pony.x, y: s.pony.y };
+  await t.tap(first);
+  await t.until("the horse moves before it scores", (v) => v.pony.moving && !v.game.score);
+  s = await t.until("first star", (v) => v.game.score === 1 && v.game.target);
+  assert.ok(Math.hypot(s.pony.x - start.x, s.pony.y - start.y) > 30);
+  const second = point(s.game.target);
+  await t.press(2, first);
+  await t.glide(2, t.line(first, second, 10));
+  s = await t.until("dragging steers to the second star", (v) => v.game.score === 2);
+  await t.lift(2);
+  assert.equal(s.look.shows.play, false);
+  assert.ok((await t.spoken()).includes("audio/fish/count-2.mp3"));
+  await button("done");
+  await t.until("finish flag", (v) => !v.game && v.resultsUntil && !v.pose.rider);
+  assert.equal((await savedHorse()).best, 2);
+  s = await reload();
+  assert.equal(s.care.best, 2);
+  assert.equal(await t.page.locator("#horse-screen .pet-game-best").innerText(), "2");
+  await button("game");
+  await t.until("riding again", (v) => v.pose.rider);
+  await t.page.evaluate(() => showIdleDim());
+  s = await t.debug("horse");
+  assert.ok(!s.running && !s.game && !s.resultsUntil && !s.fingers.length);
+  await t.wake();
+  await button("feed");
+  await t.until("Feed still works after waking", (v) => v.job === "feed");
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("horse: brush, feed, cover, reload, scoop, drag the fork, ride by tap and drag, finish, save and wake");
+}
+
+async function checkHorseFit(browser) {
+  for (const viewport of [KIOSK, { width: 480, height: 800 }, { width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    const label = `${viewport.width}x${viewport.height}`;
+    const grown = PetCare.create("horse", Date.now() - 8 * PetCare.HOUR);
+    grown.goodMs = 240 * PetCare.DAY;
+    const t = await openPets(browser, viewport, "horse", (context) => context.addInitScript((save) => {
+      localStorage.setItem("animal-sounds-horse-v1", JSON.stringify(save));
+    }, grown));
+    const action = (name) => t.tapButton(`#horse-screen [data-pet-action="${name}"]`);
+    let s = await t.debug();
+    assert.equal(s.look.stage, "grown");
+    assert.equal(s.piles.length, 4);
+    const buttons = await t.page.locator("#horse-screen .pet-button:not([hidden])").evaluateAll((list) =>
+      list.filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).map((el) => el.dataset.petAction));
+    assert.deepEqual(buttons, [], `${label}: care pictures and labels fit`);
+    for (const pile of s.piles) {
+      const closest = Math.min(...s.piles.filter((other) => other !== pile).map((p) => Math.hypot(p.x - pile.x, p.y - pile.y)));
+      assert.ok(closest > 83 * s.prop, `${label}: room to tap each pile`);
+    }
+    const last = s.piles.at(-1);
+    const spot = t.at(s, last.x, last.y);
+    await t.tap(spot);
+    // A quick second tap can come while the fork is still on its way.
+    await t.tap(spot);
+    await t.until("only that pile is covered", (v) => v.piles.at(-1).covered && v.look.covered === 1);
+    await t.until("tap again to scoop", (v) => !v.tool && v.piles.length === 3 && !v.look.covered);
+    await action("game");
+    s = await t.until("ride", (v) => v.game?.target);
+    const ride = async (score) => {
+      await t.assertArt(`${label} rider and star`);
+      const target = s.game.target;
+      assert.ok(target.y + 53 * s.prop <= s.height, `${label}: the star fits`);
+      await t.tap(t.at(s, target.x, target.y));
+      s = await t.until("collected the star", (v) => v.game?.score === score && v.game.target);
+    };
+    await ride(1);
+    const oldWidth = s.width;
+    await t.page.setViewportSize({ width: viewport.height, height: viewport.width });
+    s = await t.until("turn the screen", (v) => v.width !== oldWidth && v.game?.target);
+    assert.equal(s.game.score, 1);
+    await ride(2);
+    await action("done");
+    s = await t.until("back to the stall", (v) => !v.game && v.resultsUntil);
+    assert.equal(s.piles.length, 3, "the stall stayed as it was during the ride");
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("horse-fit: four separate piles, tap twice, ride, turn the screen, score again and return to the stall");
 }
 
 async function checkPuppy(browser) {
@@ -977,7 +1154,9 @@ const FOOD = { puppy: "kibble", turtle: "lettuce", kittens: "catfood" };
 const OWN_NEED = { puppy: ["mud", "bath", "bath"], turtle: ["chill", "sun", "sun"], kittens: ["play", "yarn", "yarn"] };
 
 async function checkCare(browser) {
-  for (const pet of PETS) {
+  // Pets with a button that appears when needed. The horse's always
+  // available brush and two-step clean-up are exercised by checkHorse.
+  for (const pet of Object.keys(OWN_NEED)) {
     const t = await openPets(browser, TABLET, pet);
     const key = `animal-sounds-${pet}-v1`;
     const saved = () => t.page.evaluate((name) => JSON.parse(localStorage.getItem(name)), key);
@@ -1091,6 +1270,7 @@ async function checkCare(browser) {
 
 // Each game's target: where to tap it, or null while there is none.
 const TARGET = {
+  horse: (state) => state.game?.target,
   puppy: (state) => state.game?.bone ? { x: state.game.bone.x, y: state.game.bone.y - 20 } : null,
   turtle: (state) => state.game?.fly && !state.game.fly.leaving ? state.game.fly : null,
   kittens: (state) => {
@@ -1145,7 +1325,7 @@ async function checkGames(browser) {
     assert.deepEqual(t.errors, []);
     await t.context.close();
   }
-  console.log("games: Bones, Flies and Peekaboo start, count, end with the best, save it, and end quietly when left");
+  console.log("games: Bones, Flies, Peekaboo and Ride start, count, end with the best, save it, and end quietly when left");
 }
 
 async function checkBones(browser) {
@@ -2354,6 +2534,13 @@ async function checkRecordings(browser) {
   await t.tap(t.at(state, state.rects.frog.x, state.rects.frog.y));
   await t.until("it croaks", (value) => value.frog.state === "croak", 800);
   assert.ok((await clips()).some((entry) => entry.name === "frog-ribbit"), "the ribbit is the recording");
+  await t.open("horse");
+  state = await t.debug();
+  await t.tap(t.at(state, state.pony.x, state.pony.y - 79 * state.pony.size));
+  assert.ok((await clips()).some((entry) => entry.name === "horse-neigh"), "the whinny is the recording");
+  await t.open("puppy");
+  await wait(150);
+  assert.ok((await clips()).find((entry) => entry.name === "horse-neigh").ended, "the whinny stopped on leaving");
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("recordings:", JSON.stringify(lengths));
@@ -2375,7 +2562,7 @@ async function checkPaint(browser) {
       assert.ok(count <= frames, `${pet}: ${name} draws at most once a frame (${count} in ${frames})`);
     });
     // The still parts are not drawn again.
-    ["puppy-bowl", "puppy-shadow", "turtle-shadow", "bed-rim", "ball", "ball-shadow"].forEach((name) => {
+    ["puppy-bowl", "puppy-shadow", "turtle-shadow", "bed-rim", "ball", "ball-shadow", "horse-shadow", "muck-tub", "stall-pile"].forEach((name) => {
       if (name in redraws) assert.ok(redraws[name] <= 1, `${pet}: ${name} stays drawn (${redraws[name]})`);
     });
     // The sitting frog breathes and blinks: a few drawings a second.
@@ -2837,6 +3024,8 @@ async function checkPoops(browser) {
   const browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || "chrome" });
   try {
     if (runs("layout")) await checkLayout(browser);
+    if (runs("horse")) await checkHorse(browser);
+    if (runs("horse-fit")) await checkHorseFit(browser);
     if (runs("puppy")) await checkPuppy(browser);
     if (runs("turtle")) await checkTurtle(browser);
     if (runs("swim")) await checkSwim(browser);

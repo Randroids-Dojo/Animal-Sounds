@@ -1,7 +1,7 @@
 "use strict";
 
-// The play pets' care rules (puppy, turtle, kittens), with no drawing or
-// input, like goldfish.js. Everything runs on real time and is saved on the
+// The play pets' care rules, with no drawing or input, like goldfish.js.
+// Everything runs on real time and is saved on the
 // device: the scene calls advance() with the clock whenever it looks, so
 // hours and days pass while the tab, the app or the tablet is off.
 //
@@ -22,6 +22,20 @@
   // these needs is below its number. Growth follows
   // babySize + (1 - babySize) * (1 - e^(-days / growthDays)).
   const KINDS = {
+    horse: {
+      needs: {
+        hunger: { perHour: 1 / 12, showAt: 0.4, help: "feed", start: 0.5 },
+        coat: { perHour: 1 / 16, showAt: 0.5, help: "brush", start: 0.1 },
+        play: { perHour: 1 / 5, showAt: 0.6, help: "game", start: 0.2 },
+      },
+      order: ["hunger", "coat", "play"],
+      growsBelow: { hunger: 0.85 },
+      growthDays: 40,
+      babySize: 0.83,
+      // One pile to try on the first visit. Use fresh shavings before
+      // lifting each one with the fork.
+      poops: { everyMs: 90 * MINUTE, afterMealMs: 25 * 1000, mealGapMs: 10 * MINUTE, most: 4, holds: 1, bedding: true, initial: 1 },
+    },
     puppy: {
       needs: {
         // Hungry twice a day.
@@ -101,11 +115,10 @@
     };
     if (poops) {
       Object.assign(state, {
-        // On the grass, oldest first: where each is, as fractions across
-        // and down the yard.
+        // Oldest first, in fractions across and down the yard or stall.
         poops: [],
-        // Come due but not yet on the grass (the scene puts them there).
-        poopsWaiting: 0,
+        // Due but still waiting for the scene to place them.
+        poopsWaiting: poops.initial || 0,
         // When the next one is due by itself, and after a meal (or 0).
         poopAt: now + poops.everyMs,
         mealPoopAt: 0,
@@ -148,7 +161,10 @@
       const poops = (Array.isArray(saved.poops) ? saved.poops : [])
         .filter((one) => one && typeof one === "object" && Number.isFinite(one.x) && Number.isFinite(one.y))
         .slice(0, rule.most)
-        .map((one) => ({ x: clamp01(one.x), y: clamp01(one.y) }));
+        .map((one) => ({
+          x: clamp01(one.x), y: clamp01(one.y),
+          ...(rule.bedding && { covered: one.covered === true }),
+        }));
       Object.assign(state, {
         poops,
         poopsWaiting: count(saved.poopsWaiting, rule.most - poops.length),
@@ -226,7 +242,16 @@
   function placePoop(state, x, y) {
     if (!state.poopsWaiting) return false;
     state.poopsWaiting -= 1;
-    state.poops.push({ x: clamp01(x), y: clamp01(y) });
+    const pile = { x: clamp01(x), y: clamp01(y) };
+    if (rules(state.kind).poops.bedding) pile.covered = false;
+    state.poops.push(pile);
+    return true;
+  }
+
+  function cover(state, index) {
+    const pile = state.poops?.[index];
+    if (!pile || !rules(state.kind).poops.bedding || pile.covered) return false;
+    pile.covered = true;
     return true;
   }
 
@@ -234,6 +259,7 @@
   function scoop(state, index) {
     const rule = rules(state.kind).poops;
     if (!rule || state.scooped >= rule.holds || !state.poops[index]) return false;
+    if (rule.bedding && !state.poops[index].covered) return false;
     state.poops.splice(index, 1);
     state.scooped += 1;
     return true;
@@ -300,6 +326,7 @@
       just: Object.fromEntries(Object.entries(state.caredAt).map(([name, at]) => [name, at > 0 && now - at < JUST_MS && now >= at])),
       // Poops on the grass, in the scooper, and the yard just cleaned up.
       poops: state.poops ? state.poops.length : 0,
+      covered: state.poops ? state.poops.filter((one) => one.covered).length : 0,
       scooped: state.scooped || 0,
       cleaned: Boolean(state.poops) && !state.poops.length && state.cleanedAt > 0 && now - state.cleanedAt < JUST_MS && now >= state.cleanedAt,
     };
@@ -307,7 +334,7 @@
 
   const api = {
     KINDS, DAY, HOUR, MINUTE, JUST_MS, create, restore, advance, showing, need, help, relieve, add, cared, goodDays, looks,
-    ate, placePoop, scoop, trash,
+    ate, placePoop, cover, scoop, trash,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else globalScope.PetCare = api;

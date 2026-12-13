@@ -80,7 +80,7 @@ const pageTabRows = document.querySelectorAll(".page-tab-row");
 const PAGE_GROUPS = Object.fromEntries([...pageTabs].map((tab) => [tab.dataset.pageTarget, tab.closest(".page-tab-row").dataset.group]));
 // A group's button opens the page last shown in it, at first its first page.
 const groupPages = Object.fromEntries([...pageTabRows].map((row) => [row.dataset.group, row.querySelector("[data-page-target]").dataset.pageTarget]));
-const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen", rps: "rps-screen", boards: "boards-screen", puppy: "puppy-screen", turtle: "turtle-screen", kittens: "kittens-screen" };
+const PAGE_SCREENS = { animals: "animal-screen", puzzle: "puzzle-screen", dinosaurs: "dinosaur-screen", foods: "food-screen", alphabet: "alphabet-screen", lessons: "lessons-screen", fish: "fish-screen", words: "words-screen", house: "house-screen", rps: "rps-screen", boards: "boards-screen", puppy: "puppy-screen", turtle: "turtle-screen", kittens: "kittens-screen", horse: "horse-screen" };
 const fishTankElement = document.getElementById("fish-tank");
 const wordsScreen = document.getElementById("words-screen");
 const houseScreen = document.getElementById("house-screen");
@@ -88,7 +88,7 @@ const rpsScreen = document.getElementById("rps-screen");
 const boardsScreen = document.getElementById("boards-screen");
 const petScreens = [...document.querySelectorAll(".pet-screen")];
 // The pages that keep their sounds going: the others suspend the audio.
-const LIVE_SOUND_PAGES = ["fish", "words", "house", "rps", "boards", "puppy", "turtle", "kittens"];
+const LIVE_SOUND_PAGES = ["fish", "words", "house", "rps", "boards", "puppy", "turtle", "kittens", "horse"];
 const HOUSE_KEY = "animal-sounds-house-v1";
 const RPS_KEY = "animal-sounds-rps-v1";
 const BOARDS_KEY = "animal-sounds-boards-v1";
@@ -652,7 +652,7 @@ function commitBestTileTap() {
     !candidates.length
     || !overlay.hidden
     || !timeLimit.hidden
-    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "rps", "boards", "puppy", "turtle", "kittens"].includes(document.body.dataset.page)
+    || !["animals", "dinosaurs", "foods", "alphabet", "lessons", "fish", "rps", "boards", "puppy", "turtle", "kittens", "horse"].includes(document.body.dataset.page)
   ) return;
 
   const winner = candidates.sort(TouchIntent.compareTapCandidates)[0];
@@ -2729,9 +2729,9 @@ const boardSounds = {
 // ---------- Pets ----------
 
 // Each play pet is saved on this device, like the goldfish (pet-care.js).
-const PET_KEYS = { puppy: "animal-sounds-puppy-v1", turtle: "animal-sounds-turtle-v1", kittens: "animal-sounds-kittens-v1" };
+const PET_KEYS = { puppy: "animal-sounds-puppy-v1", turtle: "animal-sounds-turtle-v1", kittens: "animal-sounds-kittens-v1", horse: "animal-sounds-horse-v1" };
 
-// A pet's line in Randy's voice (pet-talk.js), as the fish's are said.
+// A pet's recorded line (pet-talk.js), as the fish's are said.
 function sayForPet(line) {
   clearTimeout(petTalkTimer);
   petTalking = true;
@@ -2764,6 +2764,7 @@ function createPetBoards() {
     puppy: Puppy.create({ ...shared, ...saved("puppy"), screen: screen("puppy"), sound: petSounds.puppy }),
     turtle: Turtle.create({ ...shared, ...saved("turtle"), screen: screen("turtle"), sound: petSounds.turtle }),
     kittens: Kittens.create({ ...shared, ...saved("kittens"), screen: screen("kittens"), sound: petSounds.kittens }),
+    horse: Horse.create({ ...shared, ...saved("horse"), screen: screen("horse"), sound: petSounds.horse }),
   };
   petScreens.forEach((one) => {
     const page = one.id.replace(/-screen$/, "");
@@ -2800,7 +2801,7 @@ function beginPetTouch(event) {
 // that failed to load is tried again the next time it is wanted.
 const PET_CLIPS = [
   "puppy-yip", "puppy-bark", "puppy-pant", "puppy-whine", "turtle-munch", "frog-ribbit",
-  "kitten-mew-1", "kitten-mew-2", "kitten-mew-3", "cat-purr",
+  "kitten-mew-1", "kitten-mew-2", "kitten-mew-3", "cat-purr", "horse-neigh",
 ];
 const petClipBuffers = new Map();
 let petClipsAsked = false;
@@ -2940,6 +2941,27 @@ const petGameSounds = {
 
 // Every sound is quiet and short; none of them buzz.
 const petSounds = {
+  horse: {
+    neigh: () => {
+      const clip = playPetClip("horse-neigh", { volume: 0.37 });
+      if (clip) return clip;
+      petVoice({ curve: [[0, 355], [0.22, 930], [0.45, 750], [0.74, 490], [1, 265]], duration: 0.95,
+        volume: 0.17, vibrato: 9, depth: 78, attack: 0.08, formants: [[960, 2.8, 1], [2240, 4, 0.5]] });
+      noise(0.28, 0.03, { delay: 0.55, filter: "lowpass", frequency: 1400, wobble: 11 });
+    },
+    hoof: (high) => {
+      const pitch = high ? 510 : 395;
+      tone("sine", pitch, pitch * 0.52, 0.066, 0.075);
+      tone("triangle", pitch * 1.6, pitch, 0.04, 0.022, 0.018);
+      noise(0.056, 0.045, { filter: "bandpass", frequency: 950, q: 1.8 });
+    },
+    brush: () => noise(0.22, 0.034, { filter: "highpass", frequency: 2600, wobble: 6 }),
+    crunch: () => petSounds.puppy.crunch(),
+    plop: () => petSounds.puppy.plop(),
+    cover: () => noise(0.4, 0.05, { filter: "bandpass", frequency: 1500, q: 0.8, wobble: 18 }),
+    scoop: () => petSounds.puppy.scrape(),
+    tip: () => petSounds.puppy.trash(),
+  },
   puppy: {
     yip: () => {
       if (playPetClip("puppy-yip", { volume: 0.8 })) return;

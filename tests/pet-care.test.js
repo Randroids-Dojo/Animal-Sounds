@@ -47,6 +47,7 @@ test("a puppy gets dirtier by the hour: some mud within the hour, a bath twice a
 
 test("one need shows at a time, most important first, with what helps", () => {
   const helps = {
+    horse: ["feed", "brush", "game"],
     puppy: ["feed", "bath", "game"],
     turtle: ["feed", "sun", "stroke"],
     kittens: ["feed", "yarn", "stroke"],
@@ -79,7 +80,7 @@ test("care takes a need away, and is remembered for a few minutes", () => {
 });
 
 test("a pet grows over months, only while cared for, and never past full size", () => {
-  const ages = { puppy: 70, turtle: 140, kittens: 46 };
+  const ages = { puppy: 70, turtle: 140, kittens: 46, horse: 92 };
   for (const kind of KINDS) {
     // Fed every few hours for its whole life.
     const pet = PetCare.create(kind, T0);
@@ -199,7 +200,7 @@ test("a meal brings a poop a little while later, unless one came not long ago", 
   PetCare.advance(both, T0 + POOPS.everyMs + POOPS.afterMealMs);
   assert.equal(both.poopsWaiting, 1, "one poop, not two");
   assert.equal(both.mealPoopAt, 0);
-  // Other pets do not poop.
+  // A pet with no cleanup routine.
   const turtle = PetCare.create("turtle", T0);
   assert.equal(PetCare.ate(turtle, T0), false);
   PetCare.advance(turtle, T0 + 3 * DAY);
@@ -262,4 +263,46 @@ test("saved poops come back as they were, and odd ones are mended", () => {
   assert.deepEqual([old.poops, old.poopsWaiting, old.poopAt], [[], 0, T0 + POOPS.everyMs]);
   PetCare.advance(old, T0 + 5 * HOUR);
   assert.equal(old.poopsWaiting, Math.floor((5 * HOUR) / POOPS.everyMs));
+});
+
+test("a horse needs bedding on each pile before the fork will lift it", () => {
+  const horse = PetCare.create("horse", T0);
+  assert.equal(horse.poopsWaiting, 1, "something to clean on the first visit");
+  PetCare.placePoop(horse, 0.72, 0.825);
+  assert.equal(PetCare.scoop(horse, 0), false);
+  assert.equal(PetCare.cover(horse, 1), false);
+  assert.equal(PetCare.cover(horse, 0), true);
+  assert.equal(PetCare.cover(horse, 0), false);
+  const again = PetCare.restore("horse", JSON.parse(JSON.stringify(horse)), T0);
+  assert.deepEqual(again, horse, "shavings stay in place");
+  assert.ok(PetCare.ate(again, T0));
+  PetCare.advance(again, T0 + 24999);
+  assert.equal(again.poopsWaiting, 0);
+  PetCare.advance(again, T0 + 25000);
+  assert.equal(again.poopsWaiting, 1);
+  PetCare.placePoop(again, 0.28, 0.895);
+  assert.equal(PetCare.scoop(again, 1), false, "the new pile still needs shavings");
+  assert.equal(PetCare.scoop(again, 0), true);
+  PetCare.cover(again, 0);
+  assert.equal(PetCare.scoop(again, 0), false, "one load at a time");
+  assert.equal(PetCare.trash(again, T0 + MINUTE), 1);
+  assert.equal(again.cleanedAt, 0);
+  assert.ok(PetCare.scoop(again, 0));
+  assert.equal(PetCare.trash(again, T0 + MINUTE), 1);
+  assert.equal(again.cleanedAt, T0 + MINUTE);
+  PetCare.advance(again, T0 + DAY);
+  assert.equal(again.poopsWaiting, 4, "a long absence cannot crowd the stall");
+  const puppy = PetCare.create("puppy", T0);
+  puppy.poopsWaiting = 1;
+  PetCare.placePoop(puppy, 0.2, 0.4);
+  assert.equal(PetCare.cover(puppy, 0), false);
+  assert.equal(PetCare.scoop(puppy, 0), true, "yard cleanup still works without shavings");
+});
+
+test("an invalid saved cover never skips the first step", () => {
+  const horse = PetCare.create("horse", T0);
+  horse.poops = [{ x: 0.2, y: 0.1, covered: "false" }, { x: 0.3, y: 0.4 }];
+  const again = PetCare.restore("horse", horse, T0);
+  assert.deepEqual(again.poops.map((one) => one.covered), [false, false]);
+  assert.equal(PetCare.scoop(again, 0), false);
 });

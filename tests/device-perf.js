@@ -22,6 +22,7 @@
     ["pets", "fish", () => { fishTank.feed(); setTimeout(() => fishTank.feed(), 1500); }],
     ["pets", "turtle", () => petBoards.turtle.action("feed")],
     ["pets", "puppy", () => petBoards.puppy.action("feed")],
+    ["pets", "horse", () => petBoards.horse.action("game")],
     // All three kittens full: yawns, curling up, drifting "z"s.
     ["pets", "kittens", () => [0, 1, 2].forEach((index) => petBoards.kittens.check("full", index))],
   ];

@@ -16,7 +16,7 @@ const assert = require("node:assert/strict");
 const BASE = process.argv[2] || "http://127.0.0.1:8642";
 const LEARN = ["animals", "dinosaurs", "foods", "alphabet", "words", "lessons"];
 const GAMES = ["puzzle", "house", "rps", "boards"];
-const PETS = ["fish", "turtle", "puppy", "kittens"];
+const PETS = ["fish", "turtle", "puppy", "kittens", "horse"];
 const SHELVES = { learn: LEARN, games: GAMES, pets: PETS };
 const groupOf = (page) => Object.keys(SHELVES).find((group) => SHELVES[group].includes(page));
 // What each shelf shows: "beside" (label beside its picture), "under" or
@@ -207,6 +207,8 @@ async function checkNavigation(browser) {
     expectPage(await shownTabs(page), "words", "learn", "Learn reopens Words");
     await tap('[data-group-target="pets"]');
     expectPage(await shownTabs(page), "kittens", "pets", "Pets reopens the kittens");
+    await tap('[data-page-target="horse"]');
+    expectPage(await shownTabs(page), "horse", "pets", "the Horse tab");
     // A page shown another way (as the tests do) takes its group along.
     await page.evaluate(() => showPage("dinosaurs"));
     expectPage(await shownTabs(page), "dinosaurs", "learn", "showPage");
