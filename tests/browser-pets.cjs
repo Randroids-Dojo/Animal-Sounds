@@ -57,7 +57,7 @@
 // - layers: the trough hides the horse's legs but not its drinking muzzle,
 //   and all five bites of cat food stay inside the bowl.
 // - barn: both pigs, shearing, the other animals and a rain shower
-// - song: real audio, word timing, verse choice, interruption and replay
+// - song: sustained notes, word timing, verse choice, interruption and replay
 // - horse-fit: clean a full stall and ride a grown horse on small screens
 //   and the kiosk, turning the screen mid-ride.
 // - games: Bones, Flies, Peekaboo and Ride start with their line, hide the care
@@ -613,8 +613,12 @@ async function checkBarn(browser) {
 async function checkSong(browser) {
   const t = await openPets(browser, KIOSK, "barn", (context) => context.addInitScript(() => {
     const play = HTMLMediaElement.prototype.play;
+    window.verses = new Set();
     HTMLMediaElement.prototype.play = function (...args) {
-      if (this.src.includes("/audio/barn/")) window.verseAudio = this;
+      if (this.src.includes("/audio/barn/")) {
+        window.verseAudio = this;
+        window.verses.add(this.src);
+      }
       return play.apply(this, args);
     };
   }));
@@ -639,6 +643,11 @@ async function checkSong(browser) {
   await t.tap(t.at(s, cow.x, cow.y));
   await t.until("queue a cow", (v) => v.song?.kind === "pig" && v.song.queued === "cow");
   await t.assertArt("singing");
+  await tempo(1);
+  for (const [word, beat] of [["his", 17], ["farm", 18], ["he", 19], ["had", 20], ["a", 21], ["pig", 22]]) {
+    await t.until(word, (v) => v.song?.time >= (beat + 1.3) * 0.35);
+    assert.equal(await t.page.locator(".barn-lyrics .sung").textContent(), word);
+  }
   await tempo(10);
   await t.until("automatically sing the chosen verse", (v) => v.song?.kind === "cow" && v.song.time > 0.2, 8000);
   await tempo(3);
@@ -666,6 +675,32 @@ async function checkSong(browser) {
   }
   await t.until("the show ends", (v) => !v.song);
   await silent();
+  // The original "his" broke up mid-vowel and both "a"s almost vanished.
+  // Compare the waveform with itself one pitch period later, 50–200 ms
+  // into each note. A sustained vowel repeats, a hiss or the band alone
+  // has much weaker correlation at the singer's pitch.
+  const notes = await t.page.evaluate(async () => {
+    const rate = 24000;
+    const decoder = new OfflineAudioContext(1, 1, rate);
+    const results = [];
+    for (const src of window.verses) {
+      const audio = await decoder.decodeAudioData(await (await fetch(src)).arrayBuffer());
+      const samples = audio.getChannelData(0);
+      for (const [beat, word, hz] of [[5, "a", 247], [17, "his", 294], [19, "he", 220], [21, "a", 247]]) {
+        const start = Math.round((beat + 1) * 0.35 * rate);
+        const lag = Math.round(rate / hz);
+        let dot = 0, energy = 0;
+        for (let i = start + 0.05 * rate; i < start + 0.2 * rate; i++) {
+          dot += samples[i] * samples[i + lag];
+          energy += samples[i] ** 2;
+        }
+        results.push({ src, beat, word, correlation: dot / energy });
+      }
+    }
+    return results;
+  });
+  assert.equal(notes.length, 5 * 4);
+  assert.deepEqual(notes.filter((note) => !(note.correlation > 0.6)), [], "sustained vowels in all five verses");
   await t.page.route("**/audio/barn/pig.mp3", (route) => route.abort(), { times: 1 });
   await action("song");
   await t.until("interrupted download offers a retry", (v) => v.log.includes("song unavailable"));

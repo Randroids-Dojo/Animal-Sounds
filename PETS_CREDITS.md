@@ -47,5 +47,6 @@ original arrangement. The offline [render script](scripts/build-barn-song.py)
 synthesizes plucked strings, bass, percussion and bells. It sets syllable
 lengths and note pitches in [Kokoro v1.0](https://huggingface.co/hexgrad/Kokoro-82M)
 using the af_heart voice and the [ONNX model files](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0).
-The cow verse combines two takes for clearer repeated calls. If the tempo or
-lyrics change, update the matching beat offsets in `barn-song.js`.
+The verses share the same sung lines up to each animal's name. Each name
+gets its own note, with room before the beat for the opening consonant.
+If the tempo or lyrics change, update the matching beat offsets in `barn-song.js`.

@@ -1,11 +1,12 @@
 """Render the five Old MacDonald verses offline.
 
 Run with kokoro-onnx 0.4.9, onnx, scipy, NumPy and ffmpeg. Give the folder
-with kokoro.onnx and voices.bin from github.com/thewh1teagle/kokoro-onnx
-release model-files-v1.0, then optional animal names. The voice model has
-some variation between takes. Listen for clear words and check the timing
+with kokoro-v1.0.onnx and voices-v1.0.bin from github.com/thewh1teagle/kokoro-onnx
+release model-files-v1.0 renamed to kokoro.onnx and voices.bin, then optional
+animal names. Listen for clear words and check the timing
 before keeping a new render. Neither model nor Python ships with the game.
 """
+from functools import cache
 from pathlib import Path
 import subprocess
 import sys
@@ -14,17 +15,19 @@ import numpy as np
 import onnx
 from onnx import helper, TensorProto
 import onnxruntime as ort
-from scipy.ndimage import gaussian_filter1d
+from scipy.ndimage import gaussian_filter1d, uniform_filter1d
+from scipy.signal import butter, sosfiltfilt
 from kokoro_onnx.config import DEFAULT_VOCAB
 
 RATE = 24000
 TICK = 600  # 25 ms, the voice model's duration unit
 BEAT = 14 * TICK  # 350 ms, shared with barn-song.js
+LEAD = 3 * TICK  # keep consonants that start just before a sung note
 ROOT = Path(__file__).resolve().parents[1]
 ANIMALS = {
     "pig": ("pˈɪɡ", "ˈɔɪŋk"),
     "sheep": ("ʃˈiːp", "bˈɑː"),
-    "cow": ("kˈaʊ", "mmˈu"),
+    "cow": ("kˈaʊ", "mmˈuː"),
     "duck": ("dˈʌk", "kwˈæk"),
     "hen": ("hˈɛn", "klˈək"),
 }
@@ -52,6 +55,7 @@ def singer(folder):
     voice = ort.InferenceSession(model.SerializeToString(), options, providers=["CPUExecutionProvider"])
     styles = np.load(folder / "voices.bin")["af_heart"]
 
+    @cache  # Use the same take of the shared lines in all five verses.
     def sing(phones, notes, beats):
         # A slash starts a new syllable within a word. Give the vowels
         # the remaining time after the attacks and releases.
@@ -62,8 +66,8 @@ def singer(folder):
             if i + 1 < len(syllables) and not syllables[i + 1].startswith("/"):
                 word += " "
             ticks = round(length * BEAT / TICK)
-            parts = np.array([1 if x in "ˈˌ " else 2 for x in word])
-            vowels = [j for j, x in enumerate(word) if x in "oʊɪiæəɛɐɑaɔʌuː"]
+            parts = np.array([1 if x in "ˈˌ z" else 2 for x in word])
+            vowels = [j for j, x in enumerate(word) if x in "eoʊɪiæəɛɐɑaɔʌuː"]
             while sum(parts) > ticks:
                 parts[parts.argmax()] -= 1
             for j in range(ticks - sum(parts)):
@@ -83,42 +87,55 @@ def singer(folder):
             "tune": tune.astype(np.float32)[None, None, :],
             "speed": np.ones(1, np.float32), "style": styles[len(tokens) - 2],
         })
-        result = samples.ravel()[17*TICK:-10*TICK]
+        result = samples.ravel()[17*TICK-LEAD:-10*TICK]
         result[:240] *= np.linspace(0, 1, 240)
         result[-800:] *= np.linspace(1, 0, 800)
-        return result * (0.095 / np.sqrt(np.mean(result ** 2)))
+        return result * (0.095 / np.sqrt(np.mean(result[LEAD:] ** 2)))
 
     return sing
 
 
 def vocals(sing, animal):
     name, call = ANIMALS[animal]
-    a = "ɐn" if animal == "pig" else "ə" if animal == "cow" else "ɐ"
+    a = "ɐn" if animal == "pig" else "ɐ"
     reply = 66 if animal == "cow" else 62
     y = np.zeros(66 * BEAT)
-    def phrase(at, text, notes, beats):
-        audio = sing(text, notes, beats)
-        i = round((1 + at) * BEAT)
+
+    def phrase(at, text, notes, beats, until=None):
+        audio = sing(text, tuple(notes), tuple(beats))
+        i = round((1 + at) * BEAT) - LEAD
+        if until is not None:
+            # Let the last vowel ring, then make room for the next attack.
+            audio = audio[:round((until - at) * BEAT)].copy()
+            audio[-720:] *= np.linspace(1, 0, 720)
         y[i:i+len(audio)] += audio
 
     tune = [62, 62, 62, 57, 59, 59, 57]
     rhythm = [1, 1, 1, 1, 1, 1, 1.65]
-    phrase(0, "ˈoʊld mˈæk dˈɑː/nəld hæd ə fˈɑːɹm", tune, rhythm)
+    phrase(0, "ˈoʊld mˈæːk dˈɑː/nˈɐːld hˈæd ˈeːɪ fˈɑːɹm", tune, rhythm)
     for at in [8, 24]:
         phrase(at, "ˈiː ˈaɪ ˈiː ˈaɪ ˈoʊ", [66, 66, 64, 64, 62], [1, 1, 1, 1, 2.5])
-    phrase(15.5, "ænd ˈɔn hɪz fˈɑːɹm hi hæd ə " + name, [62] + tune, [0.5] + rhythm)
+    # Sustain the vowel in "his" with a short z. Give "a" its own sung
+    # note and each animal a fresh attack instead of a fading speech ending.
+    phrase(15.5, "ænd ˈɔn hˈɪːz fˈɑːɹm", [62] * 4, [0.5, 1, 1, 1.55], until=19)
+    phrase(19, "hˈiː hˈæd ˈeːɪː", [57, 59, 59], [1, 1, 1.65], until=22)
+    phrase(22, name, [57], [1.4])
     phrase(31, f"wɪð {a} {call} {call} hˈɪɹ", [57, 57, 62, reply, 62], [0.5, 0.5, 1, 1, 0.94])
     phrase(35, f"ænd {a} {call} {call} ðˈɛɹ", [57, 57, 62, reply, 62], [0.5, 0.5, 1, 1, 1.75])
     phrase(40, f"hˈɪɹ {a} {call} ðˈɛɹ {a} {call}", [62, 62, 62, 64, 64, 64], [0.5, 0.5, 1, 0.5, 0.5, 1])
     phrase(44, f"ˈɛv/ɹɪ/wˌɛɹ {a} {call} {call}", [66, 66, 64, 64, 62, reply], [0.5, 0.5, 0.5, 0.5, 1, 0.94])
-    y[49*BEAT:64*BEAT] = y[BEAT:16*BEAT]
+    y[49*BEAT-LEAD:64*BEAT] = y[BEAT-LEAD:16*BEAT]
     # Separate repeated calls, especially the two sustained "moos".
     for beat in (33, 37, 47):
         cut = (beat + 1) * BEAT
         gap = 2170 if animal == "cow" else 1440
         y[cut-gap:cut] *= np.linspace(1, 0, gap)
         y[cut:cut+360] *= np.linspace(0, 1, 360)
-    return y
+    # Tame sharp sibilants (especially the end of "his") without turning
+    # down the sustained vowel or the instruments behind it.
+    highs = sosfiltfilt(butter(3, 4800, "highpass", fs=RATE, output="sos"), y)
+    power = uniform_filter1d(highs**2, RATE // 50)
+    return y - highs + highs / np.sqrt(1 + power / 0.052**2)
 
 
 def band(animal):
