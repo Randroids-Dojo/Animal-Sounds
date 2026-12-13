@@ -4,11 +4,10 @@ build-fish-voice.py does the goldfish's.
 Run with the ChannelKnowledgeBase venv, which has the ElevenLabs key, numpy
 and mlx_whisper:
 
-    ../ChannelKnowledgeBase/.venv/bin/python scripts/build-pet-voice.py [puppy|turtle|kittens|kind/id ...]
+    ../ChannelKnowledgeBase/.venv/bin/python scripts/build-pet-voice.py [puppy|turtle|kittens|horse|kind/id ...]
 
-With no arguments it records only missing lines for Puppy, Turtle and Kittens.
-Horse has its own local narrator in build-horse-voice.py. An explicit pet name
-redoes all of that pet's lines, and kind/id (puppy/hungry-1) redoes one. Each line gets two
+With no arguments it records only missing lines. A pet name redoes all of
+that pet's lines, and kind/id (horse/game-start) redoes one. Each line gets two
 takes (up to four if Whisper mishears both). It keeps a take Whisper heard
 correctly whose pitch is closest to the existing name recordings (about
 107 Hz), as the robot names were chosen.
@@ -98,7 +97,7 @@ def main():
     if wanted:
         todo = [line for line in every if line["kind"] in wanted or f"{line['kind']}/{line['id']}" in wanted]
     else:
-        todo = [line for line in every if line["kind"] != "horse" and not (ROOT / line["audio"]).exists()]
+        todo = [line for line in every if not (ROOT / line["audio"]).exists()]
     print(f"Recording {len(todo)} lines", flush=True)
     failed = []
     with tempfile.TemporaryDirectory() as tmp:

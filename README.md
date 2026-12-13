@@ -203,16 +203,14 @@ The videos come from this YouTube playlist:
     more every second one, and the game ends 7 s after the last dig. The care
     buttons step aside during a game, and leaving the tab ends it quietly.
     In Ride a star waits for the rider until she reaches it or the ride ends.
-  - Randy's voice is in `audio/puppy/`,
-    `audio/turtle/` and `audio/kittens/`. Change or add a line in
-    `pet-talk.js`, then run
-    `../ChannelKnowledgeBase/.venv/bin/python scripts/build-pet-voice.py` to
-    record the missing ones (or pass `puppy`, or `puppy/hungry-1`, to redo
-    some). Like the fish's, each take is checked with Whisper; a line Whisper
-    cannot confirm (a made-up word like "wag, wag") is reported, not kept.
-    The horse's own lines in `audio/horse/` use a local narrator. See
-    `scripts/build-horse-voice.py` to make them. Ride uses the same recorded
-    counts and high score announcement as the other games.
+  - The four pets use Randy's voice in `audio/puppy/`, `audio/turtle/`,
+    `audio/kittens/` and `audio/horse/`. Their games share the goldfish's
+    counts and high score announcement. After adding a line in `pet-talk.js`,
+    run `../ChannelKnowledgeBase/.venv/bin/python scripts/build-pet-voice.py`
+    to record missing lines. Pass `horse/game-start` to redo a single line
+    or `horse` to redo that pet's entire set. Recording uses ElevenLabs
+    credits. The script checks each take with Whisper and reports any line
+    it could not confirm, leaving the previous recording in place.
   - **Puppy** (`puppy.js`): a puppy in a back yard with a ball and a bowl.
     Tap it and it hops and yips; stroke it and it shuts its eyes and wags,
     and keeps on and it rolls over for a belly rub. Drag the ball and let go

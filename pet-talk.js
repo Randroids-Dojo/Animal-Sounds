@@ -1,8 +1,8 @@
 "use strict";
 
 // Tap a pet to hear a short line about how it is doing, like fish-talk.js.
-// The recordings live under audio/ in each pet's folder. See
-// scripts/build-pet-voice.py and scripts/build-horse-voice.py.
+// scripts/build-pet-voice.py records these lines in Randy's voice
+// in each pet's folder under audio/.
 //
 // Needs come every other tap, so the child hears them often; in between come
 // a need just seen to, how happy it is, its age or size (sharing one turn),
