@@ -5,7 +5,7 @@
 // device: the scene calls advance() with the clock whenever it looks, so
 // hours and days pass while the tab, the app or the tablet is off.
 //
-// Each pet has three needs that build up by themselves, and some with play.
+// Needs build up by themselves, and some with play.
 // A need at or past its showAt shows over the pet's head (one at a time,
 // most important first) as the icon of what helps, and that helper glows:
 // a button under the stage (feed, bath, sun, yarn), the game, or a stroke.
@@ -25,10 +25,11 @@
     horse: {
       needs: {
         hunger: { perHour: 1 / 12, showAt: 0.4, help: "feed", start: 0.5 },
+        thirst: { perHour: 1 / 6, showAt: 0.5, help: "drink", start: 0.16 },
         coat: { perHour: 1 / 16, showAt: 0.5, help: "brush", start: 0.1 },
         play: { perHour: 1 / 5, showAt: 0.6, help: "game", start: 0.2 },
       },
-      order: ["hunger", "coat", "play"],
+      order: ["hunger", "thirst", "coat", "play"],
       growsBelow: { hunger: 0.85 },
       growthDays: 40,
       babySize: 0.83,

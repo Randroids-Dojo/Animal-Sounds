@@ -17,7 +17,7 @@
   "use strict";
   const ROUND = [
     "page:dinosaurs", "page:foods", "page:alphabet", "page:words", "page:lessons", "page:animals",
-    "group:games", "page:house", "page:puzzle", "group:pets", "page:turtle", "page:puppy", "page:kittens", "page:horse", "page:fish",
+    "group:games", "page:house", "page:puzzle", "group:pets", "page:turtle", "page:puppy", "page:kittens", "page:horse", "page:barn", "page:fish",
     "group:learn", "group:games", "group:pets", "group:learn",
   ];
   const steps = [...ROUND, ...ROUND];

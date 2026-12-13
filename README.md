@@ -19,7 +19,7 @@ The videos come from this YouTube playlist:
   are the lowercased name with spaces as dashes).
 - The pages come in three groups, picked with three big buttons under the
   title: **Learn** (Sounds, Dinosaurs, Foods, Alphabet, Words, Lessons),
-  **Games** (Puzzle, House, RPS, Boards) and **Pets** (Fish, Turtle, Puppy, Kittens, Horse).
+  **Games** (Puzzle, House, RPS, Boards) and **Pets** (Fish, Turtle, Puppy, Kittens, Horse, Barn).
   The group buttons stand like folder tabs on a shelf that holds the chosen
   group's page tabs. The chosen group's tab is taller, outlined and in the
   shelf's colour (green for Learn, yellow for Games, pink for Pets), and runs
@@ -29,7 +29,7 @@ The videos come from this YouTube playlist:
   opens the page last shown in it, at first its first page, so Pets opens the
   Fish the first time and the Puppy again after a visit to the Puppy. A tab
   with room shows its label beside its picture; with less room (the tablet's
-  portrait Learn shelf) the label goes under it, and on a phone's Learn shelf
+  portrait Learn and Pets shelves) the label goes under it, and on a phone's Learn shelf
   only the picture shows. On a narrow phone the group buttons put their word
   under their picture, and on a small phone turned sideways they show only
   their picture. The labels stay for screen readers. The header keeps its height whichever group shows, so the pages
@@ -310,6 +310,9 @@ The videos come from this YouTube playlist:
     four bites. Stroke its coat or tap **Brush** to get the dust off. Watch
     its ears point forward when curious, relax under a stroke and turn
     toward the rider in the meadow.
+    - Tap the water in the wooden trough. The horse walks over, lowers
+      its head and takes three sips. Time and riding make it thirsty.
+      Left alone, a thirsty horse finds the water by itself.
     - Tap a pile of poop to **Cover** it with wood shavings. Tap again to
       **Scoop** it into the purple tub. You can also use the buttons or
       drag the pink fork from the tub to the pile for each step. A covered
@@ -317,7 +320,10 @@ The videos come from this YouTube playlist:
       Up to four can build up over time or after meals.
     - Tap the saddle for **Ride**. Tap the meadow or drag a finger to guide
       the little girl and her horse around it. Each star they reach earns
-      one point. Tap the **Done** flag or pause for 12 seconds to finish.
+      one point. Tap **Jump** anywhere or ride up to a striped rail for
+      an automatic leap. Splash in the puddles and collect five stars for
+      a faster rainbow gallop that lasts through the next two stars.
+      Tap the **Done** flag or pause for 12 seconds to finish.
       The horse's care, stall and best score are saved on this device.
   - The scenes share `pet-kit.js`: the gestures (tap, stroke, carry, lead,
     with the same palm and grip-band rules as the rest of the app), floating
@@ -329,7 +335,7 @@ The videos come from this YouTube playlist:
     moves across the stage every frame; a blink, a turn or a new pose is
     drawn at once. Resting cats are drawn about eight times a second. The
     recordings load just after the app has started, not while it starts. The yip, bark, panting, whine, kitten mews,
-    purr, lettuce munch, ribbit and whinny are real recordings in `audio/pets/`, credited in
+    purr, lettuce munch, ribbit, whinny and barnyard calls are real recordings in `audio/pets/`, credited in
     [PETS_CREDITS.md](PETS_CREDITS.md) (Freesound and Wikimedia Commons, CC0,
     public domain or CC BY-SA 4.0), and played through Web Audio (`petSounds`
     in `app.js`); the purr loops seamlessly. The rest (the turtle's shell
@@ -349,6 +355,22 @@ The videos come from this YouTube playlist:
     kitten's paw show pads and toe beans (`PetKit.pads`), and cheeks are a
     soft blush. `check("portrait", ...)` on each scene draws a pose close up
     for checks.
+- **Pets → Barn** opens a pasture with two pigs, a sheep, a cow, a hen
+  and a duck with two ducklings. Tap each pig to hear its own oink and
+  splash in the mud. Swipe the sheep's fleece or tap three times to
+  shear it. The wool grows back, and **Rain** brings it back immediately
+  while washing the pigs. Tap the cow to ring the bell and fill the
+  pail, the hen to lay an egg and hatch a chick, or the duck to dive.
+  - **Old MacDonald** starts with the last animal you played with. Tap
+    the singer to hear its call. Pick an animal along the bottom to give
+    it the next verse. Wait for the change, tap **Next** to skip ahead,
+    or use **Done** to return to the yard.
+  - Five local recordings in `audio/barn/` drive the words and animation
+    in `barn-song.js` using the playback clock. The song runs through five
+    verses on its own. Leaving the page, dimming or reaching a break stops
+    playback. The artwork and play interactions live in `barn-art.js`
+    and `barn.js`. See [PETS_CREDITS.md](PETS_CREDITS.md) for recording
+    sources and the offline music workflow.
 - The **Words** tab is a wooden board with a picture and its name etched into
   the wood, one letter-shaped recess per letter, and plastic letters loose on
   the table below in scrambled rows: the name's own letters and a few extra
@@ -930,9 +952,12 @@ Test with the kiosk locked:
 - [ ] On **Puppy**, **Turtle** and **Kittens**, tap, stroke and lead each
       animal, throw the ball and press **Feed**: each answers at once, with
       its sound, and nothing stutters.
-- [ ] On **Horse**, feed a carrot, brush the coat, then cover and scoop a
-      pile. Try the buttons and the pink fork. Tap **Ride**, lead the rider
-      to two stars, then tap **Done** and check the best score on the saddle.
+- [ ] On **Horse**, feed a carrot, brush the coat, tap the trough and watch
+      three sips. Cover and scoop a pile. Tap **Ride**, collect five stars
+      for a rainbow, then tap **Done** and check the best score on the saddle.
+- [ ] On **Barn**, splash both pigs, shear the sheep and tap **Rain**.
+      Start **Old MacDonald**, tap an animal, then **Next**. Check the
+      new verse, leave during the song and listen for silence.
 - [ ] On **Kittens**, drag the ball of yarn about, over the bed and down in
       front of it, then let go; pick it up again by the end of its string
       and dangle it over the kittens; press **Yarn** and play **Peekaboo** — the
@@ -1461,11 +1486,13 @@ six times. Each check is first shown its fault
 (movers painted into the page, the water redrawn, a scaled fish, slow frames).
 On the Pixel 8 Pro the same scene ran at about 60 fps; the tablet's frame rate
 is still unmeasured.
-Run `ONLY=horse,horse-fit node tests/browser-pets.cjs` for horse care,
+Run `ONLY=horse,horse-fit,trail node tests/browser-pets.cjs` for horse care,
 two-step cleaning by button, tap or fork, a reload with a covered pile,
 steering a ride by tap and drag, turning the screen mid-ride, saving the
-best score and waking from the dim.
-Run `node tests/browser-pets.cjs` to play the Turtle, Puppy, Kittens and Horse tabs
+best score, drinking at the trough and completing a five-star course.
+Run `ONLY=barn,song node tests/browser-pets.cjs` for the animals, shearing
+by swipe or tap, real verse playback, word timing, interruptions and replay.
+Run `node tests/browser-pets.cjs` to play the Turtle, Puppy, Kittens, Horse and Barn tabs
 with real touches: each scene fits phones down to 320 px, the tablet and both
 sideways, clear of the grip band, with nothing scrolling; the puppy hops,
 rolls over for a belly rub (quick tummy taps do not stack its panting),

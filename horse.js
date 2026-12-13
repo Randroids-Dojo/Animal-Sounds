@@ -6,7 +6,8 @@ const Horse = (() => {
   const { clamp, lerp, q, smooth, TAU, MOTION_GAP } = PetKit;
   const rules = PetCare.KINDS.horse;
   const lines = PetTalk.LINES.horse;
-  const icons = { hunger: "carrot", coat: "brush", play: "ride" };
+  const icons = { hunger: "carrot", thirst: "water", coat: "brush", play: "ride" };
+  const course = ["rail", "puddle", "rail", "puddle", "rainbow"];
   const IDLE_RIDE = 12;
   const lanes = [0.72, 0.28, 0.9, 0.50];
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -18,6 +19,7 @@ const Horse = (() => {
     const pony = { x: 0, y: 0, face: 1, phase: 0, moving: false };
     let kit, care, look, geo, stallLabel;
     let shadow, body, bucket, rake, brush, prize, piles;
+    let water, rim, obstacle, stars;
     let tended = 0;
     let saved = 0;
     let nextWalk = 0;
@@ -47,6 +49,8 @@ const Horse = (() => {
       const next = look.covered ? "scoop" : look.poops ? "cover" : null;
       kit.showButton("cover", next === "cover");
       kit.showButton("scoop", next === "scoop");
+      kit.showButton("drink", !game && !resultsUntil);
+      kit.showButton("jump", Boolean(game));
       kit.showButton("done", Boolean(game));
       const busy = game || resultsUntil || job || tool || kit.clock < happyUntil;
       const need = !busy && look.need;
@@ -178,6 +182,11 @@ const Horse = (() => {
       if (job) return;
       destination = null;
       job = { name, start: kit.clock, beat: -1 };
+      if (name === "drink") {
+        job.start = null;
+        destination = drinkSpot();
+        greetUntil = 0;
+      }
       if (name === "poop") {
         job.spot = freeSpot();
         pony.face = job.spot.x > 0.5 ? -1 : 1;
@@ -186,15 +195,49 @@ const Horse = (() => {
       }
     }
 
+    // The horse stands beside the trough with its lip just under the
+    // water. A foal takes a step closer than a full-grown horse.
+    function drinkSpot() {
+      return { x: geo.trough.x - 112 * size(), y: geo.trough.y + 41 * size() };
+    }
+
+    function splash(at, scale, count) {
+      if (kit.reducedMotion()) return;
+      for (let i = 0; i < count; i++) {
+        const side = i % 2 ? 1 : -1;
+        kit.float("pet-drop", at.x + side * 7 * scale, at.y, {
+          drift: side * scale * (17 + i * 7), rise: (22 + 6 * i) * scale,
+          size: (8 + i % 3 * 2) * scale, ms: 390 + i * 31,
+        });
+      }
+    }
+
     function careStep() {
       if (!job) return;
       if (job.start === null) {
         if (destination) return;
-        pony.face = job.spot.x > 0.5 ? -1 : 1;
+        pony.face = job.name === "drink" ? 1 : job.spot.x > 0.5 ? -1 : 1;
         job.start = kit.clock;
       }
       const age = kit.clock - job.start;
-      if (job.name === "poop") {
+      if (job.name === "drink") {
+        const beat = Math.floor((age - 0.53) / 0.46);
+        if (beat >= 0 && beat < 3 && beat !== job.beat) {
+          job.beat = beat;
+          sound.sip();
+          splash(geo.trough, geo.prop, 4);
+          kit.note("sip");
+          if (beat === 2) {
+            PetCare.relieve(care, "thirst", 1, kit.now());
+            tend(true);
+          }
+        }
+        if (age < 2.22) return;
+        kit.note("drank");
+        happyUntil = kit.clock + 1.4;
+        heart();
+        say("drank");
+      } else if (job.name === "poop") {
         if (age < 0.8) return;
         if (!job.landed) {
           PetCare.placePoop(care, job.spot.x, job.spot.y);
@@ -235,9 +278,10 @@ const Horse = (() => {
       job = null;
       destination = null;
       resultsUntil = 0;
-      game = { score: 0, last: kit.clock, next: kit.clock + 0.4, target: null };
+      game = { score: 0, last: kit.clock, next: kit.clock + 0.4, target: null, jump: null, rainbow: false, trail: 0 };
       kit.gameOn();
-      kit.root.setAttribute("aria-label", "A girl riding a horse. Tap or drag to ride to the stars.");
+      showStars();
+      kit.root.setAttribute("aria-label", "Tap or drag to ride to the stars. Jump the rails and splash in the puddles. Five stars make a rainbow.");
       layout(geo.w, geo.h);
       kit.repaint();
       kit.say(gameLines.start);
@@ -266,6 +310,19 @@ const Horse = (() => {
       kit.repaint();
     }
 
+    function showStars() {
+      const count = game.score ? (game.score - 1) % course.length + 1 : 0;
+      stars.forEach((star, i) => star.classList.toggle("lit", i < count));
+    }
+
+    function jump() {
+      if (game.jump) return;
+      game.jump = { start: kit.clock, duration: 0.62 };
+      game.last = kit.clock;
+      sound.jump();
+      kit.note("jump");
+    }
+
     function nextStar() {
       const { left, top, right, bottom } = geo.ground;
       const diagonal = Math.hypot(right - left, bottom - top);
@@ -283,10 +340,29 @@ const Horse = (() => {
         }
         if (gap > r) break;
       }
+      const kind = course[game.score % course.length];
+      const t = kind === "rail" ? 0.52 : 1;
+      const span = distance(pony, game.target);
+      game.feature = {
+        kind, x: lerp(pony.x, game.target.x, t), y: lerp(pony.y, game.target.y, t),
+        scale: kind === "rail" ? Math.min(geo.prop, span / 146) : geo.prop,
+        reach: Math.min(span * 0.32, geo.speed * 0.25), crossed: false,
+      };
       game.hint = kit.clock;
     }
 
     function rideStep() {
+      if (game.jump && kit.clock - game.jump.start >= game.jump.duration) {
+        game.jump = null;
+        sound.land();
+        kit.note("land");
+      }
+      if (game.rainbow && pony.moving && !kit.reducedMotion() && kit.clock > game.trail) {
+        game.trail = kit.clock + 0.085;
+        kit.float("pet-star", pony.x - pony.face * 96 * size(), pony.y - 23 * size(), {
+          size: 19 * geo.prop, rise: 45 * size(), drift: -pony.face * 34 * size(), ms: 520,
+        });
+      }
       if (!game.listened && kit.clock - game.last > 4) {
         say("listening");
         game.listened = true;
@@ -304,8 +380,32 @@ const Horse = (() => {
         kit.float("pet-ring", game.target.x, game.target.y, { size: d, rise: 0, ms: 1050 });
         game.hint = kit.clock + 1.45;
       }
-      if (!pony.moving || distance(pony, game.target) > geo.catchRadius) return;
+      if (!pony.moving) return;
+      const feature = game.feature;
+      if (feature.kind === "rail" && !feature.crossed && distance(pony, feature) <= feature.reach) {
+        feature.crossed = true;
+        jump();
+        kit.note("rail");
+      }
+      if (distance(pony, game.target) > geo.catchRadius) return;
+      if (feature.kind === "puddle") {
+        splash(game.target, geo.prop, 9);
+        sound.splash();
+        kit.note("splash");
+      }
       game.score++;
+      showStars();
+      // The bonus lasts for two more stars, even if the child takes
+      // time exploring the meadow in between.
+      const rainbow = game.score >= course.length && game.score % course.length < 2;
+      if (rainbow !== game.rainbow) {
+        game.rainbow = rainbow;
+        kit.repaint();
+        if (rainbow) {
+          sound.rainbow();
+          kit.note("rainbow");
+        }
+      }
       game.last = kit.clock;
       kit.gameScore(game.score);
       sound.point(game.score);
@@ -314,8 +414,10 @@ const Horse = (() => {
       kit.note(`star ${game.score}`);
       scatter(game.target, true);
       game.target = null;
+      game.feature = null;
       game.next = kit.clock + 0.55;
       PetCare.relieve(care, "play", 1, kit.now());
+      PetCare.add(care, "thirst", 0.105);
       tend(true);
     }
 
@@ -341,7 +443,7 @@ const Horse = (() => {
       pony.moving = false;
       if (!destination) return;
       const d = distance(destination, pony);
-      const step = Math.min(d, geo.speed * dt);
+      const step = Math.min(d, geo.speed * dt * (game?.rainbow ? 1.38 : 1));
       if (Math.abs(destination.x - pony.x) > 3) pony.face = Math.sign(destination.x - pony.x);
       if (step > 0) {
         pony.moving = true;
@@ -350,7 +452,7 @@ const Horse = (() => {
         // Step the gait by distance, with a limit on very wide screens.
         const before = pony.phase;
         pony.phase += Math.min(dt * 17, TAU * step / (size() * 107));
-        if (Math.floor(before / Math.PI) !== Math.floor(pony.phase / Math.PI)) {
+        if (!game?.jump && Math.floor(before / Math.PI) !== Math.floor(pony.phase / Math.PI)) {
           sound.hoof(Math.sin(pony.phase) > 0);
         }
       }
@@ -371,6 +473,7 @@ const Horse = (() => {
         careStep();
         if (!job && !tool && !destination && clock > happyUntil) {
           if (care.poopsWaiting) careFor("poop");
+          else if (clock >= nextWalk && look.shows.thirst) careFor("drink");
           else if (clock >= nextWalk) {
             steer(Math.random() * geo.w, lerp(geo.ground.top, geo.ground.bottom, Math.random()));
             nextWalk += Math.random() * 6;
@@ -433,9 +536,10 @@ const Horse = (() => {
     function action(name) {
       if (game) {
         if (name === "done") finishRide(true);
+        if (name === "jump") jump();
       } else if (!resultsUntil) {
         if (name === "game") startRide();
-        if (name === "feed" || name === "brush") careFor(name);
+        if (name === "feed" || name === "brush" || name === "drink") careFor(name);
         if (name === "cover" || name === "scoop") askClean(care.poops.find((p) => p.covered === (name === "scoop")));
       }
       showNeeds();
@@ -455,15 +559,16 @@ const Horse = (() => {
       // horse, including the first stride after changing direction.
       const side = 158 * scale * look.size;
       const badge = window.innerHeight <= 500 || window.innerWidth <= 390 ? 32 : 56;
-      const top = game ? Math.max(horizon + 20 * prop, 227 * scale + badge)
+      const top = game ? Math.max(horizon + 20 * prop, 266 * scale + badge)
         : Math.max(horizon + 28 * prop, 197 * scale + 11);
       const bottom = game ? h - prop * 54 : h * 0.703;
       const groundArea = { left: side, right: w - side, top, bottom: Math.max(top, bottom) };
-      const home = { x: w * 0.5, y: game ? lerp(top, groundArea.bottom, 0.58) : h * 0.66 };
+      const home = { x: w * (game ? 0.5 : 0.428), y: game ? lerp(top, groundArea.bottom, 0.58) : h * 0.61 };
       const previous = geo;
       geo = {
         w, h, prop, scale, horizon, ground: groundArea, home,
         tub: { x: w * 0.115, y: h * 0.815 },
+        trough: { x: w - 69 * prop, y: h * 0.683 - 41 * scale },
         catchRadius: Math.max(18, 31 * prop),
         speed: Math.max(w, h) * (game ? 0.62 : 0.35),
       };
@@ -472,6 +577,19 @@ const Horse = (() => {
       } else Object.assign(pony, ground(home.x, home.y));
       destination = null;
       if (game && game.target) nextStar();
+      if (!game) {
+        const { x, y } = geo.trough;
+        const width = 124 * prop;
+        const height = Math.max(44, 82 * prop);
+        Object.assign(kit.button("drink").style, {
+          left: `${x + kit.root.clientLeft - width / 2}px`, top: `${y + kit.root.clientTop + prop * 20 - height / 2}px`,
+          width: `${width}px`, height: `${height}px`,
+        });
+        if (job?.name === "drink") {
+          if (job.start === null) destination = drinkSpot();
+          else Object.assign(pony, drinkSpot());
+        }
+      }
       // Finish an interrupted walk to the right patch of bedding.
       if (job?.name === "poop" && job.start === null) {
         destination = ground(job.spot.x * w + pony.face * 83 * size(), bottom);
@@ -480,6 +598,8 @@ const Horse = (() => {
       shadow.size(190 * scale + 3, 32 * scale + 3);
       brush.size(75 * scale + 4, 71 * scale + 4);
       bucket.size(90 * prop + 4, 83 * prop + 4);
+      for (const part of [water, rim]) part.size(133 * prop + 4, 91 * prop + 4, 66 * prop + 2, 28 * prop + 2);
+      obstacle.size(186 * prop + 4, 120 * prop + 4, 93 * prop + 2, 80 * prop + 2);
       rake.size(174 * prop + 4, 150 * prop + 4, 87 * prop + 2, 109 * prop + 2);
       for (const sprite of piles) sprite.size(83 * prop + 4, 62 * prop + 4);
       prize.size(94 * prop + 4, 106 * prop + 4);
@@ -491,16 +611,22 @@ const Horse = (() => {
       const still = kit.reducedMotion();
       const age = job?.start == null ? 0 : clock - job.start;
       const feed = job?.name === "feed";
+      const drinking = job?.name === "drink";
+      const drink = drinking ? smooth(age / 0.5) * (1 - smooth((age - 1.72) / 0.5)) : 0;
+      const sip = drinking && age >= 0.53 && age < 1.91 ? (age - 0.53) % 0.46 / 0.46 : 0;
+      const flight = game?.jump ? clamp((clock - game.jump.start) / game.jump.duration, 0, 1) : 0;
+      const jump = 4 * flight * (1 - flight);
       const happy = !game && (clock < happyUntil || job?.name === "brush");
       const flick = still ? 0 : Math.sin(clock * 5) * 0.08;
       const pooping = job?.name === "poop" && job.start !== null;
       return {
         rider: Boolean(game), phase: pony.phase, stride: moving ? 1 : 0,
+        jump, drink, sip, rainbow: Boolean(game?.rainbow),
         swish: still ? 0 : Math.sin(clock * 2.6) * 0.11, breath: still ? 0 : Math.sin(clock * 2.7),
         dip: feed ? 0.45 + 0.18 * Math.sin(age * TAU / 0.44) : happy ? 0.44 : 0,
         lift: pooping ? Math.sin(clamp(age / 1.22, 0, 1) * Math.PI) : clock < greetUntil ? 0.55 : 0,
         ears: game ? "listen" : happy ? "rest" : "curious", flick,
-        blink: clock >= nextBlink || happy || pooping,
+        blink: clock >= nextBlink || happy || pooping || (drink > 0.94 && sip < 0.55),
         girlBlink: clock >= nextBlink - 0.45 && clock < nextBlink - 0.29,
         chew: feed ? Math.sin(age * TAU / 0.22) : 0,
         carrot: feed ? 1 - Math.max(0, job.beat) / 4 : 0,
@@ -508,20 +634,20 @@ const Horse = (() => {
       };
     }
 
-    function drawHorse() {
-      const p = pose();
+    function drawHorse(p) {
       const s = size();
       const { x, y, face } = pony;
-      const quick = [face, p.rider, p.blink, p.girlBlink, p.stride, p.ears, p.carrot].join("/");
+      const quick = [face, p.rider, p.blink, p.girlBlink, p.stride, p.ears, p.carrot, p.rainbow, p.jump > 0].join("/");
       const key = [quick, q(s, 500), q(p.phase, 30), q(p.breath, 6), q(p.swish, 85), q(p.dip, 30),
-        q(p.lift, 20), q(p.chew, 5), q(p.flick, 25), q(p.dust, 30)].join("/");
+        q(p.lift, 20), q(p.chew, 5), q(p.flick, 25), q(p.dust, 30), q(p.drink, 40), q(p.sip, 10), q(p.jump, 32)].join("/");
       body.draw(key, (c) => {
         c.scale(s * face, s);
         HorseArt.horse(c, p);
       }, MOTION_GAP, quick);
-      body.place(x, y, 20);
-      shadow.draw(q(s, 500), (c) => {
-        PetKit.ellipse(c, 0, 0, s * 93, s * 13);
+      const height = p.jump * Math.min(s * (kit.reducedMotion() ? 24 : 64), y - 222 * s - 5);
+      body.place(x, y - height, 20);
+      shadow.draw(`${q(s, 500)}/${q(p.jump, 10)}`, (c) => {
+        PetKit.ellipse(c, 0, 0, s * (93 - p.jump * 29), s * 13);
         c.fillStyle = "rgba(102,60,52,0.19)";
         c.fill();
       });
@@ -549,8 +675,17 @@ const Horse = (() => {
       }
     }
 
-    function drawStall() {
-      const { tub, prop, h } = geo;
+    function drawStall(sip) {
+      const { tub, trough, prop, h } = geo;
+      const thirsty = look.shows.thirst && !job && !tool;
+      const shine = thirsty && !kit.reducedMotion() ? 0.5 + 0.5 * Math.sin(kit.clock * 4) : 0;
+      water.draw(`${prop}/${q(sip, 12)}/${q(shine, 10)}`, (c) => {
+        c.scale(prop, prop);
+        HorseArt.trough(c, sip, shine);
+      }, MOTION_GAP);
+      rim.draw(prop, (c) => { c.scale(prop, prop); HorseArt.rim(c); });
+      water.place(trough.x, trough.y, 15);
+      rim.place(trough.x, trough.y, 26);
       bucket.draw(prop, (c) => {
         c.scale(prop, prop);
         HorseArt.tub(c);
@@ -603,17 +738,27 @@ const Horse = (() => {
 
     function render() {
       if (!geo) return;
-      drawHorse();
+      const p = pose();
+      drawHorse(p);
       bucket.show(!game);
+      water.show(!game);
+      rim.show(!game);
       rake.show(!game);
       prize.show(Boolean(game?.target));
-      if (!game) drawStall();
+      obstacle.show(Boolean(game?.feature));
+      if (!game) drawStall(p.sip);
       else {
         piles.forEach((one) => one.show(false));
         if (game.target) {
-          prize.draw(geo.prop, (c) => {
+          const f = game.feature;
+          obstacle.draw(`${f.kind}/${f.scale}`, (c) => {
+            c.scale(f.scale, f.scale);
+            HorseArt.feature(c, f.kind);
+          });
+          obstacle.place(f.x, f.y, f.kind === "puddle" ? 6 : 12);
+          prize.draw(`${geo.prop}/${f.kind}`, (c) => {
             c.scale(geo.prop, geo.prop);
-            HorseArt.prize(c);
+            HorseArt.prize(c, f.kind === "rainbow");
           });
           const bob = kit.reducedMotion() ? 0 : Math.sin(kit.clock * 4) * 3 * geo.prop;
           prize.place(game.target.x, game.target.y + bob, 40);
@@ -625,19 +770,32 @@ const Horse = (() => {
       build(board) {
         kit = board;
         stallLabel = kit.root.getAttribute("aria-label");
+        const progress = document.createElement("span");
+        progress.className = "horse-stars";
+        stars = course.map(() => {
+          const star = document.createElement("img");
+          star.src = "images/pets/star.svg";
+          star.alt = "";
+          progress.append(star);
+          return star;
+        });
+        kit.root.parentElement.querySelector(".pet-score").append(progress);
         care = PetCare.restore("horse", kit.load(), kit.now());
         look = PetCare.looks(care, kit.now());
         kit.showBest(care.best);
         shadow = kit.sprite("horse-shadow");
         body = kit.sprite("palomino");
         bucket = kit.sprite("muck-tub");
+        water = kit.sprite("water-trough");
+        rim = kit.sprite("trough-rim");
+        obstacle = kit.sprite("course-feature");
         rake = kit.sprite("stall-fork");
         brush = kit.sprite("horse-brush");
         piles = Array.from({ length: rules.poops.most }, () => kit.sprite("stall-pile"));
         prize = kit.sprite("ride-star");
       },
       layout,
-      paint: (c, w, h) => HorseArt.paint(c, w, h, geo.horizon, Boolean(game)),
+      paint: (c, w, h) => HorseArt.paint(c, w, h, geo.horizon, Boolean(game), game?.rainbow),
       update, render, hit, tap, stroke, action,
       lead: (id, x, y) => steer(x, y),
       grab(id, x, y, target) {
@@ -675,7 +833,7 @@ const Horse = (() => {
       },
       debug: () => ({
         pony: { ...pony, size: geo ? size() : 0 }, care, look, job: job?.name || null,
-        tool: tool?.action || null, tub: geo?.tub, prop: geo?.prop, ground: geo?.ground,
+        tool: tool?.action || null, tub: geo?.tub, trough: geo?.trough, prop: geo?.prop, ground: geo?.ground,
         piles: geo ? care.poops.map((one) => ({ ...pilePoint(one), covered: one.covered })) : [],
         game, resultsUntil, pose: pose(),
       }),

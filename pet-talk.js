@@ -33,6 +33,8 @@
   const LINES = {
     horse: lines("horse", "The horse is", "The horse came home today!", {
       hungry: ["The horse is hungry!", "Let's feed the horse a carrot!", "The horse wants a carrot!"],
+      thirsty: ["The horse is thirsty. Tap the water!"],
+      drank: ["What a nice cool drink!"],
       dusty: ["The horse is dusty.", "Let's brush the horse!"],
       playful: ["Let's go for a ride!", "The horse wants to play!"],
       ate: ["Crunch, crunch! What a yummy carrot!", "The horse has a full tummy."],
@@ -107,7 +109,7 @@
 
   // Each need's line when it shows, and when it was just seen to.
   const NEED_FACTS = {
-    horse: { hunger: ["hungry", "ate"], coat: ["dusty", "brushed"], play: ["playful", "rode"] },
+    horse: { hunger: ["hungry", "ate"], thirst: ["thirsty", "drank"], coat: ["dusty", "brushed"], play: ["playful", "rode"] },
     puppy: { hunger: ["hungry", "ate"], mud: ["muddy", "clean"], play: ["playful", null] },
     turtle: { hunger: ["hungry", "ate"], chill: ["chilly", "warm"], moss: ["mossy", "shiny"] },
     kittens: { hunger: ["hungry", "ate"], play: ["playful", "played"], fluff: ["fluffy", "brushed"] },

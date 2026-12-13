@@ -232,8 +232,10 @@ const PetKit = (() => {
     results.innerHTML = '<img alt=""><strong>0</strong><span class="pet-best">Best 0</span>';
     wrap.append(scoreBoard, results);
     const gameIcon = buttons.game?.querySelector("img")?.getAttribute("src") || "";
-    scoreBoard.querySelector("img").src = gameIcon;
-    results.querySelector("img").src = gameIcon;
+    if (gameIcon) {
+      scoreBoard.querySelector("img").src = gameIcon;
+      results.querySelector("img").src = gameIcon;
+    }
     const bestBadge = buttons.game?.querySelector(".pet-game-best");
 
     let active = false;
@@ -857,3 +859,63 @@ const PetKit = (() => {
   };
 })();
 if (typeof module !== "undefined") module.exports = PetKit;
+
+// Drawing tools shared by the horse and barnyard.
+const PetArt = (() => {
+  const ink = "#49354B";
+  const paths = new Map();
+
+  // Cache only the fixed outlines. The legs and reins change every step.
+  function shape(c, d, fill, width = 0, stroke = ink) {
+    if (typeof d === "string") {
+      if (!paths.has(d)) paths.set(d, new Path2D(d));
+      d = paths.get(d);
+    }
+    if (fill) {
+      c.fillStyle = fill;
+      c.fill(d);
+    }
+    if (width) {
+      c.strokeStyle = stroke;
+      c.lineWidth = width;
+      c.stroke(d);
+    }
+  }
+
+  function oval(c, x, y, rx, ry, fill, width = 0, stroke = ink, angle = 0) {
+    PetKit.ellipse(c, x, y, rx, ry, angle);
+    c.fillStyle = fill;
+    c.fill();
+    if (width) {
+      c.lineWidth = width;
+      c.strokeStyle = stroke;
+      c.stroke();
+    }
+  }
+
+  function line(c, x, y, u, v, paint, width) {
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(u, v);
+    c.lineWidth = width;
+    c.strokeStyle = paint;
+    c.stroke();
+  }
+
+  function gradient(c, y, end, ...colors) {
+    const fill = c.createLinearGradient(0, y, 0, end);
+    colors.forEach((color, i) => fill.addColorStop(i / (colors.length - 1), color));
+    return fill;
+  }
+
+  function star(c, x, y, r, fill, width = 0, stroke = ink) {
+    c.save();
+    c.translate(x, y);
+    c.scale(r / 32, r / 32);
+    shape(c, "M-4 -29 Q0 -36 4 -29 L11 -14 28 -11 Q37 -10 30 -3 L18 9 20 26 Q21 34 14 30 L0 22 -15 30 Q-22 34 -20 25 L-18 9 -30 -3 Q-37 -10 -28 -11 L-11 -14Z",
+      fill, width * 32 / r, stroke);
+    c.restore();
+  }
+
+  return { shape, oval, line, gradient, star };
+})();

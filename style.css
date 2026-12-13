@@ -445,8 +445,8 @@ body[data-tab-rows="one"] #page-tabs .page-tab-row button {
   .tab-face .tab-label { font-size: 0.82rem; }
 }
 
-/* The pets have short names. Keep them under the picture when the fifth
-   tab brings a sideways phone just below the longer names' cutoff. */
+/* The pets have short names. Keep them under the picture where a narrow
+   tab falls just below the longer names' cutoff. */
 @container page-tab (min-width: 56px) and (max-width: 69px) {
   .page-tab-row[data-group="pets"] .tab-face { font-size: 1.3rem; }
   .page-tab-row[data-group="pets"] .tab-face .tab-label {
@@ -1096,6 +1096,7 @@ body[data-tab-rows="one"] #page-tabs .page-tab-row button {
 /* Like the puzzle, the tank is a fixed play surface: no page scroll or pan,
    so a finger dragging across the water leads the fish instead. */
 body[data-page="fish"],
+body[data-page="barn"],
 body[data-page="horse"],
 body[data-page="puppy"],
 body[data-page="turtle"],
@@ -1107,11 +1108,13 @@ body[data-page="kittens"] {
 }
 
 body[data-page="fish"] #page-viewport,
+body[data-page="barn"] #page-viewport,
 body[data-page="horse"] #page-viewport,
 body[data-page="puppy"] #page-viewport,
 body[data-page="turtle"] #page-viewport,
 body[data-page="kittens"] #page-viewport { min-height: 0; }
 body[data-page="fish"] #pages,
+body[data-page="barn"] #pages,
 body[data-page="horse"] #pages,
 body[data-page="puppy"] #pages,
 body[data-page="turtle"] #pages,
@@ -1646,6 +1649,7 @@ body[data-page="kittens"] #pages { height: 100%; }
 /* The pets never scroll, so the band can be clear, as for the house: water
    and yarn that reach into it still show (it still stops touches). */
 body[data-page="puppy"] #safe-area > div,
+body[data-page="barn"] #safe-area > div,
 body[data-page="horse"] #safe-area > div,
 body[data-page="turtle"] #safe-area > div,
 body[data-page="kittens"] #safe-area > div { background: none; }
@@ -1686,16 +1690,83 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 }
 
 #kittens-screen .pet-stage { background: #E9C79F; }
+#barn-screen .pet-stage { isolation: isolate; }
+#barn-screen [data-pet-action="rain"] { background: #A2DEEF; }
+#barn-screen [data-pet-action="done"] { background: var(--seafoam); }
+.barn-touch {
+  position: absolute;
+  background: transparent;
+  border: 0;
+  border-radius: 40%;
+  pointer-events: none;
+  z-index: 10;
+}
+.barn-touch:focus-visible { outline: 4px solid var(--ink); }
+.barn-wool {
+  background: #FFF9E2;
+  border-radius: 50%;
+  box-shadow: 0 -5px #FFF9E2, 6px 3px #FFF9E2, -6px 3px #FFF9E2;
+}
+.barn-milk { background: white; border-radius: 60% 5% 60% 50%; }
+.barn-note { background-image: url("images/pets/music.svg"); }
+.barn-lyrics {
+  position: absolute;
+  z-index: 12;
+  pointer-events: none;
+  left: 50%;
+  top: 3%;
+  display: flex;
+  width: max-content;
+  border-radius: 1em;
+  background: #FFFAE5;
+  padding: 0.13em 0.22em;
+  line-height: 1.24;
+  font-weight: 700;
+  transform-origin: top center;
+  box-shadow: 0 0.1em 0 #49354B55;
+}
+.barn-lyrics[hidden] { display: none; }
+.barn-lyrics span { padding: 0.06em 0.14em; border-radius: 0.6em; }
+.barn-lyrics .sung { background: #FFD357; color: #67264B; }
+@media (max-width: 550px), (orientation: landscape) and (max-height: 600px) {
+  #barn-screen .pet-controls .pet-button {
+    flex-direction: column; gap: 2px; padding: 5px 7px;
+    border-radius: 22px; font-size: 1rem; text-align: center;
+  }
+  #barn-screen .pet-controls .pet-button img { width: 40px; height: 40px; }
+  #barn-screen .pet-controls .pet-button span { font-size: clamp(12px, 3.6vw, 16px); }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  #barn-screen .pet-controls { width: 108px; gap: 6px; }
+  #barn-screen .pet-controls .pet-button { min-height: 0; }
+  #barn-screen .pet-controls .pet-button img { width: 34px; height: 34px; }
+  #barn-screen .pet-controls .pet-button span { font-size: 13px; }
+}
 #horse-screen .pet-stage { background: #F8D798; isolation: isolate; }
 #horse-screen [data-pet-action="brush"] { background: var(--seafoam); }
 #horse-screen [data-pet-action="cover"] { background: var(--lilac); }
 #horse-screen [data-pet-action="scoop"] { background: var(--blossom); }
-#horse-screen [data-pet-action="done"] { visibility: visible; background: var(--seafoam); }
+#horse-screen [data-pet-action="done"] { background: var(--seafoam); }
 #horse-screen .pet-controls { position: relative; }
-#horse-screen [data-pet-action="done"]:not([hidden]) { position: absolute; inset: 0 0 4px; margin: auto; width: fit-content; height: fit-content; }
+.horse-water {
+  position: absolute; background: transparent; border: 0; border-radius: 30%;
+  padding: 0; touch-action: none; cursor: pointer;
+}
+.horse-water:focus-visible { outline: 4px solid var(--ink); }
+.horse-ride-controls {
+  position: absolute; inset: 0 4px 4px; display: flex; align-items: center;
+  justify-content: center; gap: 10px; pointer-events: none;
+}
+#horse-screen .horse-ride-controls .pet-button { pointer-events: auto; visibility: visible; flex: 0 1 auto; }
+@media (orientation: landscape) and (max-height: 600px) {
+  .horse-ride-controls { flex-direction: column; }
+}
+.horse-stars { display: flex; gap: 1px; padding-left: 5px; }
+.horse-stars img { height: 0.72em; width: 0.72em; opacity: 0.26; filter: grayscale(1); }
+.horse-stars img.lit { opacity: 1; filter: none; }
 @media (max-height: 500px), (max-width: 390px) {
   #horse-screen .pet-score { top: 6px; padding: 1px 9px 1px 4px; font-size: 1.15rem; border-width: 2px; }
-  #horse-screen .pet-score img { width: 24px; height: 24px; }
+  #horse-screen .pet-score > img { width: 24px; height: 24px; }
   #horse-screen .pet-results { top: 50%; padding: 8px 22px; }
   #horse-screen .pet-results img { width: 28px; height: 28px; }
   #horse-screen .pet-results strong { font-size: 2rem; }

@@ -8,59 +8,7 @@ const HorseArt = (() => {
   const cream = "#FFF4CF";
   const hair = "#633745";
   const gold = "#FFCB4A";
-  const paths = new Map();
-
-  // Cache only the fixed outlines. The legs and reins change every step.
-  function shape(c, d, fill, width = 0, stroke = ink) {
-    if (typeof d === "string") {
-      if (!paths.has(d)) paths.set(d, new Path2D(d));
-      d = paths.get(d);
-    }
-    if (fill) {
-      c.fillStyle = fill;
-      c.fill(d);
-    }
-    if (width) {
-      c.strokeStyle = stroke;
-      c.lineWidth = width;
-      c.stroke(d);
-    }
-  }
-
-  function oval(c, x, y, rx, ry, fill, width = 0, stroke = ink, angle = 0) {
-    ellipse(c, x, y, rx, ry, angle);
-    c.fillStyle = fill;
-    c.fill();
-    if (width) {
-      c.lineWidth = width;
-      c.strokeStyle = stroke;
-      c.stroke();
-    }
-  }
-
-  function line(c, x, y, u, v, paint, width) {
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(u, v);
-    c.lineWidth = width;
-    c.strokeStyle = paint;
-    c.stroke();
-  }
-
-  function gradient(c, y, end, ...colors) {
-    const fill = c.createLinearGradient(0, y, 0, end);
-    colors.forEach((color, i) => fill.addColorStop(i / (colors.length - 1), color));
-    return fill;
-  }
-
-  function star(c, x, y, r, fill, width = 0, stroke = ink) {
-    c.save();
-    c.translate(x, y);
-    c.scale(r / 32, r / 32);
-    shape(c, "M-4 -29 Q0 -36 4 -29 L11 -14 28 -11 Q37 -10 30 -3 L18 9 20 26 Q21 34 14 30 L0 22 -15 30 Q-22 34 -20 25 L-18 9 -30 -3 Q-37 -10 -28 -11 L-11 -14Z",
-      fill, width * 32 / r, stroke);
-    c.restore();
-  }
+  const { shape, oval, line, gradient, star } = PetArt;
 
   function tail(c, swish) {
     c.save();
@@ -73,16 +21,17 @@ const HorseArt = (() => {
     c.restore();
   }
 
-  function leg(c, front, far, phase, stride, bob) {
+  function leg(c, front, far, phase, stride, bob, jump) {
     // The planted hoof travels backwards, then lifts, swings and lands.
     // At a trot, diagonally opposite hooves share the beat.
     const lift = Math.max(0, -Math.sin(phase)) * stride;
     const step = Math.cos(phase) * stride;
     const x = (front ? 1 : -1) * (far ? 37 : 49);
-    const heel = 23 * step + (front ? (far ? -8 : 6) : (far ? 4 : -8));
-    const knee = heel * 0.44 + (front ? 15 : -11) * lift + (front ? 2 : -6);
-    const bottom = -10 - lift * 21 - (far ? 5 : 0);
-    const bend = -37 + bob - lift * 8;
+    const swing = 23 * step + (front ? (far ? -8 : 6) : (far ? 4 : -8));
+    const heel = lerp(swing, front ? -10 : -25, jump);
+    const knee = lerp(swing * 0.44 + (front ? 15 : -11) * lift + (front ? 2 : -6), front ? 20 : -32, jump);
+    const bottom = -10 - lift * 21 - (far ? 5 : 0) - jump * (front ? 25 : 13);
+    const bend = -37 + bob - lift * 8 - jump * 16;
     c.save();
     c.translate(x, 0);
     const top = -78 + bob;
@@ -100,7 +49,7 @@ const HorseArt = (() => {
     shape(c, "M-25 -14 L-9 -16 -6 -12 -3 -14 1 -10 4 -12 9 -9 23 -14 V7 H-25Z", far ? "#E8CAAC" : cream);
     c.restore();
     c.translate(heel, bottom);
-    c.rotate(-0.29 * lift);
+    c.rotate(-0.29 * lift + jump * 0.58);
     shape(c, "M-8 -2 Q-1 1 8 -3 Q14 3 14 7 Q12 10 2 10 L-6 10 Q-12 9 -8 -2Z", far ? ink : "#675068", 3);
     if (!far) shape(c, "M3 2 L7 1 10 5 5 6Z", "#AE8A8B");
     c.restore();
@@ -175,7 +124,7 @@ const HorseArt = (() => {
     // The cheek and jaw overlap the neck. Ears rotate independently.
     const { ears, blink, chew, rider } = pose;
     c.save();
-    c.translate(61, -134);
+    c.translate(61 + 35 * pose.drink, -134 + 44 * pose.drink);
     c.rotate(nod);
     ear(c, 12, -23, ears === "rest" ? -1 : 0.46, true);
     shape(c, "M-27 -1 C-24 -41 22 -48 38 -17 Q44 -5 54 5 C82 37 49 61 17 39 Q6 29 -7 27 Q-29 23 -27 -1Z",
@@ -224,27 +173,55 @@ const HorseArt = (() => {
     c.restore();
   }
 
+  const spectrum = ["#FF8388", "#FFAA59", "#FFDC68", "#78E3AD", "#60C5FF", "#BE98EC"];
+
   function horse(c, p) {
-    const { phase, stride, rider, breath, chew } = p;
+    const { phase, rider, breath, chew, jump, drink } = p;
+    const stride = p.stride * (1 - jump);
     const bob = -(Math.sin(phase) ** 2) * stride * 5;
-    const wind = stride * (0.84 + Math.cos(phase * 2) * 0.16);
-    const nod = breath * 0.024 + Math.sin(phase * 2) * stride * 0.055 + p.dip * 0.32 - p.lift * 0.16;
+    const wind = stride * (0.84 + Math.cos(phase * 2) * 0.16) + jump;
+    const nod = breath * 0.024 + Math.sin(phase * 2) * stride * 0.055 + p.dip * 0.32 - p.lift * 0.16
+      + drink * (0.55 + Math.sin(p.sip * TAU) * 0.065) - jump * 0.11;
     const far = phase + Math.PI;
-    leg(c, false, true, phase, stride, bob);
-    leg(c, true, true, far, stride, bob);
+    if (p.rainbow) {
+      spectrum.forEach((color, i) => {
+        const y = -85 + i * 6;
+        const ribbon = new Path2D();
+        ribbon.moveTo(-70, y);
+        ribbon.bezierCurveTo(-120, y - 14, -120, y + 25, -151, y + 11 * Math.cos(phase + i * 0.3));
+        shape(c, ribbon, null, 7, color);
+      });
+    }
+    leg(c, false, true, phase, stride, bob, jump);
+    leg(c, true, true, far, stride, bob, jump);
     c.save();
     c.translate(0, bob);
     tail(c, p.swish + wind * 0.47 + p.lift * 0.4);
     c.restore();
-    leg(c, false, false, far, stride, bob);
-    leg(c, true, false, phase, stride, bob);
+    leg(c, false, false, far, stride, bob, jump);
+    leg(c, true, false, phase, stride, bob, jump);
     c.save();
     c.translate(0, bob);
     const coat = gradient(c, -120, -48, "#FFD07B", "#F1AA56", "#E89D50");
     // A single unbroken silhouette from rump to poll to chest. Leave the
     // outline open wherever the near legs and the jaw meet it.
-    shape(c, "M-66 -66 C-87 -98 -70 -122 -41 -116 Q-6 -108 10 -115 C23 -131 21 -158 56 -161 L71 -122 Q67 -109 68 -81 Q68 -73 65 -67 Q49 -73 35 -58 Q7 -46 -35 -58 Q-50 -73 -66 -66Z", coat);
-    shape(c, "M-66 -66 C-87 -98 -70 -122 -41 -116 Q-6 -108 10 -115 C23 -131 21 -158 56 -161 M68 -117 Q67 -109 68 -81 Q68 -73 65 -67 M35 -58 Q7 -46 -35 -58", null, 3.8);
+    const back = new Path2D("M-66 -66 C-87 -98 -70 -122 -41 -116 Q-6 -108 10 -115");
+    back.bezierCurveTo(23 + 18 * drink, -131 + 24 * drink, 21 + 40 * drink, -158 + 33 * drink,
+      56 + 35 * drink, -161 + 44 * drink);
+    const coatPath = new Path2D(back);
+    coatPath.lineTo(71 + 25 * drink, -122 + 40 * drink);
+    const chest = new Path2D("M35 -58 Q7 -46 -35 -58");
+    chest.moveTo(68 + 25 * drink, -117 + 42 * drink);
+    for (const path of [coatPath, chest]) {
+      path.quadraticCurveTo(67 + 21 * drink, -109 + 30 * drink, 68, -81);
+      path.quadraticCurveTo(68, -73, 65, -67);
+    }
+    coatPath.quadraticCurveTo(49, -73, 35, -58);
+    coatPath.quadraticCurveTo(7, -46, -35, -58);
+    coatPath.quadraticCurveTo(-50, -73, -66, -66);
+    shape(c, coatPath, coat);
+    shape(c, back, null, 3.8);
+    shape(c, chest, null, 3.8);
     shape(c, "M-37 -71 Q-28 -53 33 -64 Q8 -50 -32 -60Z", "#FFCD86");
     shape(c, "M-37 -88 Q-25 -78 -33 -54 Q-31 -76 -37 -88 M39 -85 Q27 -65 40 -55 Q31 -67 39 -85", "#B97244");
     shape(c, "M-67 -94 Q-60 -115 -35 -108 Q-57 -107 -67 -94Z", "#FFDD91");
@@ -263,14 +240,20 @@ const HorseArt = (() => {
     }
     if (rider) {
       saddle(c);
-      girl(c, -3 * stride * Math.sin(phase * 2), wind, p.girlBlink);
+      girl(c, -3 * stride * Math.sin(phase * 2), wind + 1.9 * jump, p.girlBlink);
     }
     c.save();
     c.translate(0, breath * 1.2);
     // Long, swept flaxen locks along the crest.
+    c.save();
+    c.translate(9, -115);
+    c.rotate(0.81 * drink);
+    c.scale(1 + 0.29 * drink, 1 + 0.13 * drink);
+    c.translate(-9, 115);
     shape(c, "M51 -157 Q25 -172 12 -144 C6 -131 14 -116 -4 -110 Q12 -103 18 -117 L15 -101 Q14 -92 8 -89 C29 -88 30 -107 33 -119 Q37 -108 33 -100 Q48 -106 44 -132 L55 -151Z",
       gradient(c, -160, -85, "#FFFBDF", "#FFEDBB", "#F3C681"), 3.4);
     shape(c, "M19 -102 C27 -116 13 -143 34 -150 M12 -119 Q17 -125 16 -138", null, 2.2, "#DFAC66");
+    c.restore();
     head(c, p, nod);
     if (p.carrot) {
       c.save();
@@ -424,13 +407,23 @@ const HorseArt = (() => {
     }
   }
 
-  function paint(c, width, height, horizon, riding) {
+  function paint(c, width, height, horizon, riding, rainbow) {
     c.save();
     const unit = horizon / 300;
     const w = width / unit;
     c.scale(unit, unit);
     hills(c, w, riding);
     if (riding) {
+      if (rainbow) {
+        const r = Math.min(w * 0.41, 185);
+        spectrum.forEach((color, i) => {
+          c.beginPath();
+          c.arc(w / 2, 220, r * (1 - i * 0.063), Math.PI, TAU);
+          c.strokeStyle = color;
+          c.lineWidth = r * 0.068;
+          c.stroke();
+        });
+      }
       for (const y of [214, 260]) {
         line(c, 0, y, w, y, "#AE775B", 25);
         line(c, 0, y - 3, w, y - 3, cream, 19);
@@ -539,10 +532,69 @@ const HorseArt = (() => {
     shape(c, "M-15 -6 C-20 -27 18 -28 15 -6", null, 3, "#FF8B8F");
   }
 
-  function prize(c) {
+  // Draw the muzzle between the water and the near edge of the trough.
+  function trough(c, sip, shine) {
+    oval(c, 0, 52, 61, 9, "rgba(80,42,37,.25)");
+    for (const x of [-39, 39]) line(c, x, 34, x, 48, ink, 15);
+    oval(c, 0, 0, 61, 20, "#F7BF73", 3.6);
+    oval(c, 0, 0, 55, 15, gradient(c, -15, 12, "#148CBE", "#56DEF5", "#B4FCFF"), 2.6);
+    shape(c, "M-40 -6 Q-30 -10 -13 -10 M30 6 L39 4 M-38 3 L-27 4", null, 3, "#E9FFFF");
+    if (sip) {
+      for (const r of [10, 26]) oval(c, 0, 0, r + 14 * sip, r * 0.24 + 3 * sip, "transparent", 2, "#F1FFFF");
+    }
+    star(c, 26, -9, 5 + 7 * shine, "white");
+    star(c, 39, -2, 2 + 3 * shine, "white");
+  }
+
+  function rim(c) {
+    shape(c, "M-61 0 C-61 23 61 23 61 0 L54 37 C52 58 -52 58 -54 37Z",
+      gradient(c, 6, 51, "#FBC56A", "#D68644", "#9D5441"), 3.6);
+    for (const x of [-46, -28, 28, 46]) {
+      line(c, x, 17 - Math.abs(x) * 0.11, x * 0.89, 50 - Math.abs(x) * 0.18, "#8C4B39", 2);
+    }
+    shape(c, "M-61 0 C-61 21 61 21 61 0 L60 9 C56 28 -56 28 -60 9Z M-56 29 C-53 46 53 46 56 29 L55 36 C51 54 -51 54 -55 36Z", "#A6C5CF", 2.7);
+    for (const x of [-49, 49]) oval(c, x, 12, 2, 2, ink);
+    oval(c, 0, 31, 17, 17, "#FFF4D4", 2.7);
+    shape(c, "M0 19 Q-17 39 0 42 Q17 39 0 19Z", "#3CC7F1", 2);
+    oval(c, -3, 32, 2, 3, "white");
+  }
+
+  function feature(c, kind) {
+    if (kind === "puddle") {
+      oval(c, 0, 2, 83, 30, "#80EAE9", 3, "#43898E");
+      oval(c, 0, -1, 76, 24, gradient(c, -25, 25, "#52B7D8", "#97F5F8"));
+      shape(c, "M-66 -5 L-54 -8 M-50 14 L-29 17 M45 12 L58 10 M49 -13 L62 -10", null, 3, "#FFF");
+      for (const x of [-76, -68, 73]) {
+        line(c, x, -11, x + 3, -27, "#426044", 3);
+        line(c, x + 3, -27, x + 4, -35, "#AD6645", 6);
+      }
+      return;
+    }
+    const finish = kind === "rainbow";
+    const d = finish ? 52 : 54;
+    for (const side of [-1, 1]) {
+      c.save();
+      c.scale(side, 1);
+      c.translate(d, 0);
+      oval(c, 0, 0, 17, 5, "rgba(58,52,57,.28)");
+      line(c, 0, -3, 0, -64, ink, 12);
+      line(c, 0, -3, 0, -64, cream, 7);
+      shape(c, "M0 -64 L30 -53 0 -42Z", finish ? "#C174DE" : "#FC6572", 3);
+      oval(c, 0, -67, 6, 6, gold, 2.8);
+      if (finish) star(c, 29, -29, 8, gold, 2);
+      c.restore();
+    }
+    if (!finish) {
+      line(c, -d, -26, d, -26, ink, 15);
+      line(c, -d, -26, d, -26, "#FFFBDF", 10);
+      for (let x = -45; x <= 45; x += 18) line(c, x - 1, -28, x + 2, -24, "#EC5258", 6);
+    }
+  }
+
+  function prize(c, rainbow) {
     shape(c, "M-18 9 L-29 41 -14 36 -6 47 1 21 10 46 18 36 31 41 19 9Z", "#E9516B", 3.5);
-    oval(c, 0, 0, 35, 35, "#38BABD", 4);
-    oval(c, 0, 0, 29, 29, "#2A919D", 2, "#85F5D8");
+    oval(c, 0, 0, 35, 35, rainbow ? gold : "#38BABD", 4);
+    oval(c, 0, 0, 29, 29, rainbow ? "#A457B7" : "#2A919D", 2, rainbow ? cream : "#85F5D8");
     star(c, 0, -1, 27, "#FFDF51", 2.8);
     line(c, -9, -6, -5, -8, "#FFF7C7", 3);
     for (const x of [-7, 7]) oval(c, x, 0, 2.5, 3.5, ink);
@@ -551,5 +603,5 @@ const HorseArt = (() => {
     star(c, -32, 17, 6, "#FFFBDC", 1.5);
   }
 
-  return { horse, paint, pile, tub, fork, brush, prize };
+  return { horse, paint, pile, tub, fork, brush, prize, feature, trough, rim };
 })();

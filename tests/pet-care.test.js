@@ -18,6 +18,25 @@ test("each new pet is a little hungry, so feeding comes first", () => {
   }
 });
 
+test("a horse saved before the trough keeps its progress and can drink after a ride", () => {
+  const old = PetCare.create("horse", T0);
+  delete old.needs.thirst;
+  delete old.caredAt.thirst;
+  old.best = 13;
+  const horse = PetCare.restore("horse", old, T0);
+  assert.equal(horse.best, 13);
+  assert.equal(horse.needs.thirst, PetCare.KINDS.horse.needs.thirst.start);
+  PetCare.relieve(horse, "hunger", 1, T0);
+  PetCare.add(horse, "thirst", 0.5);
+  assert.equal(PetCare.need(horse), "thirst");
+  assert.equal(PetCare.help("horse", "thirst"), "drink");
+  assert.ok(PetCare.relieve(horse, "thirst", 1, T0));
+  assert.equal(PetCare.restore("horse", horse, T0).needs.thirst, 0);
+  assert.ok(PetCare.looks(horse, T0).just.thirst);
+  PetCare.advance(horse, T0 + 3 * HOUR);
+  assert.ok(PetCare.looks(horse, T0 + 3 * HOUR).shows.thirst);
+});
+
 test("needs build up on their own at their own pace", () => {
   const puppy = PetCare.create("puppy", T0);
   PetCare.relieve(puppy, "hunger", 1, T0);
@@ -47,7 +66,7 @@ test("a puppy gets dirtier by the hour: some mud within the hour, a bath twice a
 
 test("one need shows at a time, most important first, with what helps", () => {
   const helps = {
-    horse: ["feed", "brush", "game"],
+    horse: ["feed", "drink", "brush", "game"],
     puppy: ["feed", "bath", "game"],
     turtle: ["feed", "sun", "stroke"],
     kittens: ["feed", "yarn", "stroke"],
