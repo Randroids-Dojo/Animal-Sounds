@@ -70,6 +70,10 @@ const BarnArt = (() => {
     }
     c.translate(35, -8 + p.sway * 2);
     c.rotate(p.sway * 0.05 - p.hop * 0.11);
+    pigHead(c, p, blush);
+  }
+
+  function pigHead(c, p, blush) {
     for (const s of [-1, 1]) {
       c.save();
       c.scale(s, 1);
@@ -107,6 +111,10 @@ const BarnArt = (() => {
     c.restore();
     c.translate(36, -21 + p.sway * 2);
     c.rotate(-p.swing * 0.24);
+    cowHead(c, p);
+  }
+
+  function cowHead(c, p) {
     for (const s of [-1, 1]) {
       c.save();
       c.scale(s, 1);
@@ -155,6 +163,10 @@ const BarnArt = (() => {
     shape(c, "M15 1 Q35 13 52 4 L52 14 Q42 19 31 18 L19 33 6 29 20 15Z", "#39B9B9", 3);
     c.translate(38, -19 + 2 * p.sway);
     c.rotate(0.06 + p.sway * 0.07);
+    sheepHead(c, p);
+  }
+
+  function sheepHead(c, p) {
     for (const sign of [-1, 1]) {
       c.save();
       c.scale(sign, 1);
@@ -213,11 +225,17 @@ const BarnArt = (() => {
     c.restore();
     c.translate(25, -19);
     c.rotate(p.swing * 0.16);
+    birdHead(c, p, feathers);
+  }
+
+  function birdHead(c, p, feathers) {
+    const duck = p.kind === "duck";
+    const chick = p.baby;
     if (!duck && !chick) {
       shape(c, "M-17 -23 Q-34 -41 -14 -39 C-18 -60 8 -58 5 -41 C21 -54 32 -30 13 -21Z", "#F34E55", 3.5);
       oval(c, 10, 28, 10, 13, "#EF5552", 3);
     } else shape(c, "M-15 -24 Q-27 -38 -9 -32 Q-9 -42 5 -31 L9 -24", feathers, 3);
-    oval(c, 0, 0, 32, 29, chick ? "#FFE06C" : white, 3.6);
+    oval(c, 0, 0, 32, 29, chick ? "#FFE06C" : duck ? milk : "#FFB048", 3.6);
     cheeks(c, -2, 16, p);
     c.translate(4, 9);
     if (p.mouth) oval(c, 0, 11, 10, 7, "#AC4B45", 2.7);
@@ -254,12 +272,15 @@ const BarnArt = (() => {
     } else if (p.kind === "duck") {
       littleBird(c, true, -58 + p.sway * 3, 27, p.hop, p.blink);
       littleBird(c, true, -14 + p.sway * 5, 42, p.hop, p.blink);
-      shape(c, "M-77 42 L-53 44 M-34 56 L-5 57 M18 41 Q31 45 53 40", null, 3, "#E0FDEA");
+      if (!p.indoors) shape(c, "M-77 42 L-53 44 M-34 56 L-5 57 M18 41 Q31 45 53 40", null, 3, "#E0FDEA");
     }
   }
 
   function animal(c, p) {
     c.save();
+    if (p.farm && (p.indoors || !["pig", "piglet", "duck"].includes(p.kind))) {
+      oval(c, -3, 47, 71, 11, "#59865B55");
+    }
     c.translate(0, -p.hop * 23 + p.dip * 15);
     c.rotate(p.tilt);
     c.scale(1, 1 + p.sway * 0.019 - p.dip * 0.18);
@@ -310,6 +331,69 @@ const BarnArt = (() => {
     shape(c, "M-42 -43 L-45 -35 -54 -34 -48 -28 -49 -19 -42 -23 -35 -19 -36 -28 -30 -34 -39 -35Z", yellow);
   }
 
+  // Coordinates relative to the middle of the double doors. Each stall
+  // has a window at the same height, on either side of the hayloft.
+  const stalls = [-350, -250, -150, 150, 250, 350];
+
+  function stable(c, open, full) {
+    const roof = "#456582";
+    shape(c, "M-410 67 V-57 H410 V67Z", gradient(c, -57, 67, "#C93939", "#F36546"), 5);
+    for (let x = -394; x < 400; x += 18) line(c, x, -52, x, 65, "#C83F38", 3);
+    shape(c, "M-427 -53 L-400 -85 H400 L427 -53Z", roof, 5);
+    for (let x = -390; x <= 390; x += 34) line(c, x, -80, x * 1.05, -58, "#658AA1", 4);
+    line(c, -412, -48, 412, -48, milk, 7);
+    line(c, -407, 64, 407, 64, milk, 5);
+    for (const x of stalls) {
+      c.save();
+      c.translate(x, 0);
+      shape(c, "M-41 34 V-20 Q-41 -40 -18 -40 H18 Q41 -40 41 -20 V34Z",
+        gradient(c, -40, 34, "#603042", "#B35A35"), 6, milk);
+      shape(c, "M-39 33 V21 L-24 25 -19 15 -7 25 5 19 13 26 31 16 28 24 39 21 V33Z", "#F7B742");
+      line(c, -42, 35, 42, 35, "#9A3E37", 10);
+      line(c, -42, 32, 42, 32, milk, 7);
+      c.restore();
+    }
+    // A taller gambrel roof, heart-shaped loft light and sliding doors.
+    shape(c, "M-100 69 V-58 L-73 -116 0 -145 73 -116 100 -58 V69Z", "#ED5343", 5);
+    shape(c, "M-95 -48 V63 H95 V-48 M-95 -54 L-63 -111 0 -133 63 -111 95 -54Z", null, 7, milk);
+    shape(c, "M-120 -55 L-82 -126 0 -158 82 -126 120 -55 105 -49 71 -114 0 -141 -71 -114 -105 -49Z", roof, 5);
+    shape(c, "M0 -71 C-62 -101 -19 -131 0 -109 C19 -131 62 -101 0 -71Z",
+      full ? "#FF7CA4" : yellow, 5, milk);
+    if (full) {
+      star(c, -51, -87, 13, yellow, 2);
+      star(c, 51, -87, 13, yellow, 2);
+    }
+    shape(c, "M-81 65 V-44 H81 V65Z", gradient(c, -44, 64, "#72323E", "#FFBA51", "#FFE989"), 6, milk);
+    for (const side of [-1, 1]) {
+      c.save();
+      c.scale(side, 1);
+      c.translate(open * 61, 0);
+      c.beginPath();
+      c.rect(-3, -47, 87 - open * 61, 114);
+      c.clip();
+      shape(c, "M0 -43 H80 V63 H0Z", "#C73639", 6, milk);
+      shape(c, "M4 -38 L76 57 M4 57 L76 -38", null, 5, milk);
+      oval(c, 11, 11, 5, 6, yellow, 3);
+      c.restore();
+    }
+  }
+
+  // The same faces as in the yard, peeking over the windowsills.
+  function peek(c, p, rise) {
+    c.save();
+    c.beginPath();
+    c.rect(-50, -60, 100, 88);
+    c.clip();
+    c.translate(0, 36 * (1 - rise) + p.sway * 1.5);
+    const scale = p.baby ? 0.72 : p.kind === "duck" || p.kind === "hen" ? 0.96 : 0.85;
+    c.scale(scale, scale);
+    if (p.kind === "cow") cowHead(c, p);
+    else if (p.kind === "sheep") sheepHead(c, p);
+    else if (p.kind === "pig" || p.baby) pigHead(c, p, p.baby ? "#FFBCB7" : "#FFA2A3");
+    else birdHead(c, p, milk);
+    c.restore();
+  }
+
   function orchard(c, x, y, s, rand) {
     c.save();
     c.translate(x, y);
@@ -322,7 +406,7 @@ const BarnArt = (() => {
     c.restore();
   }
 
-  function landscape(c, w, h, horizon) {
+  function landscape(c, w, h, horizon, concert = false) {
     const rand = seeded(114);
     c.lineCap = c.lineJoin = "round";
     c.fillStyle = gradient(c, 0, horizon, "#74D7F3", "#FFF2BE");
@@ -345,12 +429,15 @@ const BarnArt = (() => {
     }
     c.fillStyle = gradient(c, -29, (h - horizon) / unit, "#AEDE73", "#C0E77B", "#86CC72");
     c.fillRect(-side, -22, 2 * side, (h - horizon) / unit + 23);
-    c.save();
-    c.translate(-6, -17);
-    barn(c);
-    c.restore();
+    if (concert) {
+      c.save();
+      c.translate(-6, -17);
+      barn(c);
+      c.restore();
+    }
     for (const sign of [-1, 1]) {
       c.save();
+      if (!concert) c.translate(0, -8);
       c.scale(sign, 1);
       for (const y of [-26,-11]) {
         line(c, 46, y + 3, side, y + 3, "#B5804E", 8);
@@ -396,8 +483,76 @@ const BarnArt = (() => {
         c.translate(span / 2, 34);
         c.scale((span + 177) / 202, 1.35);
         pool(c, false);
-      } else if (kind !== "piglet") {
-        oval(c, -3, 47, 71, 11, "#59865B55");
+      }
+      c.restore();
+    }
+  }
+
+  // When everyone is home, look back through the open doors at the yard.
+  function inside(c, w, h, spots, horizon, s) {
+    const rand = seeded(42);
+    c.fillStyle = gradient(c, horizon, h, "#CD8044", "#F2B561", "#D78E51");
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = gradient(c, 0, horizon, "#83403A", "#AD553B", "#753C39");
+    c.fillRect(0, 0, w, horizon);
+    for (let x = 0; x <= w; x += 31*s) {
+      line(c, x, 0, x, horizon, "#743934", 2*s);
+      line(c, x + 3*s, 0, x + 3*s, horizon, "#C47243", 1.5*s);
+      oval(c, x + 12*s, rand()*horizon, 2*s, 6*s, "#70353588");
+    }
+    for (const y of [0.11, 0.96]) {
+      line(c, 0, horizon*y, w, horizon*y, "#5E3333", 18*s);
+      line(c, 0, horizon*y - s, w, horizon*y - s, "#9B5338", 11*s);
+    }
+    // An open pair of red, cross-braced doors frames the way back out.
+    c.save();
+    c.translate(w/2, horizon);
+    c.scale(s, s);
+    shape(c, "M-74 0 V-138 H74 V0Z", gradient(c, -135, 0, "#63D4F6", "#FFF0B9"), 8, milk);
+    oval(c, 29, -93, 20, 20, "#FFE15F", 4, "#FFF7B4");
+    shape(c, "M-73 -56 Q-17 -85 73 -41 V0 H-73Z", "#76B76C");
+    shape(c, "M-73 -38 Q14 -63 73 -59 V0 H-73Z", "#AADD65");
+    shape(c, "M-37 0 Q-45 -21 13 -31 Q31 -36 0 -45 Q71 -38 24 -24 Q-10 -14 36 0Z", "#FFE4A0");
+    for (const side of [-1, 1]) {
+      c.save();
+      c.scale(side, 1);
+      shape(c, "M75 -137 H136 V0 H75Z", "#E65441", 6, milk);
+      shape(c, "M77 -131 L134 -4 M134 -131 L77 -4", null, 5, milk);
+      oval(c, 87, -64, 5, 6, yellow, 3);
+      // Hay bales tied with twine.
+      for (let i = 0; i < 3; i++) {
+        c.save();
+        c.translate(178 + [0, 69, 26][i], i === 2 ? -50 : -14);
+        c.rotate(i === 2 ? 0.06 : -0.03);
+        shape(c, "M-33 14 V-15 Q-34 -21 -24 -21 H24 Q33 -22 33 -15 V18 H-33Z", yellow, 3);
+        shape(c, "M-27 -12 H11 M-21 6 L27 2 M-14 12 H21", null, 3, "#DD8D34");
+        shape(c, "M-18 -19 V17 M18 -19 V17", null, 4, "#AB6638");
+        c.restore();
+      }
+      c.restore();
+    }
+    c.restore();
+    // Warm string lights along the rafters and soft straw for each animal.
+    const count = Math.ceil(w / (38*s));
+    for (let i = 0; i < count; i++) {
+      const x = w * (i + 0.5) / count, y = horizon * 0.11;
+      oval(c, x, y, 11*s, 11*s, "#FFCB4955");
+      oval(c, x, y, 5*s, 6*s, "#FFF3A7", 1.5*s, "#B8672F");
+    }
+    for (let i = 0; i < 100; i++) {
+      const x = rand()*w, y = horizon + rand()*(h-horizon);
+      line(c, x, y, x + s*(4 + rand()*9), y + s*(rand()-0.5)*7, i%2 ? "#FCC976" : "#B6673999", 2*s);
+    }
+    for (const a of spots) {
+      c.save();
+      c.translate(a.x, a.y + 44*a.s);
+      c.scale(a.s, a.s);
+      oval(c, 0, 4, 93, 24, "#89472866");
+      oval(c, 0, 0, 92, 22, "#FFD367", 3, "#AE6231");
+      for (let i = 0; i < 46; i++) {
+        const t = i * 2.4, r = Math.sqrt(rand());
+        const x = 88*r*Math.cos(t), y = 21*r*Math.sin(t);
+        line(c, x-7, y, x+7, y-rand()*9, i%2 ? "#FFF0A0" : "#EE9E39", 3.5);
       }
       c.restore();
     }
@@ -407,7 +562,7 @@ const BarnArt = (() => {
   // change or resize. The singer, notes and words move independently.
   function stage(c, w, h, stage, verse) {
     const { x, y, s } = stage;
-    landscape(c, w, h, y + 1);
+    landscape(c, w, h, y + 1, true);
     c.save();
     c.translate(x, y);
     c.scale(s, s);
@@ -453,5 +608,5 @@ const BarnArt = (() => {
     if (queued) star(c, 31, -39, 17, yellow, 2.8);
   }
 
-  return { animal, clippers, locks, pasture, stage, medallion };
+  return { animal, clippers, locks, pasture, stable, stalls, peek, inside, stage, medallion };
 })();

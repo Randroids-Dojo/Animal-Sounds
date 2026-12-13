@@ -361,6 +361,13 @@ The videos come from this YouTube playlist:
   shear it. The wool grows back, and **Rain** brings it back immediately
   while washing the pigs. Tap the cow to ring the bell and fill the
   pail, the hen to lay an egg and hatch a chick, or the duck to dive.
+  - Drag any animal onto the red barn. Pull the sheep up to carry it,
+    or rub across its fleece to shear it. You can also tap an animal and
+    then the barn doors. Each animal peeks out of a different window.
+    Tap its face or drag it back to the yard to let it out.
+  - Bring all six inside to see them on their straw beds. Tap one to let
+    it out, or tap the sunny doorway to bring everyone back outside.
+    Their places survive a song, a rotation or a visit to another tab.
   - **Old MacDonald** starts with the last animal you played with. Tap
     the singer to hear its call. Pick an animal along the bottom to give
     it the next verse. Wait for the change, tap **Next** to skip ahead,
@@ -956,6 +963,9 @@ Test with the kiosk locked:
       three sips. Cover and scoop a pile. Tap **Ride**, collect five stars
       for a rainbow, then tap **Done** and check the best score on the saddle.
 - [ ] On **Barn**, splash both pigs, shear the sheep and tap **Rain**.
+      Drag the animals to the barn, including an upward pull on the sheep.
+      Tap a window to let one out. Bring all six in and tap the sunny
+      doorway to bring them back out.
       Start **Old MacDonald**, tap an animal, then **Next**. Check the
       new verse, leave during the song and listen for silence.
 - [ ] On **Kittens**, drag the ball of yarn about, over the bed and down in
@@ -1492,8 +1502,9 @@ steering a ride by tap and drag, turning the screen mid-ride, saving the
 best score, drinking at the trough and completing a five-star course.
 The layers check covers the horse's muzzle and legs at the trough and all
 five bites of cat food inside the bowl in both tablet orientations.
-Run `ONLY=barn,song node tests/browser-pets.cjs` for the animals, shearing
-by swipe or tap, real verse playback, word timing, interruptions and replay.
+Run `ONLY=barn,stalls,song node tests/browser-pets.cjs` for the animals,
+shearing by swipe or tap, carrying animals in and out, the full barn,
+real verse playback, word timing, interruptions and replay.
 Run `node tests/browser-pets.cjs` to play the Turtle, Puppy, Kittens, Horse and Barn tabs
 with real touches: each scene fits phones down to 320 px, the tablet and both
 sideways, clear of the grip band, with nothing scrolling; the puppy hops,
