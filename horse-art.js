@@ -120,12 +120,12 @@ const HorseArt = (() => {
     c.restore();
   }
 
-  function head(c, pose, nod) {
+  function head(c, pose) {
     // The cheek and jaw overlap the neck. Ears rotate independently.
     const { ears, blink, chew, rider } = pose;
     c.save();
     c.translate(61 + 35 * pose.drink, -134 + 44 * pose.drink);
-    c.rotate(nod);
+    c.rotate(headAngle(pose));
     ear(c, 12, -23, ears === "rest" ? -1 : 0.46, true);
     shape(c, "M-27 -1 C-24 -41 22 -48 38 -17 Q44 -5 54 5 C82 37 49 61 17 39 Q6 29 -7 27 Q-29 23 -27 -1Z",
       gradient(c, -33, 44, "#FFD189", "#F4AC59", "#D88B4C"), 3.8);
@@ -175,13 +175,16 @@ const HorseArt = (() => {
 
   const spectrum = ["#FF8388", "#FFAA59", "#FFDC68", "#78E3AD", "#60C5FF", "#BE98EC"];
 
+  function headAngle(p) {
+    return p.breath * 0.024 + Math.sin(p.phase * 2) * p.stride * (1 - p.jump) * 0.055 + p.dip * 0.32 - p.lift * 0.16
+      + p.drink * (0.55 + Math.sin(p.sip * TAU) * 0.065) - p.jump * 0.11;
+  }
+
   function horse(c, p) {
     const { phase, rider, breath, chew, jump, drink } = p;
     const stride = p.stride * (1 - jump);
     const bob = -(Math.sin(phase) ** 2) * stride * 5;
     const wind = stride * (0.84 + Math.cos(phase * 2) * 0.16) + jump;
-    const nod = breath * 0.024 + Math.sin(phase * 2) * stride * 0.055 + p.dip * 0.32 - p.lift * 0.16
-      + drink * (0.55 + Math.sin(p.sip * TAU) * 0.065) - jump * 0.11;
     const far = phase + Math.PI;
     if (p.rainbow) {
       spectrum.forEach((color, i) => {
@@ -254,16 +257,18 @@ const HorseArt = (() => {
       gradient(c, -160, -85, "#FFFBDF", "#FFEDBB", "#F3C681"), 3.4);
     shape(c, "M19 -102 C27 -116 13 -143 34 -150 M12 -119 Q17 -125 16 -138", null, 2.2, "#DFAC66");
     c.restore();
-    head(c, p, nod);
+    // During a drink the head has its own layer above the water.
+    if (!drink) head(c, p);
     if (p.carrot) {
       c.save();
       c.translate(61, -134);
-      c.rotate(nod);
+      c.rotate(headAngle(p));
       c.translate(40, 33 + 2 * chew);
       carrot(c, p.carrot);
       c.restore();
     }
     if (rider) {
+      const nod = headAngle(p);
       const endX = 61 + 18 * Math.cos(nod) - 31 * Math.sin(nod);
       const endY = -134 + 18 * Math.sin(nod) + 31 * Math.cos(nod);
       const reins = new Path2D();
@@ -603,5 +608,5 @@ const HorseArt = (() => {
     star(c, -32, 17, 6, "#FFFBDC", 1.5);
   }
 
-  return { horse, paint, pile, tub, fork, brush, prize, feature, trough, rim };
+  return { horse, head, paint, pile, tub, fork, brush, prize, feature, trough, rim };
 })();

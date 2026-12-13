@@ -19,7 +19,7 @@ const Horse = (() => {
     const pony = { x: 0, y: 0, face: 1, phase: 0, moving: false };
     let kit, care, look, geo, stallLabel;
     let shadow, body, bucket, rake, brush, prize, piles;
-    let water, rim, obstacle, stars;
+    let water, drinkingHead, rim, obstacle, stars;
     let tended = 0;
     let saved = 0;
     let nextWalk = 0;
@@ -599,6 +599,7 @@ const Horse = (() => {
       brush.size(75 * scale + 4, 71 * scale + 4);
       bucket.size(90 * prop + 4, 83 * prop + 4);
       for (const part of [water, rim]) part.size(133 * prop + 4, 91 * prop + 4, 66 * prop + 2, 28 * prop + 2);
+      drinkingHead.size(164 * scale + 4, 213 * scale + 4, 2, 208 * scale + 2);
       obstacle.size(186 * prop + 4, 120 * prop + 4, 93 * prop + 2, 80 * prop + 2);
       rake.size(174 * prop + 4, 150 * prop + 4, 87 * prop + 2, 109 * prop + 2);
       for (const sprite of piles) sprite.size(83 * prop + 4, 62 * prop + 4);
@@ -637,15 +638,28 @@ const Horse = (() => {
     function drawHorse(p) {
       const s = size();
       const { x, y, face } = pony;
-      const quick = [face, p.rider, p.blink, p.girlBlink, p.stride, p.ears, p.carrot, p.rainbow, p.jump > 0].join("/");
+      const overWater = p.drink > 0;
+      const quick = [face, p.rider, p.blink, p.girlBlink, p.stride, p.ears, p.carrot, p.rainbow, p.jump > 0, overWater].join("/");
       const key = [quick, q(s, 500), q(p.phase, 30), q(p.breath, 6), q(p.swish, 85), q(p.dip, 30),
         q(p.lift, 20), q(p.chew, 5), q(p.flick, 25), q(p.dust, 30), q(p.drink, 40), q(p.sip, 10), q(p.jump, 32)].join("/");
-      body.draw(key, (c) => {
+      const redrawn = body.draw(key, (c) => {
         c.scale(s * face, s);
         HorseArt.horse(c, p);
       }, MOTION_GAP, quick);
       const height = p.jump * Math.min(s * (kit.reducedMotion() ? 24 : 64), y - 222 * s - 5);
       body.place(x, y - height, 20);
+      // The whole horse walks behind the trough. Only the lowered head
+      // reaches over its far side, between the water and the front lip.
+      drinkingHead.show(overWater);
+      if (overWater) {
+        // Follow the body's redraw clock so the jaw and neck move together.
+        if (redrawn) drinkingHead.draw(key, (c) => {
+          c.scale(s, s);
+          c.translate(0, p.breath * 1.2);
+          HorseArt.head(c, p);
+        });
+        drinkingHead.place(x, y, 24);
+      }
       shadow.draw(`${q(s, 500)}/${q(p.jump, 10)}`, (c) => {
         PetKit.ellipse(c, 0, 0, s * (93 - p.jump * 29), s * 13);
         c.fillStyle = "rgba(102,60,52,0.19)";
@@ -684,7 +698,7 @@ const Horse = (() => {
         HorseArt.trough(c, sip, shine);
       }, MOTION_GAP);
       rim.draw(prop, (c) => { c.scale(prop, prop); HorseArt.rim(c); });
-      water.place(trough.x, trough.y, 15);
+      water.place(trough.x, trough.y, 22);
       rim.place(trough.x, trough.y, 26);
       bucket.draw(prop, (c) => {
         c.scale(prop, prop);
@@ -787,6 +801,7 @@ const Horse = (() => {
         body = kit.sprite("palomino");
         bucket = kit.sprite("muck-tub");
         water = kit.sprite("water-trough");
+        drinkingHead = kit.sprite("drinking-head");
         rim = kit.sprite("trough-rim");
         obstacle = kit.sprite("course-feature");
         rake = kit.sprite("stall-fork");

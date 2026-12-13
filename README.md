@@ -1486,10 +1486,12 @@ six times. Each check is first shown its fault
 (movers painted into the page, the water redrawn, a scaled fish, slow frames).
 On the Pixel 8 Pro the same scene ran at about 60 fps; the tablet's frame rate
 is still unmeasured.
-Run `ONLY=horse,horse-fit,trail node tests/browser-pets.cjs` for horse care,
+Run `ONLY=horse,horse-fit,trail,layers node tests/browser-pets.cjs` for horse care,
 two-step cleaning by button, tap or fork, a reload with a covered pile,
 steering a ride by tap and drag, turning the screen mid-ride, saving the
 best score, drinking at the trough and completing a five-star course.
+The layers check covers the horse's muzzle and legs at the trough and all
+five bites of cat food inside the bowl in both tablet orientations.
 Run `ONLY=barn,song node tests/browser-pets.cjs` for the animals, shearing
 by swipe or tap, real verse playback, word timing, interruptions and replay.
 Run `node tests/browser-pets.cjs` to play the Turtle, Puppy, Kittens, Horse and Barn tabs

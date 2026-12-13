@@ -633,21 +633,35 @@ const Kittens = (() => {
   // The mother's bowl of cat food (food 0 to 1), w wide, its foot at y = 0.
   function drawBowl(ctx, w, food, line) {
     const h = w * 0.32;
-    for (let k = 0; k < Math.ceil(food * 5); k += 1) {
-      ellipse(ctx, (-0.24 + k * 0.12) * w, -h * 0.95 - (k % 2) * h * 0.12, w * 0.08, w * 0.06);
-      ink(ctx, k % 2 ? "#C9705A" : "#E0896B", line);
-    }
+    const top = -h * 0.75;
     ctx.beginPath();
-    ctx.moveTo(-w * 0.5, -h * 0.75);
-    ctx.lineTo(w * 0.5, -h * 0.75);
+    ctx.moveTo(-w * 0.5, top);
+    ctx.lineTo(w * 0.5, top);
     ctx.lineTo(w * 0.42, -h * 0.08);
     ctx.quadraticCurveTo(w * 0.4, 0, w * 0.32, 0);
     ctx.lineTo(-w * 0.32, 0);
     ctx.quadraticCurveTo(-w * 0.4, 0, -w * 0.42, -h * 0.08);
     ctx.closePath();
     ink(ctx, "#F48FB6", line);
-    ellipse(ctx, 0, -h * 0.75, w * 0.5, w * 0.1);
-    ink(ctx, "#F7B5CF", line);
+    ellipse(ctx, 0, top, w * 0.5, w * 0.135);
+    ink(ctx, "#FFC7DB", line);
+
+    // Keep both rows of kibble inside the opening, behind the front lip.
+    const opening = () => ellipse(ctx, 0, top, w * 0.425, w * 0.09);
+    opening();
+    ctx.fillStyle = "#993F63";
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    const bites = Math.ceil(food * 5);
+    for (const [x, y, bite] of [[-2, -1, 2], [0, -1, 1], [2, -1, 4], [-1, 1, 3], [1, 1, 5]]) {
+      if (bite > bites) continue;
+      ellipse(ctx, x * w * 0.123, top + y * w * 0.032, w * 0.099, w * 0.063);
+      ink(ctx, bite % 2 ? "#FFB35F" : "#E58744", line * 0.75);
+    }
+    ctx.restore();
+    opening();
+    ink(ctx, null, line * 0.75);
   }
 
   // A wicker basket w wide, its foot at y = 0: the inside (back) or the

@@ -54,6 +54,8 @@
 // - horse: feed, brush and stroke, cover with bedding before scooping,
 //   reload a covered pile, drag the fork, steer to stars and end a ride.
 // - trail: drink, jump, run the course and come home thirsty
+// - layers: the trough hides the horse's legs but not its drinking muzzle,
+//   and all five bites of cat food stay inside the bowl.
 // - barn: both pigs, shearing, the other animals and a rain shower
 // - song: real audio, word timing, verse choice, interruption and replay
 // - horse-fit: clean a full stall and ride a grown horse on small screens
@@ -112,7 +114,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,trail,barn,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,trail,layers,barn,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -517,6 +519,56 @@ async function checkTrail(browser) {
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("trail: manual and automatic drinks, interrupted walk, jumps, puddles and rainbow");
+}
+
+async function checkLayers(browser) {
+  for (const viewport of [KIOSK, { width: KIOSK.height, height: KIOSK.width }]) {
+    const t = await openPets(browser, viewport, "horse");
+    const s = await t.debug();
+    await t.tap(t.at(s, s.trough.x, s.trough.y));
+    await t.until("lowered head", (v) => v.pose.drink > 0.94);
+    const layers = () => t.page.evaluate(() => {
+      const sprites = document.querySelectorAll("#horse-screen .palomino, #horse-screen .water-trough, " +
+        "#horse-screen .drinking-head, #horse-screen .trough-rim");
+      return [...sprites].filter((c) => !c.hidden)
+        .sort((a, b) => a.style.zIndex - b.style.zIndex).map((c) => c.classList[1]);
+    });
+    assert.deepEqual(await layers(), ["palomino", "water-trough", "drinking-head", "trough-rim"]);
+    await t.assertArt("horse drinking");
+    await t.until("head raised", (v) => !v.job);
+    assert.deepEqual(await layers(), ["palomino", "water-trough", "trough-rim"]);
+    await t.assertArt("horse standing at the trough");
+
+    await t.open("kittens");
+    await t.tapButton('#kittens-screen [data-pet-action="feed"]');
+    let previous = Infinity;
+    for (let bites = 5; bites > 0; bites--) {
+      await t.until("cat food " + bites, (v) => v.bowl.shown && Math.ceil(v.bowl.food * 5) === bites);
+      const { food, outside } = await t.page.locator(".cat-bowl").evaluate((canvas) => {
+        const { width, height } = canvas;
+        const ctx = canvas.getContext("2d");
+        const pixels = ctx.getImageData(0, 0, width, height).data;
+        const w = petBoards.kittens.debug().bowl.w * ctx.getTransform().a;
+        let food = 0, outside = 0;
+        for (let i = 0; i < width * height; i++) {
+          // Orange kibble, including its antialiased edges against the pink bowl.
+          if (pixels[i*4+1] - pixels[i*4+2] < 30) continue;
+          food++;
+          const x = i % width + 0.5 - w * 0.6;
+          const y = Math.floor(i / width) + 0.5 - w * 0.26;
+          if (Math.hypot(x / (w * 0.425), y / (w * 0.09)) > 1) outside++;
+        }
+        return { food, outside };
+      });
+      assert.equal(outside, 0, "all kibble inside the opening");
+      assert.ok(food > 0 && food < previous, "a little less visible food with each bite");
+      previous = food;
+    }
+    await t.until("dinner finished", (v) => !v.bowl.shown);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }
+  console.log("layers: trough, muzzle and all five bites inside the cat bowl in both tablet orientations");
 }
 
 async function checkBarn(browser) {
@@ -3182,6 +3234,7 @@ async function checkPoops(browser) {
     if (runs("layout")) await checkLayout(browser);
     if (runs("horse")) await checkHorse(browser);
     if (runs("trail")) await checkTrail(browser);
+    if (runs("layers")) await checkLayers(browser);
     if (runs("barn")) await checkBarn(browser);
     if (runs("song")) await checkSong(browser);
     if (runs("horse-fit")) await checkHorseFit(browser);
