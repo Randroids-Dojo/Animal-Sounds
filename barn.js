@@ -51,7 +51,10 @@ const Barn = (() => {
       horizon = h * (wide ? 0.319 : 0.266);
       const sy = Math.min(w / 904, horizon / 248);
       const sx = Math.min(w / 904, sy * 1.3);
-      barn = { x: w / 2, y: horizon - 70 * sy, sx, sy, insideScale: Math.min(horizon / 172, w / 442) };
+      barn = { x: w / 2, y: horizon - 70 * sy, sx, sy, insideScale: Math.min(horizon / 172, w / 442),
+        // The Christmas tree seen through the doors from inside, in units of
+        // insideScale from the doorway's foot: clear of the sheep's hat.
+        tree: wide ? { x: 43, y: -14, h: 70 } : { x: -42, y: -14, h: 78 } };
       building.size(870 * sx + 4, 244 * sy + 4, 435 * sx + 2, 170 * sy + 2);
       // Keep the pigs together and the second pig small enough to
       // splosh alongside the first. The near animals stand a little lower.
@@ -504,7 +507,7 @@ const Barn = (() => {
       build, layout, update, hit, action, sleep, grab, carry, drop,
       paint(c, w, h) {
         if (song.active) song.paint(c, w, h);
-        else if (indoors) BarnArt.inside(c, w, h, animals, horizon, barn.insideScale);
+        else if (indoors) BarnArt.inside(c, w, h, animals, horizon, barn.insideScale, barn.tree);
         else BarnArt.pasture(c, w, h, animals, horizon, tree);
       },
       // Snow over the yard, or beyond the open doors. Santa waits for the song.
@@ -514,7 +517,7 @@ const Barn = (() => {
         if (!indoors) return { trees: [tree] };
         return {
           snow: { x: barn.x - 70 * s, y: horizon - 134 * s, w: 140 * s, h: 134 * s, scale: Math.min(1, s * 0.7), slow: 1.2 },
-          trees: [{ x: barn.x - 42 * s, y: horizon - 14 * s, h: 78 * s }],
+          trees: [{ x: barn.x + barn.tree.x * s, y: horizon + barn.tree.y * s, h: barn.tree.h * s, name: "outside the doors" }],
         };
       },
       quiet: () => song.active,

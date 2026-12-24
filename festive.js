@@ -1,8 +1,8 @@
 "use strict";
 
-// Christmas for the pets: snow falling, Santa flying by, and the trees,
-// presents, lights and hats that each scene paints for itself. Set ON to
-// false to put it all away: every scene then paints as it did before.
+// Christmas for the pets: snow falling, Santa flying by, presents to unwrap,
+// stockings to empty, and the trees, lights and hats that each scene paints for itself. Set ON
+// to false to put it all away: every scene then paints as it did before.
 //
 // Cheap to draw on the kiosk tablet, like the rest of the pets:
 // - Decorations are painted into each scene's backdrop, once per size.
@@ -10,6 +10,8 @@
 //   compositor. The tree lights are two small pictures that take turns.
 // - Santa is one picture on a compositor animation, with one timer between
 //   visits. Everything stops when its tab is left or the app dims.
+// - Each present and stocking is a small picture of its own, so opening one
+//   never repaints the scene.
 const Festive = (() => {
   const ON = true;
   // Seconds from opening a pet's tab to Santa's visit, between visits
@@ -19,6 +21,9 @@ const Festive = (() => {
   const EVERY = 45;
   const TRY_AGAIN = 3;
   const FLIGHT_MS = 8500;
+  // Seconds from unwrapping a present until a new one takes its place, and
+  // from emptying a stocking until it is full again.
+  const AGAIN = 30;
   const SAYS = ["Ho-ho-ho,", "Merry Christmas!"];
   const { TAU, clamp, lerp, seeded, blush } = PetKit;
   const { shape, oval, line, gradient, star } = PetArt;
@@ -98,21 +103,13 @@ const Festive = (() => {
     oval(c, x, y - h - w * 0.05, w * 0.08, w * 0.08, ribbon, width * 0.7, INK);
   }
 
-  // Presents across a span, like the ones under the tree.
-  const GIFTS = [
-    [-0.33, 0.03, 0.2, 0.17, "#6CAAFD", "#FFF6DA"], [0.33, 0.02, 0.18, 0.2, "#9C6ADE", GOLD],
-    [-0.13, 0.07, 0.22, 0.14, RED, GOLD], [0.13, 0.085, 0.17, 0.18, "#44BC97", RED],
-  ];
-  function presents(c, x, y, size, width = 2) {
-    for (const [dx, dy, w, h, color, ribbon] of GIFTS) present(c, x + dx * size, y + dy * size, w * size, h * size, color, ribbon, width);
-  }
-
   // Where a tree's lights are, for a tree 100 high.
   const TREE_BULBS = [[-23, -16], [-9, -12], [7, -13], [22, -17], [-17, -35], [-2, -31], [14, -36], [-9, -55], [7, -53], [0, -70]];
   const TIERS = [[-50, -9, 33], [-70, -30, 26], [-88, -51, 18]];
 
-  // A Christmas tree with presents under it. indoors: in a pot, no snow.
-  function tree(c, x, y, height, { indoors = false, gifts = true } = {}) {
+  // A Christmas tree. indoors: in a pot, no snow. The presents under it are
+  // not painted here: they can be unwrapped (see dress).
+  function tree(c, x, y, height, { indoors = false } = {}) {
     const width = clamp(height * 0.014, 1.3, 2.8) * 100 / height;
     c.save();
     c.translate(x, y);
@@ -142,7 +139,6 @@ const Festive = (() => {
     blush(c, 0, -90, 19, 19, "255, 226, 120", 0.7);
     star(c, 0, -90, 9, "#FFDF51", width, INK);
     c.restore();
-    if (gifts) presents(c, x, y, height * 0.78, clamp(height * 0.012, 1.2, 2.4));
   }
 
   function wreath(c, x, y, r, width = 1.5) {
@@ -172,15 +168,30 @@ const Festive = (() => {
     c.restore();
   }
 
-  // Hanging from (x, y), its top middle.
-  function stocking(c, x, y, size, color, width) {
+  // Hanging from (x, y), its top middle, with the face of the cat it is for
+  // in its fur's and eyes' colors. full: what is in it sticks out.
+  function stocking(c, x, y, size, color, width, { fur, eye = INK, full = false } = {}) {
     c.save();
     c.translate(x, y);
     c.scale(size / 40, size / 40);
-    c.lineJoin = "round";
+    c.lineJoin = c.lineCap = "round";
+    // (The outline is given in the stage's own size.)
+    width *= 40 / size;
+    if (full) {
+      candyCane(c, -4.5, 12, 27, -0.22);
+      c.save();
+      c.rotate(0.16);
+      present(c, 5.5, 8, 11, 15, "#9C6ADE", GOLD, width * 0.8);
+      c.restore();
+    }
     shape(c, "M-8 4H9V22Q10 27 18 29Q25 32 21 38Q14 42 0 39Q-9 37 -8 26Z", color, width, INK);
     shape(c, "M9 28Q15 28 19 30Q24 33 20 38Q15 40 11 39Q14 33 9 28Z", SNOW);
     shape(c, "M-11 0H12V8H-11Z", SNOW, width, INK);
+    if (fur) {
+      shape(c, "M-5.4 17.5L-5 11.4L-1.6 13.6H2.6L6 11.4L6.4 17.5Q6.4 23 0.5 23Q-5.4 23 -5.4 17.5Z", fur, width * 0.8, INK);
+      for (const side of [-1, 1]) oval(c, 0.5 + side * 2.4, 17.6, 0.8, 1.1, eye);
+      oval(c, 0.5, 19.8, 0.9, 0.6, "#F28CA0");
+    }
     c.restore();
   }
 
@@ -240,7 +251,48 @@ const Festive = (() => {
     c.restore();
   }
 
-  // ---------- Snow and Santa, over a stage ----------
+  // ---------- What the presents are and what is in them ----------
+
+  // Where they stand under a tree 1 high, the back ones first: across, down,
+  // width and height.
+  const GIFTS = [[-0.257, 0.023, 0.156, 0.133], [0.257, 0.016, 0.14, 0.156], [-0.101, 0.055, 0.172, 0.109], [0.101, 0.066, 0.133, 0.14]];
+  // The same four stacked two and two on its left, where something stands in
+  // front of its right.
+  const STACKED = [[-0.262, 0.04, 0.156, 0.133], [-0.266, -0.112, 0.14, 0.14], [-0.085, 0.055, 0.172, 0.109], [-0.09, -0.072, 0.133, 0.125]];
+  // Paper and ribbon.
+  const PAPERS = [
+    ["#6CAAFD", "#FFF6DA"], ["#9C6ADE", GOLD], [RED, GOLD], ["#44BC97", RED],
+    ["#F27BB0", "#FFF6DA"], [GOLD, RED], ["#FD8A42", "#FFF6DA"],
+  ];
+  // Pictures from the Alphabet, each with its recording.
+  const fromAlphabet = (name) => {
+    const file = name.toLowerCase().replace(" ", "-");
+    return { name, image: `images/alphabet/${file}.svg`, audio: `audio/alphabet/${file[0]}-${file}-us.mp3`, text: `${name[0]} is for ${name}` };
+  };
+  // Toys in the presents, some of them the robots.
+  const TOYS = [
+    ...["Ball", "Bear", "Car", "Drum", "Duck", "Fire Truck", "Guitar", "Jigsaw Puzzle", "Kite", "Rocket", "Train", "Unicorn", "Xylophone", "Yo-yo"].map(fromAlphabet),
+    ...["Robot", "Robot Dog", "Robot Cat", "Robot Dinosaur"].map((name) => {
+      const file = name.toLowerCase().replace(" ", "-");
+      return { name, image: `images/robots/${file}.svg`, audio: `audio/${file}.mp3`, text: name };
+    }),
+  ];
+  // Little things in the stockings: treats, and a cat's favorites.
+  const TREATS = ["Apple", "Doughnut", "Fish", "Heart", "Kiwi", "Lollipop", "Mouse", "Orange", "Pear", "Star", "Strawberry", "Watch", "Yarn"].map(fromAlphabet);
+
+  // Every toy comes up once before any comes again, whichever tree it is
+  // under, and one tree never has two the same. The stockings' treats too.
+  const decks = new Map([[TOYS, []], [TREATS, []]]);
+  function nextToy(pile, from) {
+    const deck = decks.get(from);
+    if (deck.length < GIFTS.length + 1) {
+      const more = [...from];
+      while (more.length) deck.push(...more.splice(Math.floor(Math.random() * more.length), 1));
+    }
+    return deck.splice(deck.findIndex((toy) => !pile.some((gift) => gift.toy === toy)), 1)[0];
+  }
+
+  // ---------- Snow, Santa, presents and stockings, over a stage ----------
 
   const tiles = new Map();
   // A square of flakes that repeats in both directions without a seam.
@@ -293,9 +345,11 @@ const Festive = (() => {
 
   // root: the stage. after: its backdrop; the snow outside a window and the
   // tree lights go straight after it, behind the animals. busy(): not now,
-  // Santa. jingle(): plays his bells and returns their source.
-  function dress(root, { after, busy = () => false, reducedMotion = () => false, jingle = () => null }) {
-    if (!ON) return { set() {}, start() {}, stop() {}, visit() {}, leave() {}, debug: () => null };
+  // Santa. sound.jingle(): plays his bells and returns their source.
+  // sound.unwrap(): paper tearing. sound.stocking(): one being emptied.
+  // say({ text, audio }): what a toy is.
+  function dress(root, { after, busy = () => false, reducedMotion = () => false, sound = {}, say = () => {} }) {
+    if (!ON) return { set() {}, start() {}, stop() {}, visit() {}, leave() {}, giftAt: () => null, unwrap() {}, debug: () => null };
     const behind = element("div", "festive festive-behind", null);
     behind.setAttribute("aria-hidden", "true");
     after.after(behind);
@@ -317,11 +371,20 @@ const Festive = (() => {
     let bells = null;
     let active = false;
     let flights = 0;
+    // The presents under each of the scene's trees, by the tree's name, and
+    // its stockings, kept while the scene repaints: { paper, toy, openedAt
+    // (null: wrapped) }, and where they are now. gifts: the ones on the stage.
+    const piles = new Map();
+    let gifts = [];
+    let renewal = null;
 
     // What a scene asks for: snow over all of it, or in a part of it, behind
     // the animals ({ x, y, w, h }: a window, say, with its bars drawn over
-    // the snow by over(c)); and where its trees are.
-    function set({ snow: where = {}, trees = [] } = {}) {
+    // the snow by over(c)); where its trees are ({ x, y, h, name, stacked }:
+    // a name if the scene has more than one, each with its own presents;
+    // stacked if its right side is hidden); and its stockings
+    // ({ x, y, size, color, fur, eye }, as stocking() draws them).
+    function set({ snow: where = {}, trees = [], stockings = [] } = {}) {
       area = where && { x: 0, y: 0, w: root.clientWidth, h: root.clientHeight, scale: 1, ...where };
       snow.hidden = !area;
       if (area) {
@@ -335,9 +398,12 @@ const Festive = (() => {
           sheet.style.setProperty("--tile", `${Math.round(tile.side * area.scale)}px`);
         });
       }
-      behind.querySelectorAll(".tree-lights, .festive-over").forEach((one) => one.remove());
+      settle();
+      root.querySelectorAll(".tree-lights, .festive-over, .gift, .stocking, .toy").forEach((one) => one.remove());
       if (where?.over) behind.append(still(area, "festive-over", where.over));
       trees.forEach((one) => behind.append(twinkle(one)));
+      gifts = [...trees.flatMap(layPile), ...hang(stockings)];
+      renew();
       if (busy()) leave();
     }
 
@@ -371,6 +437,254 @@ const Festive = (() => {
       }
       return box;
     }
+
+    // ---------- The presents and the stockings ----------
+
+    function pileOf(name, count, from) {
+      if (!piles.has(name)) {
+        const pile = [];
+        for (let i = 0; i < count; i++) pile.push({ pile, from, paper: i, toy: nextToy(pile, from), openedAt: null, shake: null, pop: null, naming: null });
+        piles.set(name, pile);
+      }
+      return piles.get(name);
+    }
+
+    // Each present's middle, foot and size; and out: where its toy's own foot
+    // is once it is open, and how big the toy is there.
+    function layPile({ x, y, h, name = "tree", stacked = false }) {
+      return pileOf(name, GIFTS.length, TOYS).map((gift, i) => {
+        const [dx, dy, share, tall] = (stacked ? STACKED : GIFTS)[i];
+        const w = share * h;
+        Object.assign(gift, { x: x + dx * h, y: y + dy * h, w, h: tall * h, line: clamp(h * 0.012, 1.2, 2.4), turn: i });
+        gift.out = { x: gift.x, y: gift.y + w * 0.2, size: w * 1.6 };
+        behind.append(...layGift(gift));
+        return gift;
+      });
+    }
+
+    // A stocking is a present that hangs: sock is where and how. Its treat
+    // peeks out of its top.
+    function hang(stockings) {
+      if (!stockings.length) return [];
+      return pileOf("stockings", stockings.length, TREATS).map((gift, i) => {
+        const { x, y, size } = gift.sock = stockings[i];
+        Object.assign(gift, { x: x + size * 0.125, y: y + size * 1.05, w: size * 0.8, h: size * 1.05, line: clamp(size * 0.03, 1.2, 2.4), turn: i + 0.5 });
+        gift.out = { x: x + size * 0.01, y: y + size * 0.27, size: size * 0.72 };
+        behind.append(...layGift(gift));
+        return gift;
+      });
+    }
+
+    // Its wrapped picture, and the toy, loaded and waiting. A stocking has an
+    // empty picture too, in front of what peeks out of it.
+    function layGift(gift) {
+      const { x, y, w, h, sock, out } = gift;
+      if (sock) {
+        const { size } = sock;
+        const box = { x: sock.x - size * 0.5, y: sock.y - size * 0.6, w: size * 1.2, h: size * 1.75 };
+        const [empty, full] = [false, true].map((full) => {
+          const one = still(box, full ? "gift" : "stocking", (c) => stocking(c, sock.x, sock.y, size, sock.color, gift.line, { ...sock, full }));
+          // It swings from where it hangs.
+          one.style.transformOrigin = `${size * 0.5}px ${size * 0.6}px`;
+          return one;
+        });
+        gift.wrapped = full;
+        gift.empty = empty;
+      } else {
+        gift.wrapped = still({ x: x - w * 0.62, y: y - h - w * 0.36, w: w * 1.24, h: h + w * 0.36 + gift.line }, "gift", (c) => {
+          c.lineJoin = c.lineCap = "round";
+          present(c, x, y, w, h, ...PAPERS[gift.paper], gift.line);
+        });
+      }
+      gift.wrapped.style.setProperty("--turn", gift.turn);
+      wrap(gift, gift.openedAt === null);
+      // As big as it gets when it pops out, and small under the tree.
+      const big = Math.round(clamp(Math.min(root.clientWidth, root.clientHeight) * 0.34, 90, 190));
+      const toy = element("img", "toy", null);
+      toy.alt = "";
+      toy.src = gift.toy.image;
+      toy.hidden = gift.openedAt === null;
+      Object.assign(toy.style, { left: `${x - big / 2}px`, top: `${y - big}px`, width: `${big}px`, height: `${big}px` });
+      gift.shown = toy;
+      gift.big = big;
+      // (The pictures have a margin all round.)
+      gift.rest = `translate(${(out.x - x).toFixed(1)}px, ${(out.y - y).toFixed(1)}px) scale(${(out.size / big).toFixed(3)})`;
+      toy.style.transform = gift.rest;
+      return sock ? [toy, gift.empty, gift.wrapped] : [gift.wrapped, toy];
+    }
+
+    // Shows it wrapped (a stocking: full) or not.
+    function wrap({ wrapped, empty }, on) {
+      wrapped.hidden = !on;
+      if (empty) empty.hidden = on;
+    }
+
+    // The present a finger at (x, y) is on, or the wrapped one it is just
+    // beside: they are small on a phone. contested: the finger is also on
+    // something of the scene's, so it must be closer.
+    function giftAt(x, y, contested = false) {
+      let best = null;
+      let least = Infinity;
+      for (const gift of gifts) {
+        const { w, h, openedAt, sock } = gift;
+        const off = Math.hypot(Math.max(0, Math.abs(x - gift.x) - w / 2), Math.max(0, gift.y - h - w * 0.22 - y, y - gift.y));
+        // (Beside a stocking there is only wall.)
+        const reach = openedAt !== null && !sock ? 3 : contested ? clamp(w * 0.6, 3, 12) : clamp((52 - w) / 2, 8, 18);
+        if (off > reach) continue;
+        // A wrapped one before the toy next to it; the front one of two.
+        const order = off + (openedAt === null ? 0 : 4);
+        if (order <= least) {
+          best = gift;
+          least = order;
+        }
+      }
+      return best;
+    }
+
+    // Tears it open: the paper flies off, and the toy pops up big, says what
+    // it is and settles down where the present was, or in the top of its
+    // stocking. A toy already out pops up again.
+    function unwrap(gift) {
+      if (!active || gift.pop) return;
+      const calm = reducedMotion();
+      let delay = 0;
+      if (gift.openedAt === null) {
+        gift.openedAt = performance.now();
+        (gift.sock ? sound.stocking : sound.unwrap)?.();
+        if (calm) wrap(gift, false);
+        else {
+          delay = 240;
+          const { wrapped } = gift;
+          gift.shake = wrapped.animate([0, -9, 9, -7, 6, 0].map((angle, k) => ({ transform: `rotate(${angle}deg) scale(${1 + k * 0.05}, ${1 + (k % 2) * 0.12})` })), { duration: delay });
+          gift.shake.onfinish = () => {
+            wrap(gift, false);
+            tear(gift);
+            gift.empty?.animate([0, 13, -9, 6, -3, 0].map((angle) => ({ transform: `rotate(${angle}deg)`, easing: "ease-in-out" })), { duration: 1300 });
+          };
+        }
+        renew();
+      }
+      // The ones still up make way.
+      gifts.forEach((other) => { if (other.pop) other.pop.playbackRate = 4; });
+      const { shown, big } = gift;
+      shown.hidden = false;
+      front.append(shown);
+      const { clientWidth: W } = root;
+      // (With room for its wobble.)
+      const side = Math.min(W / 2, big * 0.62);
+      const foot = Math.max(gift.y - gift.h * 1.2, big * 1.08);
+      let middle = gift.x;
+      if (gift.sock) {
+        // Above the stockings, out of the corner where the game's button is;
+        // or beside them, if they hang too high.
+        const row = Math.min(...gifts.filter((other) => other.sock).map((other) => other.x - other.w / 2));
+        middle = foot <= gift.y - gift.h ? Math.min(gift.x, W / 2) : row - big * 0.5;
+      }
+      const across = clamp(middle, side, W - side) - gift.x;
+      const up = foot - gift.y;
+      const at = (scale, angle = 0) => `translate(${across.toFixed(1)}px, ${up.toFixed(1)}px) scale(${scale}) rotate(${angle}deg)`;
+      gift.pop = shown.animate(calm ? [
+        { opacity: 0, transform: at(1) }, { opacity: 1, transform: at(1), offset: 0.12 },
+        { opacity: 1, transform: at(1), offset: 0.88 }, { opacity: 0, transform: at(1) },
+      ] : [
+        { opacity: delay ? 0 : 1, transform: gift.rest, easing: "cubic-bezier(0.2, 0.8, 0.4, 1)" },
+        { opacity: 1, transform: at(1.12), offset: 0.14, easing: "ease-in-out" },
+        { transform: at(1, -7), offset: 0.26, easing: "ease-in-out" },
+        { transform: at(1, 7), offset: 0.42, easing: "ease-in-out" },
+        { transform: at(1, -5), offset: 0.58, easing: "ease-in-out" },
+        { opacity: 1, transform: at(1), offset: 0.74, easing: "ease-in" },
+        { opacity: 1, transform: gift.rest },
+      ], { duration: 2300, delay, fill: "backwards" });
+      gift.pop.onfinish = () => rest(gift);
+      gift.naming = setTimeout(() => say({ text: gift.toy.text, audio: gift.toy.audio }), delay + 160);
+    }
+
+    // Scraps of its paper and ribbon; or sweets, out of a stocking's top.
+    function tear({ x, y, w, h, paper, sock }) {
+      const from = sock || { x, y: y - h / 2 };
+      for (let i = 0; i < 8; i++) {
+        const scrap = element("i", "scrap", front);
+        const size = clamp(w * 0.34, 7, 16);
+        const angle = (i + 0.5) * TAU / 8;
+        const far = Math.max(w, 26) * (1.1 + (i % 3) * 0.35);
+        Object.assign(scrap.style, { left: `${from.x - size / 2}px`, top: `${from.y - size / 2}px`, width: `${size}px`, height: `${size * (i % 2 && !sock ? 0.6 : 1)}px`, background: sock ? BULBS[i % BULBS.length] : PAPERS[paper][i % 3 === 2 ? 1 : 0] });
+        scrap.classList.toggle("sweet", Boolean(sock));
+        const to = (share, drop) => `translate(${(Math.cos(angle) * far * share).toFixed(1)}px, ${(Math.sin(angle) * far * share + drop).toFixed(1)}px) rotate(${Math.round(share * (i % 2 ? 260 : -220))}deg)`;
+        const fly = scrap.animate([
+          { transform: to(0.1, 0), easing: "cubic-bezier(0.1, 0.7, 0.5, 1)" },
+          { opacity: 1, transform: to(0.9, -far * 0.4), offset: 0.45, easing: "ease-in" },
+          { opacity: 0, transform: to(1.15, far * 0.5) },
+        ], { duration: 750 + i * 25 });
+        fly.onfinish = fly.oncancel = () => scrap.remove();
+      }
+    }
+
+    // The toy is down under the tree, or in its stocking.
+    function rest(gift) {
+      clearTimeout(gift.naming);
+      if (!gift.pop) return;
+      gift.shake?.cancel();
+      gift.pop.onfinish = null;
+      gift.pop.cancel();
+      gift.pop = null;
+      wrap(gift, false);
+      if (gift.sock) gift.empty.before(gift.shown);
+      else gift.wrapped.after(gift.shown);
+    }
+
+    // Whatever is being opened is open: the tab was left, or the scene has
+    // changed.
+    function settle() {
+      gifts.forEach(rest);
+      front.querySelectorAll(".scrap").forEach((one) => one.remove());
+    }
+
+    // A new present for each toy that has been out long enough, and a timer
+    // for the next.
+    function renew() {
+      clearTimeout(renewal);
+      if (!active) return;
+      let next = Infinity;
+      for (const gift of gifts) {
+        if (gift.openedAt === null) continue;
+        const left = gift.openedAt + AGAIN * 1000 - performance.now();
+        if (left > 0 || gift.pop) next = Math.min(next, Math.max(left, 500));
+        else rewrap(gift);
+      }
+      if (next < Infinity) renewal = setTimeout(renew, next);
+    }
+
+    function rewrap(gift) {
+      const { pile, shown, from, sock } = gift;
+      const papers = PAPERS.map((_, i) => i).filter((i) => !pile.some((other) => other.paper === i));
+      gift.paper = papers[Math.floor(Math.random() * papers.length)];
+      gift.toy = nextToy(pile, from);
+      gift.openedAt = null;
+      const old = gift.wrapped;
+      gift.empty?.remove();
+      old.replaceWith(...layGift(gift));
+      if (reducedMotion()) {
+        shown.remove();
+        return;
+      }
+      const go = shown.animate([{ transform: gift.rest }, { opacity: 0, transform: `${gift.rest} scale(0.2)` }], { duration: 260, easing: "ease-in" });
+      go.onfinish = go.oncancel = () => shown.remove();
+      // It drops in, and bounces; or the stocking swings with its new weight.
+      gift.wrapped.animate(sock ? [
+        { transform: "scale(0.9, 0.8)", easing: "ease-out" },
+        { transform: "scale(1.04, 1.14) rotate(-9deg)", offset: 0.3 },
+        { transform: "scale(1, 0.97) rotate(7deg)", offset: 0.6 },
+        { transform: "none" },
+      ] : [
+        { opacity: 0, transform: `translateY(${-gift.h * 3}px)`, easing: "ease-in" },
+        { opacity: 1, transform: "none", offset: 0.45, easing: "ease-out" },
+        { transform: `translateY(${-gift.h * 0.5}px)`, offset: 0.65, easing: "ease-in" },
+        { transform: "scale(1.12, 0.86)", offset: 0.82 },
+        { transform: "none" },
+      ], { duration: 700, delay: 160, fill: "backwards" });
+    }
+
+    // ---------- Santa ----------
 
     function wait(seconds) {
       clearTimeout(timer);
@@ -409,7 +723,7 @@ const Festive = (() => {
       ];
       flight = santa.animate(frames, { duration: FLIGHT_MS });
       flight.onfinish = leave;
-      bells = jingle();
+      bells = sound.jingle?.();
     }
 
     // He is gone, and his bells with him: at the end of his flight, or early
@@ -429,23 +743,36 @@ const Festive = (() => {
       set,
       visit,
       leave,
+      giftAt,
+      unwrap,
       start() {
         active = true;
         [behind, front].forEach((one) => one.classList.add("lively"));
         const since = (performance.now() - lastFlight) / 1000;
         wait(Math.max(FIRST_AFTER, EVERY - since));
+        renew();
       },
       stop() {
         active = false;
         [behind, front].forEach((one) => one.classList.remove("lively"));
         leave();
         clearTimeout(timer);
+        settle();
+        clearTimeout(renewal);
       },
-      debug: () => ({ snow: area, trees: behind.querySelectorAll(".tree-lights").length, flying: Boolean(flight), flights, ringing: Boolean(bells) }),
+      // For checks: as if every toy had been out this many seconds longer.
+      age(seconds) {
+        piles.forEach((pile) => pile.forEach((gift) => { if (gift.openedAt !== null) gift.openedAt -= seconds * 1000; }));
+        renew();
+      },
+      debug: () => ({
+        snow: area, trees: behind.querySelectorAll(".tree-lights").length, flying: Boolean(flight), flights, ringing: Boolean(bells),
+        gifts: gifts.map(({ x, y, w, h, paper, toy, openedAt, pop, sock }) => ({ x, y, w, h, paper, toy: toy.name, audio: toy.audio, open: openedAt !== null, popping: Boolean(pop), stocking: Boolean(sock) })),
+      }),
     };
   }
 
   return {
-    ON, BULBS, ground, drifts, cap, lights, present, presents, tree, wreath, bow, stocking, candyCane, snowman, hat, dress,
+    ON, BULBS, TOYS, TREATS, ground, drifts, cap, lights, tree, wreath, bow, stocking, candyCane, snowman, hat, dress,
   };
 })();

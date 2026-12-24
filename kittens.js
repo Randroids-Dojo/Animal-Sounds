@@ -836,7 +836,8 @@ const Kittens = (() => {
     ctx.rect(win.x - win.w * 0.75, win.y - win.h * 0.62, win.w * 1.5, Math.max(4, win.h * 0.04));
     ink(ctx, "#C9A27A", line);
     if (Festive.ON) {
-      // Snow on the sill, lights along the wall, and stockings.
+      // Snow on the sill, lights along the wall, and a rail for the
+      // stockings if they don't hang from the sill (festive.js hangs them).
       Festive.cap(ctx, [[win.x - win.w * 0.36, win.y + win.h / 2], [win.x + win.w * 0.36, win.y + win.h / 2]], Math.max(4, win.h * 0.05), line * 0.7);
       const end = win.x - win.w * 0.8;
       const swags = Math.max(2, Math.round(end / 170));
@@ -844,11 +845,10 @@ const Kittens = (() => {
         Festive.lights(ctx, (end * k) / swags, 7, (end * (k + 1)) / swags, 7, Math.min(26, floor * 0.09), Math.max(18, floor * 0.09), clamp(floor * 0.022, 3.5, 7), k * 2);
       }
       const { stockings } = geo;
-      if (stockings) {
+      if (stockings.rail) {
         ctx.beginPath();
-        ctx.rect(stockings.x - stockings.size * 1.75, stockings.y - stockings.size * 0.08, stockings.size * 3.5, stockings.size * 0.14);
+        ctx.rect(stockings.x - stockings.size * 1.4, stockings.y - stockings.size * 0.06, stockings.size * 2.8, stockings.size * 0.12);
         ink(ctx, "#C9A27A", line);
-        [-1, 0, 1].forEach((k) => Festive.stocking(ctx, stockings.x + k * stockings.size * 1.05 - stockings.size * 0.1, stockings.y + stockings.size * 0.06, stockings.size, ["#E2433F", "#3E9B5F", "#6CAAFD"][k + 1], line));
       }
     }
     // Floorboards and the skirting board.
@@ -2204,17 +2204,23 @@ const Kittens = (() => {
         yarn: { x: Math.max(W * 0.12, unit * 0.12), y: H - Math.max(unit * 0.1, 24), r: Math.max(12, unit * 0.06) },
       };
       // The Christmas tree on the left: down on the floor beside the rug
-      // where there is room, or else back against the wall. The kittens'
-      // stockings hang between it and the window.
+      // where there is room, or else back against the wall.
       const beside = bed.x - bed.rx * 1.25;
       const roomy = beside > 110;
       const foot = roomy ? Math.min(H * 0.62, floor + unit * 0.42) : Math.max(floor + unit * 0.03, H * 0.36);
       const treeH = Math.min(foot - Math.min(24, foot * 0.2), roomy ? beside * 1.35 : W * 0.5, 430);
-      geo.tree = { x: roomy ? Math.max(treeH * 0.4, beside * 0.5) : Math.max(treeH * 0.36, W * 0.17), y: foot, h: treeH };
-      const from = geo.tree.x + treeH * 0.34;
-      const gap = geo.window.x - geo.window.w * 0.8 - from;
-      const size = Math.min(gap / 4, floor * 0.3, 70);
-      geo.stockings = size > 20 ? { x: from + gap / 2, y: floor * 0.36, size } : null;
+      // (Beside the bed's near end, the mother's head hides its right side.)
+      geo.tree = { stacked: !roomy, x: roomy ? Math.max(treeH * 0.4, beside * 0.5) : Math.max(treeH * 0.36, W * 0.17), y: foot, h: treeH };
+      // The kittens' stockings, as big as fits: hanging from the window sill
+      // down to the mother's back, or on a rail between her hat and the window.
+      const { window: win } = geo;
+      const { body, head } = motherRects();
+      const sill = win.y + win.h / 2 + Math.max(6, win.h * 0.06) * 0.6;
+      const low = clamp(Math.min((Math.max(floor, body.y - body.ry) - sill) / 1.08, win.w * 0.47), 14, 90);
+      const from = head.x + unit * 0.26;
+      const gap = win.x - win.w * 0.8 - from;
+      const high = clamp(Math.min(gap / 2.75, floor * 0.55), 14, 90);
+      geo.stockings = low >= high ? { x: win.x, y: sill, size: low } : { x: from + gap / 2, y: floor * 0.2 + high * 0.38, size: high, rail: true };
       // Where the yarn rolls to play: just in front of the bed.
       geo.playY = Math.min(H - geo.yarn.r * 1.4, bed.y + bed.ry * 1.02);
       // The mother's bowl, by her head and on the stage.
@@ -2237,6 +2243,12 @@ const Kittens = (() => {
         basketFronts[index].size(basket.w * 1.1, basket.w * 0.8, basket.w * 0.55, basket.w * 0.7);
       });
     }
+
+    // A stocking for each kitten.
+    const hung = () => KITTENS.map(({ fur, stripe, eye }, i) => {
+      const { x, y, size } = geo.stockings;
+      return { x: x + ((i - 1) * 0.9 - 0.125) * size, y, size, fur, eye: stripe ? undefined : eye, color: ["#E2433F", "#3E9B5F", "#6CAAFD"][i] };
+    });
 
     return PetKit.board(options, {
       build(theKit) {
@@ -2278,7 +2290,7 @@ const Kittens = (() => {
       // It snows outside the window, between its frame and the crossbars.
       festive: () => {
         const { x, y, w, h } = geo.window;
-        return { snow: { x: x - w / 2, y: y - h / 2, w, h, scale: 0.7, slow: 1.3, over: (c) => drawCrossbars(c, geo.window) }, trees: [geo.tree] };
+        return { snow: { x: x - w / 2, y: y - h / 2, w, h, scale: 0.7, slow: 1.3, over: (c) => drawCrossbars(c, geo.window) }, trees: [geo.tree], stockings: hung() };
       },
       update,
       render,

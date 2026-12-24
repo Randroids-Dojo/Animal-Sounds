@@ -523,7 +523,7 @@ const BarnArt = (() => {
   }
 
   // When everyone is home, look back through the open doors at the yard.
-  function inside(c, w, h, spots, horizon, s) {
+  function inside(c, w, h, spots, horizon, s, tree) {
     const rand = seeded(42);
     c.fillStyle = gradient(c, horizon, h, "#CD8044", "#F2B561", "#D78E51");
     c.fillRect(0, 0, w, h);
@@ -543,11 +543,12 @@ const BarnArt = (() => {
     c.translate(w/2, horizon);
     c.scale(s, s);
     shape(c, "M-74 0 V-138 H74 V0Z", gradient(c, -135, 0, "#63D4F6", "#FFF0B9"), 8, milk);
-    oval(c, 29, -93, 20, 20, "#FFE15F", 4, "#FFF7B4");
+    // The sun, on the other side from the Christmas tree.
+    oval(c, Festive.ON && tree.x > 0 ? -29 : 29, -93, 20, 20, "#FFE15F", 4, "#FFF7B4");
     shape(c, "M-73 -56 Q-17 -85 73 -41 V0 H-73Z", Festive.ON ? "#CADFF0" : "#76B76C");
     shape(c, "M-73 -38 Q14 -63 73 -59 V0 H-73Z", Festive.ON ? "#F4F9FE" : "#AADD65");
     shape(c, "M-37 0 Q-45 -21 13 -31 Q31 -36 0 -45 Q71 -38 24 -24 Q-10 -14 36 0Z", Festive.ON ? "#D5E3F0" : "#FFE4A0");
-    if (Festive.ON) Festive.tree(c, -42, -14, 78);
+    if (Festive.ON) Festive.tree(c, tree.x, tree.y, tree.h);
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);

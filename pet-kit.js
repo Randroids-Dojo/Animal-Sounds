@@ -203,6 +203,7 @@ const PetKit = (() => {
   //   action(name)          a button under the stage (Feed).
   //   festive(w, h)         where its snow and Christmas trees are, after each
   //                         paint (festive.js's set); snow everywhere if absent.
+  //                         The board sees to the presents under them.
   //   quiet()               whether Santa should wait (a song is on).
   //   sleep()               leaving: settle everything at once.
   //   wake()                coming back.
@@ -261,12 +262,13 @@ const PetKit = (() => {
     const log = [];
     // Notes ever made, so checks can find the ones since a moment.
     let notes = 0;
-    // Snow, Santa and the trees' lights (festive.js).
+    // Snow, Santa, and the trees' lights and presents (festive.js).
     const festive = Festive.dress(root, {
       after: backdrop,
       busy: () => screen.classList.contains("pet-game-on") || Boolean(options.talking?.()) || Boolean(spec.quiet?.()),
       reducedMotion,
-      jingle: options.jingle,
+      sound: options.festiveSound,
+      say: options.say,
     });
     const paint = (ctx) => {
       spec.paint(ctx, width, height);
@@ -475,6 +477,31 @@ const PetKit = (() => {
       return { x: event.clientX - origin.left, y: event.clientY - origin.top };
     }
 
+    // Whether an animal or a thing is drawn at (x, y). Read through a canvas
+    // of its own, so the sprites stay on the graphics chip.
+    let probe = null;
+    function covered(x, y) {
+      probe ||= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+      return sprites.some(({ canvas, ox, oy, density, ...one }) => {
+        const px = Math.floor((x - one.x + ox) * density);
+        const py = Math.floor((y - one.y + oy) * density);
+        if (canvas.hidden || px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) return false;
+        probe.clearRect(0, 0, 1, 1);
+        probe.drawImage(canvas, px, py, 1, 1, 0, 0, 1, 1);
+        return probe.getImageData(0, 0, 1, 1).data[3] > 100;
+      });
+    }
+
+    // What the finger is on: the scene's own, or a present. The scene's
+    // things reach wide for small fingers, so at a present, anywhere they
+    // are not drawn is the present's. A game's touches are all the game's.
+    function touched(x, y) {
+      const own = spec.hit(x, y);
+      if (own?.lead || screen.classList.contains("pet-game-on") || spec.quiet?.()) return own;
+      const gift = festive.giftAt(x, y, Boolean(own));
+      return gift && !(own && covered(x, y)) ? { id: "gift", gift } : own;
+    }
+
     function pointerDown(event) {
       if (!active || !root.contains(event.target)) return;
       const rect = root.getBoundingClientRect();
@@ -484,7 +511,7 @@ const PetKit = (() => {
       const candidate = TouchIntent.beginCandidate(event);
       // A palm or the side of a hand does nothing from the start.
       if (TouchIntent.looksLikeBroadContact(candidate, touchLimits)) return;
-      const hit = spec.hit(x, y);
+      const hit = touched(x, y);
       const finger = {
         id: event.pointerId,
         candidate,
@@ -573,7 +600,8 @@ const PetKit = (() => {
           kit.note(`tap ${finger.hit ? finger.hit.id : "ground"}`);
           // Only a tap something answers counts as play.
           if (finger.hit || spec.lead) credit(true);
-          spec.tap(point.x, point.y, finger.hit);
+          if (finger.hit?.gift) festive.unwrap(finger.hit.gift);
+          else spec.tap(point.x, point.y, finger.hit);
         }
       } else if (finger.mode === "stroke") spec.strokeEnd?.(finger.id);
       else if (finger.mode === "carry") {
