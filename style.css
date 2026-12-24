@@ -1799,7 +1799,7 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 .pet-sprite[hidden] { display: none; }
 
 /* Christmas (festive.js): snow over the pets or behind them, the trees'
-   lights, and Santa. Everything here moves on the compositor alone, and
+   lights and presents, and Santa. Everything here moves on the compositor alone, and
    only while its tab is showing (.lively). The containers have no z-index
    of their own, so the snow falls in front of the animals (whose z-index is
    in the hundreds) and under a thing being held. */
@@ -1846,6 +1846,42 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 .lively > .tree-lights > canvas { animation-play-state: running; }
 
 @keyframes tree-twinkle { from { opacity: 0; } to { opacity: 1; } }
+
+/* A present, or a full stocking (which swings from its top), gives a little
+   wiggle now and then, in turn with the others: there is something in it. */
+.gift,
+.stocking,
+.toy,
+.scrap { position: absolute; }
+
+.gift[hidden],
+.stocking[hidden],
+.toy[hidden] { display: none; }
+
+.gift {
+  transform-origin: 50% 100%;
+  animation: gift-wiggle 8s ease-in-out calc(var(--turn) * 2s + 2s) infinite paused;
+}
+
+.lively > .gift { animation-play-state: running; }
+
+@keyframes gift-wiggle {
+  0%, 9%, 100% { rotate: 0deg; }
+  2%, 6% { rotate: -7deg; }
+  4%, 8% { rotate: 7deg; }
+}
+
+/* What was in it: big and over everything, a pet's thoughts too, while it
+   pops out, then small under the tree or in the top of its stocking. */
+.toy { transform-origin: 50% 100%; }
+.festive-front > .toy { z-index: 960; will-change: transform; }
+
+.scrap {
+  z-index: 965;
+  border-radius: 2px;
+}
+
+.scrap.sweet { border-radius: 50%; }
 
 .santa {
   position: absolute;
@@ -1904,6 +1940,7 @@ body[data-page="kittens"] #safe-area > div { background: none; }
   .festive-snow > i,
   .santa-ride { animation: none; }
   .tree-lights > canvas { animation: none; opacity: 0.6; }
+  .gift { animation: none; }
 }
 
 /* Hearts for a happy pet and a "z" for a sleeping kitten, floating up. */

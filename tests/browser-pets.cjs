@@ -116,6 +116,14 @@
 //   on every screen; touches go through him to the pets; he waits for a game
 //   or the song and leaves when one starts; leaving the tab stops the snow,
 //   the lights, Santa and his bells; with reduced motion nothing travels.
+// - gifts: on every screen each of the four presents under every tree (all
+//   six tabs, and the one outside the barn's doors) opens with one tap: a
+//   different toy each, in full on the stage, named by its recording; a tap
+//   on a toy names it again; half a minute later a new present is there with
+//   another toy; an animal in front keeps its touch, and so does a game;
+//   leaving in the middle leaves the toy out; with reduced motion nothing
+//   flies. The kittens' stockings too: a treat pops up clear of the game's
+//   button, peeks out of the stocking, and half a minute later it is full.
 // - fingers: a palm on an animal does nothing; the grip band does nothing.
 // - life: leaving the tab or dimming stops the loop and the purr; coming
 //   back starts it again.
@@ -129,7 +137,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,horse-sleep,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,festive,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,horse-sleep,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,festive,gifts,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -175,7 +183,7 @@ async function openPets(browser, viewport = TABLET, pet = "puppy", setup = null)
         const play = set[name];
         set[name] = (...args) => {
           // Santa's bells come and go in their own time (see festive).
-          if (pet !== "festive") window.petSoundLog.push([`${pet}.${name}`, ...args].join(" "));
+          if (set !== petSounds.festive || name !== "jingle") window.petSoundLog.push([`${pet}.${name}`, ...args].join(" "));
           return play(...args);
         };
       });
@@ -3209,6 +3217,254 @@ async function checkFestive(browser) {
   await Promise.all(VIEWPORTS.map(fits));
 }
 
+async function checkGifts(browser) {
+  const SCENES = ["fish", ...PETS, "barn", "indoors"];
+  const page = (scene) => (scene === "indoors" ? "barn" : scene);
+  const look = (t, scene) => t.page.evaluate((name) => {
+    const root = name === "fish" ? document.getElementById("fish-tank") : document.querySelector(`#${name}-screen .pet-stage`);
+    const rect = root.getBoundingClientRect();
+    return {
+      stage: { left: rect.left + root.clientLeft, top: rect.top + root.clientTop, width: root.clientWidth, height: root.clientHeight },
+      gifts: (name === "fish" ? fishTank : petBoards[name]).festive.debug().gifts,
+      toys: [...root.querySelectorAll(".toy:not([hidden])")].map((toy) => ({ ...toy.getBoundingClientRect().toJSON(), drawn: toy.naturalWidth > 0, up: Boolean(toy.closest(".festive-front")) })),
+      wrapped: root.querySelectorAll(".gift:not([hidden])").length,
+      scraps: root.querySelectorAll(".scrap").length,
+    };
+  }, page(scene));
+  const age = (t, scene, seconds) => t.page.evaluate(([name, seconds]) => (name === "fish" ? fishTank : petBoards[name]).festive.age(seconds), [page(scene), seconds]);
+  const go = async (t, scene) => {
+    if (await t.page.locator('[data-group-target="pets"]').getAttribute("aria-pressed") !== "true") await t.page.locator('[data-group-target="pets"]').tap();
+    if (await t.page.evaluate(() => document.body.dataset.page) !== page(scene)) await t.page.locator(`[data-page-target="${page(scene)}"]`).tap();
+    await t.page.waitForFunction((name) => (name === "fish" ? fishTank : petBoards[name]).active, page(scene));
+    if (scene !== "indoors") return;
+    // Everyone goes home, and the scene turns to look out of the doors.
+    for (let i = 0; i < 6; i += 1) {
+      await t.page.evaluate(() => document.querySelector("#barn-screen .barn-door").click());
+      await wait(60);
+    }
+    await t.page.waitForFunction(() => petBoards.barn.debug().barn.indoors, null, { timeout: 9000 });
+  };
+  const spot = ({ stage }, gift) => ({ x: stage.left + gift.x, y: stage.top + gift.y - gift.h / 2 });
+  const open = async (t, scene, i) => {
+    // Once more if an animal was just passing.
+    for (let turn = 0; ; turn += 1) {
+      const seen = await look(t, scene);
+      if (seen.gifts[i].open) return seen;
+      assert.ok(turn < 6, `present ${i} opens ${JSON.stringify(seen.gifts[i])}`);
+      if (turn) await wait(700);
+      await t.tap(spot(seen, seen.gifts[i]));
+      await wait(80);
+    }
+  };
+
+  const everyOne = async (viewport) => {
+    const t = await openPets(browser, viewport, "puppy");
+    for (const scene of SCENES) {
+      const label = `${viewport.label} ${scene}`;
+      await go(t, scene);
+      let seen = await look(t, scene);
+      // The kittens have a stocking each too.
+      const count = scene === "kittens" ? 7 : 4;
+      assert.deepEqual([seen.gifts.filter((gift) => !gift.stocking).length, seen.gifts.length, seen.wrapped, seen.toys.length], [4, count, count, 0], `${label}: four presents, wrapped, and any stockings full`);
+      assert.equal(new Set(seen.gifts.map((gift) => gift.toy)).size, count, `${label}: a different toy in each`);
+      const { stage } = seen;
+      assert.ok(seen.gifts.every((gift) => gift.x - gift.w / 2 > 0 && gift.x + gift.w / 2 < stage.width && gift.y < stage.height), `${label}: all on the stage`);
+      for (let i = 0; i < count; i += 1) {
+        await open(t, scene, i).catch((error) => { throw new Error(`${label}: ${error.message}`); });
+        // The first present, and the first and last stockings.
+        if (![0, 4, 6].includes(i)) continue;
+        // Up and at its biggest: all of it shows.
+        await t.page.waitForFunction(([name, i]) => (name === "fish" ? fishTank : petBoards[name]).festive.debug().gifts[i].popping, [page(scene), i], { timeout: 1500 })
+          .catch(async () => assert.fail(`${label}: the toy is not up ${JSON.stringify(await look(t, scene))}`));
+        await wait(650);
+        const toy = (await look(t, scene)).toys.filter((one) => one.up).at(-1);
+        assert.ok(toy.up && toy.drawn && toy.width >= 80, `${label}: the toy pops up ${JSON.stringify(toy)}`);
+        assert.ok(toy.left > stage.left - 8 && toy.right < stage.left + stage.width + 8 && toy.top > stage.top - 10 && toy.bottom < stage.top + stage.height + 8, `${label}: all of it on the stage ${JSON.stringify([toy, stage])}`);
+        const [above, thought] = await t.page.evaluate(() => [".festive-front > .toy", ".pet-thought"].map((one) => Number(getComputedStyle(document.querySelector(one)).zIndex)));
+        assert.ok(above > thought, `${label}: in front of what the pet is thinking ${above} ${thought}`);
+        if (i < 4) continue;
+        const button = await t.page.locator("#kittens-screen .pet-game").boundingBox();
+        const inset = toy.width * 0.1;
+        assert.ok(toy.right - inset <= button.x || toy.top + inset >= button.y + button.height, `${label}: a treat pops up clear of the button ${JSON.stringify([toy, button])}`);
+      }
+      await t.page.waitForFunction((name) => (name === "fish" ? fishTank : petBoards[name]).festive.debug().gifts.every((gift) => gift.open && !gift.popping), page(scene), { timeout: 5000 });
+      seen = await look(t, scene);
+      assert.deepEqual([seen.toys.length, seen.wrapped, seen.scraps], [count, 0, 0], `${label}: all the toys under the tree and no paper left`);
+      assert.ok(seen.toys.every((toy) => !toy.up && toy.drawn && toy.width < stage.width * 0.2), `${label}: small again ${JSON.stringify(seen.toys)}`);
+      const said = await t.spoken();
+      assert.ok(said.includes(seen.gifts[0].audio) && said.includes(seen.gifts[3].audio), `${label}: named by their recordings`);
+    }
+    const heard = await t.sounds();
+    assert.deepEqual(["unwrap", "stocking"].map((name) => heard.filter((sound) => sound === `festive.${name}`).length), [4 * SCENES.length, 3]);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  const again = async () => {
+    const t = await openPets(browser, TABLET, "horse");
+    const first = (await look(t, "horse")).gifts;
+    await open(t, "horse", 0);
+    await open(t, "horse", 2);
+    await t.page.waitForFunction(() => petBoards.horse.festive.debug().gifts.every((gift) => !gift.popping));
+    // A tap on the toy: up it comes again, and says its name.
+    let said = (await t.spoken()).length;
+    await t.tap(spot(await look(t, "horse"), first[0]));
+    await wait(300);
+    assert.deepEqual((await t.spoken()).slice(said), [first[0].audio], "a toy says its name again");
+    assert.equal((await t.sounds()).filter((sound) => sound === "festive.unwrap").length, 2, "with no paper to tear");
+    await t.page.waitForFunction(() => petBoards.horse.festive.debug().gifts.every((gift) => !gift.popping));
+    await age(t, "horse", 20);
+    await wait(300);
+    let gifts = (await look(t, "horse")).gifts;
+    assert.deepEqual(gifts.map((gift) => gift.open), [true, false, true, false], "still out after a good while");
+    await age(t, "horse", 5);
+    await t.page.waitForFunction(() => petBoards.horse.festive.debug().gifts.every((gift) => !gift.open), null, { timeout: 7000 });
+    await wait(1000);
+    let seen = await look(t, "horse");
+    gifts = seen.gifts;
+    assert.deepEqual([seen.wrapped, seen.toys.length], [4, 0], "new presents by themselves");
+    for (const i of [0, 2]) assert.ok(gifts[i].toy !== first[i].toy && gifts[i].paper !== first[i].paper, `a new one ${JSON.stringify([first[i], gifts[i]])}`);
+    assert.deepEqual([gifts[1].toy, gifts[3].toy], [first[1].toy, first[3].toy], "the others were left alone");
+    assert.equal(new Set(gifts.map((gift) => gift.toy)).size, 4);
+    await open(t, "horse", 0);
+    // Left in the middle: it stays out, and says nothing on the next tab.
+    await open(t, "horse", 1);
+    await t.open("turtle");
+    seen = await look(t, "horse");
+    assert.deepEqual([seen.gifts.map((gift) => gift.open), seen.gifts.some((gift) => gift.popping), seen.scraps], [[true, true, false, false], false, 0], "left, everything settles");
+    said = (await t.spoken()).length;
+    await wait(500);
+    assert.ok(!(await t.spoken()).slice(said).some((line) => /alphabet|robot/.test(line)), "and is not named on the next tab");
+    // Away long enough: new ones are waiting.
+    await age(t, "horse", 40);
+    assert.equal((await look(t, "horse")).gifts.filter((gift) => gift.open).length, 2, "nothing happens while away");
+    await t.open("horse");
+    await wait(1100);
+    assert.equal((await look(t, "horse")).wrapped, 4, "and new ones are there on return");
+    // The scene is painted anew: the toys stay out.
+    await open(t, "horse", 3);
+    await t.page.setViewportSize({ width: 1340, height: 800 });
+    await wait(400);
+    assert.deepEqual((await look(t, "horse")).gifts.map((gift) => gift.open), [false, false, false, true], "turned, the same one is open");
+    // A tap on one counts as play.
+    await t.page.evaluate(() => { lastInteractionAt = 0; });
+    await open(t, "horse", 1);
+    assert.ok(await t.page.evaluate(() => lastInteractionAt) > 0, "opening one is play");
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  // The kittens' stockings: a treat peeks out of each until it is full again.
+  const stockings = async () => {
+    const t = await openPets(browser, TABLET, "kittens");
+    const first = (await look(t, "kittens")).gifts;
+    await open(t, "kittens", 5);
+    await t.page.waitForFunction(() => petBoards.kittens.festive.debug().gifts.every((gift) => !gift.popping));
+    const shows = () => t.page.evaluate(() => {
+      const box = (one) => one.getBoundingClientRect().toJSON();
+      const root = document.querySelector("#kittens-screen .pet-stage");
+      const empty = [...root.querySelectorAll(".stocking:not([hidden])")];
+      return { empty: empty.map(box), full: root.querySelectorAll(".gift:not([hidden])").length, treat: [...root.querySelectorAll(".toy:not([hidden])")].map((toy) => ({ ...box(toy), behind: toy.nextElementSibling === empty[0] })) };
+    });
+    let seen = await shows();
+    assert.deepEqual([seen.empty.length, seen.full, seen.treat.length], [1, 6, 1], "one is empty");
+    const [treat] = seen.treat;
+    const { stage } = await look(t, "kittens");
+    const top = stage.top + first[5].y - first[5].h;
+    assert.ok(treat.behind && treat.top < top - 10 && treat.bottom > top + 4 && treat.bottom < top + first[5].h * 0.4, `its treat peeks out of the top ${JSON.stringify([treat, top, first[5]])}`);
+    // Tapped again, anywhere on it, it comes out again and says its name.
+    const said = (await t.spoken()).length;
+    await t.tap(spot(await look(t, "kittens"), first[5]));
+    await wait(300);
+    assert.deepEqual((await t.spoken()).slice(said), [first[5].audio]);
+    await t.page.waitForFunction(() => petBoards.kittens.festive.debug().gifts.every((gift) => !gift.popping));
+    await age(t, "kittens", 40);
+    await wait(1200);
+    seen = await shows();
+    const gifts = (await look(t, "kittens")).gifts;
+    assert.deepEqual([seen.empty.length, seen.full, seen.treat.length], [0, 7, 0], "and is full again after a while");
+    assert.notEqual(gifts[5].toy, first[5].toy, "of something else");
+    assert.deepEqual([gifts[4].toy, gifts[6].toy], [first[4].toy, first[6].toy]);
+    // Left as it opens: it stays empty and all is still.
+    await open(t, "kittens", 6);
+    await t.open("turtle");
+    const left = await look(t, "kittens");
+    assert.deepEqual([left.gifts[6].open, left.gifts[6].popping, left.scraps, (await shows()).empty.length], [true, false, 0, 1]);
+    // A game's touches are the game's.
+    await t.open("kittens");
+    await t.page.evaluate(() => petBoards.kittens.action("game"));
+    await t.tap(spot(await look(t, "kittens"), first[4]));
+    assert.equal((await look(t, "kittens")).gifts[4].open, false, "no stockings in the middle of a game");
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  const touches = async () => {
+    const t = await openPets(browser, TABLET, "puppy");
+    // Beside a present, but not on it, is near enough.
+    let seen = await look(t, "puppy");
+    const near = seen.gifts[3];
+    await t.tap({ x: seen.stage.left + near.x, y: seen.stage.top + near.y + 8 });
+    await wait(80);
+    assert.equal((await look(t, "puppy")).gifts[3].open, true, "just under it opens it");
+    // The puppy led in front of the others keeps the touches on it.
+    const [, , middle] = seen.gifts;
+    const to = { x: seen.stage.left + middle.x, y: seen.stage.top + middle.y + 30 };
+    await t.press(1, { x: to.x, y: to.y + 200 });
+    await t.glide(1, t.line({ x: to.x, y: to.y + 200 }, to, 12));
+    await wait(1800);
+    await t.lift(1);
+    await wait(200);
+    const covered = await t.page.evaluate((gift) => {
+      const { origin } = petBoards.puppy.debug();
+      const canvas = document.querySelector("#puppy-screen .pet-sprite.puppy") || document.querySelector("#puppy-screen .pet-sprite");
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.round((origin.left + gift.x - rect.left) * canvas.width / rect.width);
+      const y = Math.round((origin.top + gift.y - gift.h / 2 - rect.top) * canvas.height / rect.height);
+      return { className: canvas.className, alpha: canvas.getContext("2d").getImageData(x, y, 1, 1).data[3] };
+    }, middle);
+    const mark = (await t.debug()).notes;
+    await t.tap(spot(seen, middle));
+    seen = await look(t, "puppy");
+    const notes = since(await t.debug(), mark).filter((note) => note.startsWith("tap"));
+    assert.deepEqual([notes[0], seen.gifts[2].open], covered.alpha > 100 ? ["tap puppy", false] : ["tap gift", true], `what shows is what is touched ${JSON.stringify(covered)}`);
+    // A game's touches are the game's.
+    await t.open("turtle");
+    await t.page.evaluate(() => petBoards.turtle.action("game"));
+    seen = await look(t, "turtle");
+    await t.tap(spot(seen, seen.gifts[0]));
+    assert.equal((await look(t, "turtle")).gifts[0].open, false, "no presents in the middle of a game");
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  const still = async () => {
+    const t = await openPets(browser, TABLET, "turtle");
+    await t.page.emulateMedia({ reducedMotion: "reduce" });
+    await open(t, "turtle", 0);
+    await wait(500);
+    const early = await look(t, "turtle");
+    await wait(600);
+    const later = await look(t, "turtle");
+    assert.equal(early.scraps + later.scraps, 0, "no paper flies with reduced motion");
+    assert.ok(Math.abs(early.toys[0].left - later.toys[0].left) < 1 && Math.abs(early.toys[0].width - later.toys[0].width) < 1, "and the toy keeps still");
+    // Every toy has its picture and its recording, the Alphabet's own.
+    const missing = await t.page.evaluate(async () => {
+      const alphabet = (await (await fetch("alphabet.json")).json()).flatMap((card) => card.items);
+      const bad = await Promise.all([...Festive.TOYS, ...Festive.TREATS].map(async ({ name, image, audio }) => {
+        const found = await Promise.all([image, audio].map(async (path) => (await fetch(path)).ok));
+        const card = alphabet.find((item) => item.image === image);
+        return found.every(Boolean) && (!card || card.audio === audio) && (card || image.includes("robots/")) ? null : name;
+      }));
+      return bad.filter(Boolean);
+    });
+    assert.deepEqual(missing, [], "toys with nothing missing");
+    await t.context.close();
+  };
+  await Promise.all([again(), stockings(), touches(), still()]);
+  await Promise.all(VIEWPORTS.map(everyOne));
+}
+
 async function checkFingers(browser) {
   const t = await openPets(browser, TABLET, "puppy");
   let state = await t.until("the puppy settles", (value) => value.state === "idle" && value.puppy.hop === 0, 3000);
@@ -3885,6 +4141,7 @@ async function checkPoops(browser) {
     if (runs("yarn")) await checkYarn(browser);
     if (runs("leaps")) await checkLeaps(browser);
     if (runs("festive")) await checkFestive(browser);
+    if (runs("gifts")) await checkGifts(browser);
     if (runs("fingers")) await checkFingers(browser);
     if (runs("life")) await checkLife(browser);
     if (runs("recordings")) await checkRecordings(browser);

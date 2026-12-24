@@ -2029,7 +2029,7 @@ function createFishTank() {
     load: loadGoldfish,
     save: saveGoldfish,
     sound: fishSounds,
-    jingle: petSounds.festive.jingle,
+    festiveSound: petSounds.festive,
     say: sayForFish,
     talking: () => fishTalking,
     reducedMotion,
@@ -2752,7 +2752,7 @@ function createPetBoards() {
     dragSlop: DRAG_SLOP_PX,
     played: () => recordInteraction(),
     reducedMotion,
-    jingle: petSounds.festive.jingle,
+    festiveSound: petSounds.festive,
     say: sayForPet,
     talking: () => petTalking,
   };
@@ -2954,6 +2954,18 @@ const petSounds = {
       if (clip) return clip;
       const notes = [0, 0.25, 0.5, 1, 1.25, 1.5].map((at) => tone("triangle", 659.25, 659.25, 0.2, 0.06, at));
       return { stop: () => notes.forEach((note) => note?.stop()) };
+    },
+    // Paper tearing, and out pops what was in it.
+    unwrap: () => {
+      noise(0.3, 0.07, { filter: "bandpass", frequency: 2700, wobble: 24 });
+      tone("sine", 420, 1000, 0.12, 0.08, 0.24);
+      [1046.5, 1318.5, 1568, 2093].forEach((hz, i) => tone("sine", hz, hz, 0.22, 0.03, 0.3 + i * 0.06));
+    },
+    // A stocking shaken, its little bells ringing, and out pops a treat.
+    stocking: () => {
+      [0, 0.09, 0.18].forEach((at, i) => [2637, 3136, 3951].forEach((hz) => tone("sine", hz * (1 + i * 0.01), hz, 0.12, 0.02, at)));
+      tone("sine", 520, 1250, 0.12, 0.08, 0.24);
+      [1318.5, 1760, 2637].forEach((hz, i) => tone("sine", hz, hz, 0.22, 0.03, 0.3 + i * 0.07));
     },
   },
   barn: {

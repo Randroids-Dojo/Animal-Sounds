@@ -546,7 +546,7 @@ const FishTank = (() => {
   }
 
   // say(line) speaks a { text, audio } line; talking() is true while one plays.
-  function create({ root, feedButton, waterButton, ringsButton, screen, load, save, sound = {}, jingle, say = () => {}, talking = () => false, now = () => Date.now(), random = Math.random, reducedMotion = () => false }) {
+  function create({ root, feedButton, waterButton, ringsButton, screen, load, save, sound = {}, festiveSound, say = () => {}, talking = () => false, now = () => Date.now(), random = Math.random, reducedMotion = () => false }) {
     const scene = root.querySelector(".tank-scene");
     const leftoverLayer = root.querySelector(".tank-leftovers");
     const life = root.querySelector(".tank-life");
@@ -561,12 +561,13 @@ const FishTank = (() => {
     const results = root.querySelector(".tank-results");
     const ringsBest = ringsButton.querySelector(".fish-rings-best");
     paintCloud(cloud, seeded(11));
-    // Snow, Santa and the tree's lights (festive.js).
+    // Snow, Santa, and the tree's lights and presents (festive.js).
     const festive = Festive.dress(root, {
       after: scene,
       busy: () => Boolean(game) || resultsUntil > clock || Boolean(draining) || talking(),
       reducedMotion,
-      jingle,
+      sound: festiveSound,
+      say: (line) => say(line),
     });
 
     // The tank's size follows the screen, the header and the buttons.
@@ -1385,7 +1386,7 @@ const FishTank = (() => {
       return { x: clientX - rect.left - borderX, y: clientY - rect.top - borderY };
     }
 
-    // What a tap touched: the fish, the ship, or the water.
+    // What a tap touched: a present, the fish, the ship, or the water.
     function tap(clientX, clientY) {
       if (!active) return "";
       const { x, y } = toTank(clientX, clientY);
@@ -1400,6 +1401,13 @@ const FishTank = (() => {
         ripple(x, y);
         sound.plip?.();
         return "steer";
+      }
+      // A present, unless the fish itself is in front of it.
+      const inFront = ((x - fish.x) / (fish.length * 0.5)) ** 2 + ((y - fish.y) / (fish.length * 0.25)) ** 2 <= 1;
+      const gift = inFront || hitShip(x, y) ? null : festive.giftAt(x, y, hitFish(x, y));
+      if (gift) {
+        festive.unwrap(gift);
+        return "gift";
       }
       if (hitFish(x, y)) {
         fish.wiggleUntil = clock + 0.9;
