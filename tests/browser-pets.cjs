@@ -59,6 +59,9 @@
 //   hungrier, and it grows bigger with care.
 // - horse: feed, brush and stroke, cover with bedding before scooping,
 //   reload a covered pile, drag the fork, steer to stars and end a ride.
+// - horse-sleep: put to bed by the button, asleep on every screen, woken by
+//   a tap, by Wake and by Feed, stroked and cleaned around without waking, and
+//   asleep by itself when left alone.
 // - trail: drink, jump, run the course and come home thirsty
 // - layers: the trough hides the horse's legs but not its drinking muzzle,
 //   and all five bites of cat food stay inside the bowl.
@@ -121,7 +124,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,horse-sleep,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -484,6 +487,114 @@ async function checkHorse(browser) {
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("horse: brush, feed, cover, reload, scoop, drag the fork, ride by tap and drag, finish, save and wake");
+}
+
+async function checkHorseSleep(browser) {
+  const action = (t, name) => t.tapButton(`#horse-screen [data-pet-action="${name}"]`);
+  // A clean stall, as if it had just been scooped.
+  const clean = async (t) => {
+    await t.page.evaluate(() => { petBoards.horse.debug().care.poops.length = 0; });
+    return t.until("Sleep shows in a clean stall", (v) => v.shownButtons.includes("sleep"), 2500);
+  };
+  const back = (t, s) => t.at(s, s.pony.x - s.pony.face * 30 * s.pony.size, s.pony.y - 30 * s.pony.size);
+
+  await Promise.all(VIEWPORTS.map(async (viewport) => {
+    const t = await openPets(browser, viewport, "horse");
+    const { label } = viewport;
+    assert.ok(!(await t.debug()).shownButtons.includes("sleep"), `${label}: a pile to cover comes first`);
+    await clean(t);
+    await t.assertArt(`${label}: standing`);
+    await action(t, "sleep");
+    const s = await t.until(`${label}: asleep`, (v) => v.asleep && v.lie === 1, 4000);
+    assert.ok(s.pose.blink && s.pose.ears === "rest" && !s.thought && !s.wanted.length, `${label}: eyes shut, nothing asked for`);
+    assert.ok(s.shownButtons.includes("wake") && !s.shownButtons.includes("sleep"));
+    // Its nose is on the stage and clear of the trough.
+    const nose = s.pony.x + s.pony.face * 153 * s.pony.size;
+    assert.ok(nose > 0 && nose < s.trough.x - 60 * s.prop, `${label}: its nose has room ${JSON.stringify({ nose, trough: s.trough })}`);
+    await t.assertArt(`${label}: asleep`);
+    await t.page.locator("#horse-screen .pet-z").first().waitFor({ timeout: 3000 });
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }));
+
+  // Turned upright while it sleeps, its nose is still clear of the trough.
+  {
+    const v = await openPets(browser, { width: 1340, height: 800, label: "sideways" }, "horse");
+    await clean(v);
+    await action(v, "sleep");
+    const wide = await v.until("asleep sideways", (one) => one.asleep && one.lie === 1, 4000);
+    assert.equal(wide.pony.face, 1);
+    await v.page.setViewportSize({ width: 800, height: 1340 });
+    const tall = await v.until("turned upright", (one) => one.width < one.height, 3000);
+    assert.ok(tall.asleep && tall.pony.x + tall.pony.face * 153 * tall.pony.size < tall.trough.x - 60 * tall.prop, "its nose is clear after a turn");
+    await v.assertArt("asleep after a turn");
+    await v.context.close();
+  }
+
+  const t = await openPets(browser, KIOSK, "horse");
+  await clean(t);
+  const toBed = async () => {
+    await action(t, "sleep");
+    return t.until("asleep", (v) => v.asleep && v.lie === 1, 5000);
+  };
+  // Stroked, it sleeps on. A tap wakes it with a whinny.
+  let s = await toBed();
+  const a = back(t, s);
+  await t.press(1, a);
+  await t.glide(1, t.line(a, { x: a.x + 60, y: a.y }, 8));
+  await t.lift(1);
+  assert.ok((await t.debug()).asleep, "a stroke doesn't wake it");
+  await t.clearSounds();
+  await t.tap(a);
+  s = await t.until("up by a tap", (v) => !v.asleep && v.lie === 0, 2000);
+  assert.ok((await t.sounds()).includes("horse.neigh"));
+  assert.ok(s.shownButtons.includes("sleep"));
+
+  // The button, and dinner: it stands up before it eats.
+  await toBed();
+  await action(t, "wake");
+  await t.until("up by the button", (v) => !v.asleep && v.lie === 0, 2000);
+  await toBed();
+  await action(t, "feed");
+  s = await t.until("up for a carrot", (v) => v.job === "feed" && v.pose.carrot > 0 && v.lie === 0, 2000);
+  // Asked while it is busy, it goes to bed afterwards.
+  await action(t, "sleep");
+  assert.equal((await t.debug()).asleep, false, "it finishes its carrot");
+  s = await t.until("then to bed", (v) => v.asleep && v.lie === 1, 6000);
+  assert.ok(s.care.needs.hunger < 0.01);
+
+  // Another tab and the dim leave it asleep, and the stall is cleaned round it.
+  await t.open("puppy");
+  await t.open("horse");
+  assert.ok((await t.debug()).asleep, "asleep after another tab");
+  await t.page.evaluate(() => showIdleDim());
+  await t.wake();
+  await t.page.waitForFunction(() => petBoards.horse.debug().running);
+  assert.ok((await t.debug()).asleep, "asleep after the dim");
+  await t.page.evaluate(() => petBoards.horse.debug().care.poops.push({ x: 0.72, y: 0.825, covered: false }));
+  await t.until("Cover shows", (v) => v.shownButtons.includes("cover") && !v.shownButtons.includes("wake"), 2500);
+  await action(t, "cover");
+  await t.until("covered", (v) => v.piles[0]?.covered && !v.tool, 3000);
+  await action(t, "scoop");
+  s = await t.until("tidied", (v) => !v.tool && !v.piles.length, 3000);
+  assert.ok(s.asleep && s.lie === 1, "cleaning doesn't wake it");
+
+  // The floor calls it over, and Ride saddles it standing up.
+  await t.tap(t.at(s, s.ground.right, s.ground.bottom));
+  await t.until("up and over", (v) => !v.asleep && v.pony.moving, 2000);
+  await toBed();
+  await action(t, "game");
+  s = await t.until("riding", (v) => v.game && v.pose.rider, 2000);
+  assert.ok(!s.asleep && s.pose.lie === 0);
+  await action(t, "done");
+  await t.until("home again", (v) => !v.game && !v.resultsUntil, 5000);
+
+  // Left alone, it goes to sleep by itself.
+  await t.page.evaluate(() => { Object.assign(petBoards.horse.debug().care.needs, { thirst: 0 }); });
+  await t.until("asleep by itself", (v) => v.asleep && v.lie === 1, 24000);
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("horse-sleep: to bed by the button and by itself, woken every way, asleep on every screen");
 }
 
 async function checkTrail(browser) {
@@ -1133,6 +1244,9 @@ async function checkDogHouse(browser) {
       assert.ok(clear(boxes.bubble), `${label}: the bubble is clear of its face ${JSON.stringify({ face, bubble: boxes.bubble })}`);
       assert.ok(face.left >= boxes.stage.left && face.top >= boxes.stage.top, `${label}: the doorway is on the stage`);
     }
+    s = await t.until(`${label}: fast asleep`, (v) => v.house.asleep && !v.thought, 6000);
+    await t.assertArt(`${label}: asleep`);
+    await t.page.locator("#puppy-screen .pet-z").first().waitFor({ timeout: 3000 });
     const mark = s.notes;
     await t.tap(t.at(s, s.rects.puppy.x, s.rects.puppy.y));
     s = await t.until(`${label}: out it trots`, (v) => v.state === "idle" && !v.house.inside, 4000);
@@ -1160,21 +1274,26 @@ async function checkDogHouse(browser) {
   await t.until("it runs to its house", (v) => v.state === "toHouse", 1000);
   await inside("and goes in");
   assert.deepEqual((await t.sounds()).filter((name) => /yip|point/.test(name)), ["puppy.yip", "puppy.point 1"]);
-  // It stays there, however long the ball lies about.
+  // A yawn, and it sleeps there, however long the ball lies about.
+  await t.until("asleep", (v) => v.house.asleep, 5000);
+  assert.equal((await t.sounds()).filter((name) => name === "puppy.yawn").length, 1);
   await t.page.evaluate(() => petBoards.puppy.check("bored"));
   await wait(700);
   s = await t.debug();
   assert.equal(s.state, "inside", "it stays in");
-  // Another tab, the dim and a turn of the screen leave it in.
+  // Another tab, the dim and a turn of the screen leave it asleep in there.
   await t.open("turtle");
+  await t.clearSounds();
   await t.open("puppy");
-  assert.equal((await t.debug()).state, "inside", "in after another tab");
+  s = await t.debug();
+  assert.ok(s.state === "inside" && s.house.asleep, "asleep after another tab");
+  assert.ok(!(await t.sounds()).includes("puppy.yip"), "without a sound");
   await t.page.evaluate(() => showIdleDim());
   await t.wake();
   await t.page.waitForFunction(() => petBoards.puppy.debug().running);
   await t.page.setViewportSize({ width: TABLET.height, height: TABLET.width });
   s = await t.until("turned", (v) => v.width > v.height, 3000);
-  assert.equal(s.state, "inside", "in after a turn");
+  assert.ok(s.state === "inside" && s.house.asleep, "asleep after a turn");
   assert.deepEqual([s.puppy.x, s.puppy.y], [s.house.x, s.house.y], "in the doorway where the house is now");
   await t.page.setViewportSize({ width: TABLET.width, height: TABLET.height });
   s = await t.until("turned back", (v) => v.width < v.height, 3000);
@@ -1289,7 +1408,7 @@ async function checkDogHouse(browser) {
   assert.ok(!["toHouse", "inside", "held"].includes((await t.debug()).state), "the house is not part of Bones");
   assert.deepEqual(t.errors, []);
   await t.context.close();
-  console.log("doghouse: carried, tapped, petted, dragged out, called out, lost touches, tabs, turns and every screen");
+  console.log("doghouse: carried, tapped, asleep, petted, dragged out, called out, lost touches, tabs, turns and every screen");
 }
 
 async function checkTurtle(browser) {
@@ -3572,6 +3691,7 @@ async function checkPoops(browser) {
   try {
     if (runs("layout")) await checkLayout(browser);
     if (runs("horse")) await checkHorse(browser);
+    if (runs("horse-sleep")) await checkHorseSleep(browser);
     if (runs("trail")) await checkTrail(browser);
     if (runs("layers")) await checkLayers(browser);
     if (runs("barn")) await checkBarn(browser);
@@ -3600,6 +3720,10 @@ async function checkPoops(browser) {
     if (runs("recordings")) await checkRecordings(browser);
     if (runs("paint")) await checkPaint(browser);
     console.log("pets: all checks passed");
+  } catch (error) {
+    // Said before Chrome closes, which can hang.
+    console.error(error);
+    process.exitCode = 1;
   } finally {
     await browser.close();
   }

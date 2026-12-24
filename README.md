@@ -261,10 +261,12 @@ The videos come from this YouTube playlist:
     saved, and a tap on the puppy talks about it too.
     - Put it in its **dog house** like the animals in the barn: pull the
       puppy up to carry it there (a rub still pets it), or tap the house and
-      it runs in. The light comes on, and it peeks out of the door. Tap its
-      face or the house, or drag it out, to let it out. Feed, Bath, Bones,
-      the ball, the hose's water and a tap on the grass call it out too.
-      Otherwise it stays in, through a rotation or a visit to another tab.
+      it runs in. The light comes on and it peeks out of the door. Then it
+      yawns, lays its head on its paws and falls asleep, and the light turns
+      down low. Tap its face or the house, or drag it out, to wake it and let
+      it out. Feed, Bath, Bones, the ball, the hose's water and a tap on the
+      grass call it out too. Otherwise it sleeps on, through a rotation or a
+      visit to another tab.
   - **Turtle** (`turtle.js`): a turtle in a garden by a pond. It peeks out
     when the tab opens. Tap it and it pulls into its shell, then peeks out
     again (however much it is tapped, out within 3.5 s); stroke its shell and
@@ -324,6 +326,12 @@ The videos come from this YouTube playlist:
       drag the pink fork from the tub to the pile for each step. A covered
       pile stays covered between visits. A new stall starts with one pile.
       Up to four can build up over time or after meals.
+    - Tap **Sleep** (there once the stall is clean) and the horse lies down
+      in the shavings, shuts its eyes and naps. Left alone for 15 seconds it
+      lies down by itself, after any drink it needs. Tap the horse or
+      **Wake** to get it up with a whinny. Feed, Brush, Ride, the water and
+      a tap on the floor wake it too. Stroking it or cleaning the stall
+      doesn't, and it sleeps on through a visit to another tab.
     - Tap the saddle for **Ride**. Tap the meadow or drag a finger to guide
       the little girl and her horse around it. Each star they reach earns
       one point. Tap **Jump** anywhere or ride up to a striped rail for
@@ -966,11 +974,12 @@ Test with the kiosk locked:
       animal, throw the ball and press **Feed**: each answers at once, with
       its sound, and nothing stutters.
 - [ ] On **Puppy**, pull it up and drop it on the dog house, tap its face to
-      let it out, then tap the house to send it back in. Rub it: it still
-      rolls over.
+      let it out, then tap the house to send it back in and watch it yawn
+      and fall asleep. Rub it out on the grass: it still rolls over.
 - [ ] On **Horse**, feed a carrot, brush the coat, tap the trough and watch
       three sips. Cover and scoop a pile. Tap **Ride**, collect five stars
       for a rainbow, then tap **Done** and check the best score on the saddle.
+      Tap **Sleep**, watch it lie down, then tap the horse to wake it.
 - [ ] On **Barn**, splash both pigs, shear the sheep and tap **Rain**.
       Drag the animals to the barn, including an upward pull on the sheep.
       Tap a window to let one out. Bring all six in and tap the sunny
@@ -1505,17 +1514,19 @@ six times. Each check is first shown its fault
 (movers painted into the page, the water redrawn, a scaled fish, slow frames).
 On the Pixel 8 Pro the same scene ran at about 60 fps; the tablet's frame rate
 is still unmeasured.
-Run `ONLY=horse,horse-fit,trail,layers node tests/browser-pets.cjs` for horse care,
+Run `ONLY=horse,horse-fit,horse-sleep,trail,layers node tests/browser-pets.cjs` for horse care,
 two-step cleaning by button, tap or fork, a reload with a covered pile,
 steering a ride by tap and drag, turning the screen mid-ride, saving the
 best score, drinking at the trough and completing a five-star course.
+The horse-sleep check puts it to bed by the button and by leaving it alone,
+wakes it each way, and looks at it lying down on every screen.
 The layers check covers the horse's muzzle and legs at the trough and all
 five bites of cat food inside the bowl in both tablet orientations.
 Run `ONLY=barn,stalls,song node tests/browser-pets.cjs` for the animals,
 shearing by swipe or tap, carrying animals in and out, the full barn,
 real verse playback, word timing, interruptions and replay.
 Run `ONLY=doghouse node tests/browser-pets.cjs` for the puppy in and out of
-its dog house by hand and by tap, a rub and a wobbly tap that don't pick it
+its dog house by hand and by tap, falling asleep there, a rub and a wobbly tap that don't pick it
 up, lost touches, everything that calls it out, and its doorway clear of the
 game's button and the needs bubble on every screen.
 Run `node tests/browser-pets.cjs` to play the Turtle, Puppy, Kittens, Horse and Barn tabs

@@ -2976,6 +2976,11 @@ const petSounds = {
       tone("sine", 270, 780, 0.26, 0.065);
       noise(0.21, 0.032, { filter: "bandpass", frequency: 1450 });
     },
+    // A long, soft breath out as it lies down.
+    sigh: () => {
+      noise(0.75, 0.05, { filter: "lowpass", frequency: 640, wobble: 13 });
+      tone("sine", 210, 120, 0.5, 0.03, 0.05);
+    },
     land: () => {
       tone("sine", 166, 75, 0.14, 0.1);
       noise(0.11, 0.05, { frequency: 1000 });
@@ -3016,6 +3021,9 @@ const petSounds = {
         petVoice({ curve: [[0, 430], [0.25, 720], [1, 380]], duration: 0.17, volume: 0.36, delay, formants: [[1100, 2, 1], [2400, 3, 0.45]] });
         noise(0.07, 0.05, { delay, filter: "bandpass", frequency: 1300, q: 1.2 });
       });
+    },
+    yawn: () => {
+      petVoice({ type: "triangle", curve: [[0, 520], [0.35, 820], [1, 260]], duration: 0.85, volume: 0.24, formants: [[800, 1.5, 1]], attack: 0.1 });
     },
     pant: () => {
       if (playPetClip("puppy-pant", { volume: 0.6 })) return;

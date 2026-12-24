@@ -1,14 +1,21 @@
 "use strict";
 
 // A palomino in a bed of wood shavings. Feed and groom in the stall,
-// then saddle up and follow stars out in the meadow.
+// then saddle up and follow stars out in the meadow. Tap Sleep, or leave
+// it alone, and it lies down for a nap until something wakes it.
 const Horse = (() => {
-  const { clamp, lerp, q, smooth, TAU, MOTION_GAP } = PetKit;
+  const { clamp, lerp, q, smooth, toward, TAU, MOTION_GAP } = PetKit;
   const rules = PetCare.KINDS.horse;
   const lines = PetTalk.LINES.horse;
   const icons = { hunger: "carrot", thirst: "water", coat: "brush", play: "ride" };
   const course = ["rail", "puddle", "rail", "puddle", "rainbow"];
   const IDLE_RIDE = 12;
+  // Left alone this long (seconds) it naps. Lying down and getting up take
+  // this long, and asleep a z floats up this often.
+  const NAP_AFTER = 15;
+  const LIE_FOR = 1.3;
+  const RISE_FOR = 0.6;
+  const SNORE_EVERY = 1.7;
   const lanes = [0.72, 0.28, 0.9, 0.50];
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -33,6 +40,13 @@ const Horse = (() => {
     let tool = null;
     let game = null;
     let resultsUntil = 0;
+    // tired: Sleep was tapped, and it lies down as soon as it can. lie: how
+    // far down it is, 0 to 1.
+    let tired = false;
+    let asleep = false;
+    let lie = 0;
+    let nextSnore = 0;
+    let touchedAt = 0;
 
     function tend(save = false) {
       const now = kit.now();
@@ -49,10 +63,14 @@ const Horse = (() => {
       const next = look.covered ? "scoop" : look.poops ? "cover" : null;
       kit.showButton("cover", next === "cover");
       kit.showButton("scoop", next === "scoop");
+      // With nothing to clean up, it can be put to bed.
+      const free = !next && !game && !resultsUntil;
+      kit.showButton("sleep", free && !asleep);
+      kit.showButton("wake", free && asleep);
       kit.showButton("drink", !game && !resultsUntil);
       kit.showButton("jump", Boolean(game));
       kit.showButton("done", Boolean(game));
-      const busy = game || resultsUntil || job || tool || kit.clock < happyUntil;
+      const busy = game || resultsUntil || job || tool || asleep || lie || kit.clock < happyUntil;
       const need = !busy && look.need;
       kit.think(icons[need] || null);
       kit.want(busy ? null : need ? PetCare.help("horse", need) : next);
@@ -66,7 +84,7 @@ const Horse = (() => {
       if (kit.clock < nextHeart) return;
       nextHeart = kit.clock + 0.25;
       const s = size();
-      kit.float("pet-heart", pony.x + pony.face * 77 * s, pony.y - 163 * s, {
+      kit.float("pet-heart", pony.x + pony.face * 77 * s, pony.y - (163 - 60 * lie) * s, {
         size: clamp(s * 26, 19, 46), drift: (Math.random() - 0.5) * 56, rise: s * 59,
       });
     }
@@ -178,10 +196,38 @@ const Horse = (() => {
       if (tool.action !== "drag" && (tappedPile || tool.touched)) tool.queued = pile;
     }
 
+    // Lying down, its head is clear of the water trough.
+    function faceClear() {
+      if (pony.x + 150 * size() > geo.trough.x - 64 * geo.prop) pony.face = -1;
+    }
+
+    function lieDown() {
+      tired = false;
+      asleep = true;
+      nextSnore = 0;
+      faceClear();
+      sound.sigh();
+      kit.note("asleep");
+    }
+
+    function getUp() {
+      if (asleep) kit.note("awake");
+      tired = asleep = false;
+    }
+
+    function greet() {
+      heart();
+      if (kit.clock < greetUntil) return;
+      neigh = sound.neigh();
+      greetUntil = kit.clock + 1.85;
+    }
+
     function careFor(name) {
       if (job) return;
+      getUp();
       destination = null;
-      job = { name, start: kit.clock, beat: -1 };
+      // It gets to its feet first.
+      job = { name, start: kit.clock + lie * RISE_FOR, beat: -1 };
       if (name === "drink") {
         job.start = null;
         destination = drinkSpot();
@@ -278,6 +324,8 @@ const Horse = (() => {
       job = null;
       destination = null;
       resultsUntil = 0;
+      getUp();
+      lie = 0;
       game = { score: 0, last: kit.clock, next: kit.clock + 0.4, target: null, jump: null, rainbow: false, trail: 0 };
       kit.gameOn();
       showStars();
@@ -428,6 +476,7 @@ const Horse = (() => {
 
     function steer(x, y) {
       if (job || resultsUntil) return;
+      getUp();
       nextWalk = kit.clock + 9;
       if (game) {
         game.last = kit.clock;
@@ -441,7 +490,7 @@ const Horse = (() => {
 
     function walk(dt) {
       pony.moving = false;
-      if (!destination) return;
+      if (!destination || lie) return;
       const d = distance(destination, pony);
       const step = Math.min(d, geo.speed * dt * (game?.rainbow ? 1.38 : 1));
       if (Math.abs(destination.x - pony.x) > 3) pony.face = Math.sign(destination.x - pony.x);
@@ -466,14 +515,24 @@ const Horse = (() => {
         resultsUntil = 0;
         kit.gameDone();
       }
+      lie = kit.reducedMotion() ? Number(asleep) : toward(lie, asleep ? 1 : 0, dt / (asleep ? LIE_FOR : RISE_FOR));
+      if (asleep && lie === 1 && clock >= nextSnore) {
+        nextSnore = clock + SNORE_EVERY;
+        const s = size();
+        kit.float("pet-z", pony.x + pony.face * 92 * s, pony.y - 104 * s, {
+          drift: pony.face * 26, rise: 55, ms: 1800, size: Math.max(22, 29 * s),
+        });
+      }
       walk(dt);
       if (game) rideStep();
       else if (!resultsUntil) {
         cleanStep();
         careStep();
-        if (!job && !tool && !destination && clock > happyUntil) {
+        if (tired && !job) lieDown();
+        if (!asleep && !job && !tool && !destination && clock > happyUntil) {
           if (care.poopsWaiting) careFor("poop");
           else if (clock >= nextWalk && look.shows.thirst) careFor("drink");
+          else if (clock - touchedAt > NAP_AFTER && !look.shows.thirst) lieDown();
           else if (clock >= nextWalk) {
             steer(Math.random() * geo.w, lerp(geo.ground.top, geo.ground.bottom, Math.random()));
             nextWalk += Math.random() * 6;
@@ -494,24 +553,22 @@ const Horse = (() => {
       }
       const dx = pony.face * (x - pony.x) / size();
       const dy = (pony.y - y) / size();
-      if ((dx > -100 && dx < 72 && dy > -5 && dy < 121) ||
-          PetKit.insideEllipse(dx, dy, 64, 125, 70, 62)) return { id: "horse", stroke: true };
+      if ((dx > -100 && dx < 72 && dy > -5 && dy < 121 - 48 * lie) ||
+          PetKit.insideEllipse(dx, dy, 64 + 30 * lie, 125 - 77 * lie, 70, 62)) return { id: "horse", stroke: true };
       return null;
     }
 
     function tap(x, y, target) {
+      touchedAt = kit.clock;
       if (resultsUntil || game) return;
       if (target?.id === "pile") askClean(target.pile, true);
       else if (target?.id === "fork") askClean(care.poops.find((p) => p.covered) || care.poops[0]);
       else if (target?.id === "horse") {
         if (job) return;
+        getUp();
         destination = null;
         nextWalk = kit.clock + 9;
-        heart();
-        if (kit.clock >= greetUntil) {
-          neigh = sound.neigh();
-          greetUntil = kit.clock + 1.85;
-        }
+        greet();
         if (!kit.talking()) {
           const facts = PetTalk.facts("horse", look, rules.order);
           facts.about.unshift({ key: "curious", lines: lines.curious });
@@ -520,7 +577,9 @@ const Horse = (() => {
       } else steer(x, y);
     }
 
+    // Stroked while it sleeps, it sleeps on.
     function stroke(x, y, target, moved) {
+      touchedAt = kit.clock;
       if (target?.id !== "horse" || job || game || resultsUntil) return;
       destination = null;
       nextWalk = kit.clock + 8;
@@ -534,11 +593,22 @@ const Horse = (() => {
     }
 
     function action(name) {
+      touchedAt = kit.clock;
       if (game) {
         if (name === "done") finishRide(true);
         if (name === "jump") jump();
       } else if (!resultsUntil) {
         if (name === "game") startRide();
+        if (name === "sleep") {
+          tired = true;
+          destination = null;
+          say("relaxed");
+        }
+        if (name === "wake") {
+          getUp();
+          nextWalk = kit.clock + 9;
+          greet();
+        }
         if (name === "feed" || name === "brush" || name === "drink") careFor(name);
         if (name === "cover" || name === "scoop") askClean(care.poops.find((p) => p.covered === (name === "scoop")));
       }
@@ -575,6 +645,7 @@ const Horse = (() => {
       if (previous && previous.w !== w && game) {
         Object.assign(pony, ground(pony.x * w / previous.w, pony.y * h / previous.h));
       } else Object.assign(pony, ground(home.x, home.y));
+      if (asleep) faceClear();
       destination = null;
       if (game && game.target) nextStar();
       if (!game) {
@@ -595,7 +666,7 @@ const Horse = (() => {
         destination = ground(job.spot.x * w + pony.face * 83 * size(), bottom);
       }
       body.size(326 * scale + 4, 244 * scale + 4, 163 * scale + 2, 230 * scale + 2);
-      shadow.size(190 * scale + 3, 32 * scale + 3);
+      shadow.size(232 * scale + 3, 32 * scale + 3);
       brush.size(75 * scale + 4, 71 * scale + 4);
       bucket.size(90 * prop + 4, 83 * prop + 4);
       for (const part of [water, rim]) part.size(133 * prop + 4, 91 * prop + 4, 66 * prop + 2, 28 * prop + 2);
@@ -620,14 +691,18 @@ const Horse = (() => {
       const happy = !game && (clock < happyUntil || job?.name === "brush");
       const flick = still ? 0 : Math.sin(clock * 5) * 0.08;
       const pooping = job?.name === "poop" && job.start !== null;
+      // The body goes down first and then the head, and up the other way.
+      const rest = smooth((lie - 0.45) / 0.55);
       return {
+        lie: smooth(lie / 0.75), rest,
         rider: Boolean(game), phase: pony.phase, stride: moving ? 1 : 0,
         jump, drink, sip, rainbow: Boolean(game?.rainbow),
-        swish: still ? 0 : Math.sin(clock * 2.6) * 0.11, breath: still ? 0 : Math.sin(clock * 2.7),
-        dip: feed ? 0.45 + 0.18 * Math.sin(age * TAU / 0.44) : happy ? 0.44 : 0,
+        swish: still ? 0 : lie ? Math.sin(clock * 0.9) * 0.05 : Math.sin(clock * 2.6) * 0.11,
+        breath: still ? 0 : Math.sin(clock * (lie ? 1.7 : 2.7)),
+        dip: feed ? 0.45 + 0.18 * Math.sin(age * TAU / 0.44) : happy && !lie ? 0.44 : 0,
         lift: pooping ? Math.sin(clamp(age / 1.22, 0, 1) * Math.PI) : clock < greetUntil ? 0.55 : 0,
-        ears: game ? "listen" : happy ? "rest" : "curious", flick,
-        blink: clock >= nextBlink || happy || pooping || (drink > 0.94 && sip < 0.55),
+        ears: game ? "listen" : happy || rest > 0.4 ? "rest" : "curious", flick: lie ? 0 : flick,
+        blink: clock >= nextBlink || happy || rest > 0.4 || pooping || (drink > 0.94 && sip < 0.55),
         girlBlink: clock >= nextBlink - 0.45 && clock < nextBlink - 0.29,
         chew: feed ? Math.sin(age * TAU / 0.22) : 0,
         carrot: feed ? 1 - Math.max(0, job.beat) / 4 : 0,
@@ -641,7 +716,8 @@ const Horse = (() => {
       const overWater = p.drink > 0;
       const quick = [face, p.rider, p.blink, p.girlBlink, p.stride, p.ears, p.carrot, p.rainbow, p.jump > 0, overWater].join("/");
       const key = [quick, q(s, 500), q(p.phase, 30), q(p.breath, 6), q(p.swish, 85), q(p.dip, 30),
-        q(p.lift, 20), q(p.chew, 5), q(p.flick, 25), q(p.dust, 30), q(p.drink, 40), q(p.sip, 10), q(p.jump, 32)].join("/");
+        q(p.lift, 20), q(p.chew, 5), q(p.flick, 25), q(p.dust, 30), q(p.drink, 40), q(p.sip, 10), q(p.jump, 32),
+        q(p.lie, 30), q(p.rest, 30)].join("/");
       const redrawn = body.draw(key, (c) => {
         c.scale(s * face, s);
         HorseArt.horse(c, p);
@@ -660,8 +736,8 @@ const Horse = (() => {
         });
         drinkingHead.place(x, y, 24);
       }
-      shadow.draw(`${q(s, 500)}/${q(p.jump, 10)}`, (c) => {
-        PetKit.ellipse(c, 0, 0, s * (93 - p.jump * 29), s * 13);
+      shadow.draw(`${q(s, 500)}/${q(p.jump, 10)}/${q(p.lie, 10)}`, (c) => {
+        PetKit.ellipse(c, 0, 0, s * (93 - p.jump * 29 + p.lie * 21), s * 13);
         c.fillStyle = "rgba(102,60,52,0.19)";
         c.fill();
       });
@@ -832,6 +908,7 @@ const Horse = (() => {
         placeWaiting();
         tend(true);
         nextWalk = kit.clock + 10;
+        touchedAt = kit.clock;
         showNeeds();
       },
       sleep() {
@@ -844,13 +921,17 @@ const Horse = (() => {
         destination = job = null;
         happyUntil = greetUntil = 0;
         pony.moving = false;
+        // Put to bed, it is still asleep when they come back.
+        asleep ||= tired;
+        tired = false;
+        lie = Number(asleep);
         tend(true);
       },
       debug: () => ({
         pony: { ...pony, size: geo ? size() : 0 }, care, look, job: job?.name || null,
         tool: tool?.action || null, tub: geo?.tub, trough: geo?.trough, prop: geo?.prop, ground: geo?.ground,
         piles: geo ? care.poops.map((one) => ({ ...pilePoint(one), covered: one.covered })) : [],
-        game, resultsUntil, pose: pose(),
+        game, resultsUntil, asleep, lie, pose: pose(),
       }),
     });
   }
