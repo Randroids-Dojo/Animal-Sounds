@@ -425,6 +425,8 @@ const Puppy = (() => {
     // Cheek.
     blush(ctx, 0.05, 0.075, 0.05, 0.03, "242, 137, 154", 0.4);
 
+    Festive.hat(ctx, 0.015, -0.16, 0.25, 0.08, -1, line);
+
     // The near ear, flopping.
     ctx.save();
     ctx.translate(-0.07, -0.12);
@@ -1438,8 +1440,9 @@ const Puppy = (() => {
     }
     // Grass, with soft mowing stripes and tufts.
     const grass = ctx.createLinearGradient(0, hz, 0, H);
-    grass.addColorStop(0, "#A9DB8B");
-    grass.addColorStop(1, "#8BCB6F");
+    const [far, near] = Festive.ground(["#A9DB8B", "#8BCB6F"]);
+    grass.addColorStop(0, far);
+    grass.addColorStop(1, near);
     ctx.fillStyle = grass;
     ctx.fillRect(0, hz, W, H - hz);
     ctx.beginPath();
@@ -1450,7 +1453,8 @@ const Puppy = (() => {
     ctx.stroke();
     ctx.fillStyle = "rgba(255, 255, 255, 0.07)";
     const stripe = Math.max(40, W * 0.14);
-    for (let x = -H; x < W + H; x += stripe * 2) {
+    if (Festive.ON) Festive.drifts(ctx, W, hz, H);
+    else for (let x = -H; x < W + H; x += stripe * 2) {
       ctx.beginPath();
       ctx.moveTo(x, H);
       ctx.lineTo(x + stripe, H);
@@ -1473,9 +1477,23 @@ const Puppy = (() => {
       ctx.lineTo(x + size, y - size * 0.9);
       ctx.stroke();
     }
-    // Flowers along the fence.
+    // Flowers along the fence, or Christmas: snow and lights on the fence,
+    // a tree with presents, and candy canes.
+    if (Festive.ON) {
+      for (let x = -board * 0.3; x < W + board; x += board + gap) {
+        Festive.cap(ctx, [[x - board * 0.04, fenceTop + board * 0.42], [x + board / 2, fenceTop], [x + board * 1.04, fenceTop + board * 0.42]], board * 0.2, line * 0.7);
+      }
+      const span = Math.max(130, W / Math.max(2, Math.round(W / 260)));
+      for (let x = 0; x < W; x += span) {
+        const y = fenceTop + (hz - fenceTop) * 0.3;
+        Festive.lights(ctx, x, y, x + span, y, L * 0.07, Math.max(20, L * 0.13), clamp(L * 0.03, 4, 7), Math.round(x / span) * 3);
+      }
+      Festive.tree(ctx, geo.tree.x, geo.tree.y, geo.tree.h);
+      const cane = L * 0.26;
+      for (const side of [-1, 1]) Festive.candyCane(ctx, geo.house.x + side * geo.house.width * 0.62, geo.house.y + cane * 0.12, cane, side * 0.08);
+    }
     const petals = ["#FFD7DB", "#FFFFFF", "#E3DCFA", "#FFE6A7"];
-    for (let index = 0; index < 9; index += 1) {
+    for (let index = 0; index < 9 && !Festive.ON; index += 1) {
       const x = (index + 0.3 + rng() * 0.4) * (W / 9);
       const y = hz + 6 + rng() * Math.min(26, L * 0.12);
       const r = Math.max(3.5, L * 0.022);
@@ -1526,6 +1544,14 @@ const Puppy = (() => {
     ctx.lineTo(hx + hw * 0.5, hy - hh + hw * 0.06);
     ctx.closePath();
     ink(ctx, "#F0B27A", line);
+    if (Festive.ON) {
+      const eaves = hy - hh + hw * 0.02;
+      const bulb = clamp(hw * 0.03, 3.5, 7);
+      Festive.lights(ctx, hx - hw * 0.5, eaves + hw * 0.05, hx, hy - hh - hw * 0.3, -hw * 0.01, hw * 0.13, bulb);
+      Festive.lights(ctx, hx, hy - hh - hw * 0.3, hx + hw * 0.5, eaves + hw * 0.05, -hw * 0.01, hw * 0.13, bulb, 2);
+      Festive.cap(ctx, [[hx - hw * HOUSE_EAVES, eaves - hw * 0.02], [hx, hy - hw * HOUSE_PEAK], [hx + hw * HOUSE_EAVES, eaves - hw * 0.02]], hw * 0.075, line);
+      Festive.wreath(ctx, hx, hy - hh - hw * 0.07, hw * 0.12, line);
+    }
   }
 
   // options as for PetKit.board, plus sound: { yip, bark, pant, whine,
@@ -3834,6 +3860,12 @@ const Puppy = (() => {
       if (corner?.width && corner.bottom - stage.top > house.y - house.width * HOUSE_WALL) {
         house.x = Math.min(house.x, corner.left - stage.left - kit.root.clientLeft - 6 - house.width * HOUSE_EAVES);
       }
+      // The Christmas tree, between the trash can and the house, or on a
+      // tiny phone, with no gap there, on the snow in front.
+      const left = Math.max(unit * 0.42, W * 0.1) + unit * 0.34;
+      const right = house.x - house.width * HOUSE_EAVES;
+      geo.tree = { x: lerp(left, right, W > H ? 0.6 : 0.5), y: horizon + unit * 0.12, h: Math.min(horizon * 0.92, unit * 1.3, (right - left) * 1.5) };
+      if (geo.tree.h < 56) geo.tree = { x: W - unit * 0.34, y: horizon + unit * 0.95, h: unit * 0.66 };
       bowl.x = clamp(W * (W > H ? 0.14 : 0.2), unit * 0.4, W - unit * 0.4);
       bowl.y = lerp(geo.top, geo.bottom, 0.94);
       if (!pup.placed) {
@@ -3859,7 +3891,7 @@ const Puppy = (() => {
       scooperSprite.size(scooper.w * 3.8, scooper.w * 3.3, scooper.w * 2.45, scooper.w * 2.65);
       poopPool.forEach(({ sprite }) => sprite.size(unit * 0.36, unit * 0.27, unit * 0.18, unit * 0.21));
       if (care) syncPoops();
-      puppySprite.size(unit * 1.53, unit * 1.32, unit * 0.75, unit * 1.22);
+      puppySprite.size(unit * 1.53, unit * 1.52, unit * 0.75, unit * 1.42);
       doorSprite.size(unit * 0.62, unit * 0.62, unit * 0.31, unit * 0.57);
       tubBackSprite.size(unit * 1.2, unit * 0.62, unit * 0.6, unit * 0.58);
       tubFrontSprite.size(unit * 1.2, unit * 0.8, unit * 0.6, unit * 0.62);
@@ -4065,6 +4097,7 @@ const Puppy = (() => {
       },
       layout,
       paint: (ctx, W, H) => paintYard(ctx, W, H, geo),
+      festive: () => ({ trees: [geo.tree] }),
       update,
       render,
       hit,

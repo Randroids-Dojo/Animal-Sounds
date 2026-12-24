@@ -111,6 +111,11 @@
 //   away.
 // - hose-fit: Feed, Hose and Bath fit every screen, and the water reaches
 //   every part of the stage with nothing cut off.
+// - festive: snow falls in all six tabs and every one has a lit Christmas tree;
+//   Santa flies by on his own, ringing, and his greeting can be read in full
+//   on every screen; touches go through him to the pets; he waits for a game
+//   or the song and leaves when one starts; leaving the tab stops the snow,
+//   the lights, Santa and his bells; with reduced motion nothing travels.
 // - fingers: a palm on an animal does nothing; the grip band does nothing.
 // - life: leaving the tab or dimming stops the loop and the purr; coming
 //   back starts it again.
@@ -124,7 +129,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,horse-sleep,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,horse-sleep,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,festive,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -169,7 +174,8 @@ async function openPets(browser, viewport = TABLET, pet = "puppy", setup = null)
       Object.keys(set).forEach((name) => {
         const play = set[name];
         set[name] = (...args) => {
-          window.petSoundLog.push([`${pet}.${name}`, ...args].join(" "));
+          // Santa's bells come and go in their own time (see festive).
+          if (pet !== "festive") window.petSoundLog.push([`${pet}.${name}`, ...args].join(" "));
           return play(...args);
         };
       });
@@ -2330,7 +2336,8 @@ async function checkMarkings(browser) {
     ["kittens", "a kitten sitting", ["sit:0", { zoom: 4 }], ["#FFE6C9"], 150, 6, ["#FFE6C9", "#D9823B"]],
     ["kittens", "a kitten drinking", ["nurse:0", { zoom: 4 }], ["#FFE6C9"], 150, 3, ["#FFE6C9", "#D9823B"]],
     ["kittens", "a kitten asleep", ["sleep:0", { zoom: 4 }], ["#FFE6C9"], 150, 2, ["#FFE6C9", "#D9823B"]],
-    ["turtle", "the turtle", ["turtle", {}, 3], [over("#C3DD84", [94, 140, 60], 0.45)], 150, 8, [turtleSpots]],
+    // (Its Christmas hat covers one of its eight.)
+    ["turtle", "the turtle", ["turtle", {}, 3], [over("#C3DD84", [94, 140, 60], 0.45)], 150, 7, [turtleSpots]],
     ["turtle", "the frog", ["frog", {}, 12], [over("#6CC04A", [62, 120, 44], 0.55)], 150, 5, [frogSpots]],
     ["turtle", "the frog leaping", ["frog", { pose: "leap" }, 12], [over("#6CC04A", [62, 120, 44], 0.55)], 150, 4, [frogSpots]],
   ];
@@ -3040,6 +3047,168 @@ async function checkHose(browser) {
   console.log("hose: dirt drawn a little at a time and from running; the hose sprays where a finger is, at once; the puppy leaps through the water and is washed clean, then shakes; squirts, two fingers, palms, paint, put away by itself and by the other buttons and dimming");
 }
 
+async function checkFestive(browser) {
+  const TABS = ["fish", ...PETS, "barn"];
+  const go = async (t, name) => {
+    if (await t.page.locator('[data-group-target="pets"]').getAttribute("aria-pressed") !== "true") await t.page.locator('[data-group-target="pets"]').tap();
+    if (await t.page.evaluate(() => document.body.dataset.page) !== name) await t.page.locator(`[data-page-target="${name}"]`).tap();
+    await t.page.waitForFunction((name) => (name === "fish" ? fishTank : petBoards[name]).active !== false && document.body.dataset.page === name, name);
+  };
+  const onTab = (t, name, what, ...args) => t.page.evaluate(([name, what, args]) => (name === "fish" ? fishTank : petBoards[name]).festive[what](...args), [name, what, args]);
+  // The snow and lights of a tab: what moves, and where a flake sheet is.
+  const look = (t, name) => t.page.evaluate((name) => {
+    const screen = document.getElementById(`${name}-screen`);
+    const sheets = [...screen.querySelectorAll(".festive-snow > i")];
+    const moving = (elements) => elements.map((one) => one.getAnimations().map((animation) => animation.playState));
+    return {
+      snow: moving(sheets), lights: moving([...screen.querySelectorAll(".tree-lights > canvas")]),
+      at: sheets.map((one) => new DOMMatrix(getComputedStyle(one).transform).f),
+      area: screen.querySelector(".festive-snow").getBoundingClientRect().toJSON(),
+      santa: !screen.querySelector(".santa").hidden,
+      scroll: [document.scrollingElement.scrollHeight - innerHeight, document.scrollingElement.scrollWidth - innerWidth],
+    };
+  }, name);
+
+  const inTurn = async () => {
+    const t = await openPets(browser, TABLET, "puppy");
+    const started = Date.now();
+    // Santa by himself, about eight seconds after the tab opened.
+    await t.page.waitForFunction(() => petBoards.puppy.festive.debug().flying, null, { timeout: 11000 });
+    assert.ok(Date.now() - started > 5000, "not at once");
+    let state = await onTab(t, "puppy", "debug");
+    assert.deepEqual([state.flights, state.ringing], [1, true], "with his bells");
+    const says = await t.page.locator("#puppy-screen .santa-says").evaluate((one) => [...one.children].map((words) => words.textContent).join(" "));
+    assert.equal(says, "Ho-ho-ho, Merry Christmas!");
+    await t.page.waitForFunction(() => !petBoards.puppy.festive.debug().flying, null, { timeout: 11000 });
+    assert.equal((await look(t, "puppy")).santa, false, "and he is gone");
+    assert.equal((await onTab(t, "puppy", "debug")).ringing, false);
+
+    for (const name of TABS) {
+      await go(t, name);
+      const before = await look(t, name);
+      await wait(300);
+      const after = await look(t, name);
+      assert.ok(before.snow.length === 2 && before.snow.flat().every((one) => one === "running"), `${name}: it snows ${JSON.stringify(before.snow)}`);
+      assert.ok(after.at.every((y, k) => y !== before.at[k]), `${name}: the flakes fall`);
+      assert.ok(before.area.width > 60 && before.area.height > 60, `${name}: somewhere to see it ${JSON.stringify(before.area)}`);
+      assert.ok(before.lights.length >= 2 && before.lights.flat().every((one) => one === "running"), `${name}: a tree with its lights on`);
+      assert.ok(before.scroll.every((over) => over <= 0), `${name}: nothing scrolls`);
+      // Left with Santa on his way, everything stops.
+      await onTab(t, name, "visit");
+      assert.equal((await onTab(t, name, "debug")).flying, true);
+      await go(t, name === "turtle" ? "puppy" : "turtle");
+      state = await onTab(t, name, "debug");
+      assert.deepEqual([state.flying, state.ringing], [false, false], `${name}: Santa and his bells stop`);
+      const left = await look(t, name);
+      assert.ok([...left.snow, ...left.lights].flat().every((one) => one !== "running"), `${name}: nothing falls or twinkles once left`);
+    }
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  const games = async () => {
+    const t = await openPets(browser, TABLET, "turtle");
+    // A touch goes through him to what is under him.
+    await onTab(t, "turtle", "visit");
+    const under = await t.page.evaluate(() => {
+      const santa = document.querySelector("#turtle-screen .santa");
+      santa.getAnimations()[0].currentTime = 4200;
+      const { left, top, width, height } = santa.getBoundingClientRect();
+      return Boolean(document.elementFromPoint(left + width / 2, top + height / 2).closest(".santa"));
+    });
+    assert.equal(under, false, "touches go through Santa");
+    // A game sends him off, and he does not come while it is on.
+    await t.page.evaluate(() => petBoards.turtle.action("game"));
+    let state = await onTab(t, "turtle", "debug");
+    assert.deepEqual([state.flying, state.ringing], [false, false], "a game sends him off");
+    await go(t, "barn");
+    await onTab(t, "barn", "visit");
+    await t.page.evaluate(() => petBoards.barn.action("song"));
+    state = await onTab(t, "barn", "debug");
+    assert.deepEqual([state.flying, state.ringing], [false, false], "so does the song");
+    assert.equal((await look(t, "barn")).snow.flat().every((one) => one === "running"), true, "it snows on the concert");
+    await go(t, "horse");
+    await t.page.evaluate(() => petBoards.horse.action("game"));
+    const riding = await look(t, "horse");
+    const stage = await t.page.locator("#horse-screen .pet-stage").evaluate((one) => one.clientWidth);
+    assert.ok(Math.abs(riding.area.width - stage) < 2, "a ride goes through the snow");
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  // His first visit falls due in the middle of Bones: he comes after it.
+  const waits = async () => {
+    const t = await openPets(browser, TABLET, "puppy");
+    await wait(4000);
+    await t.page.evaluate(() => petBoards.puppy.action("game"));
+    await t.page.waitForFunction(() => {
+      const { flights } = petBoards.puppy.festive.debug();
+      const playing = document.getElementById("puppy-screen").classList.contains("pet-game-on");
+      window.interrupted ||= playing && flights > 0;
+      return flights > 0;
+    }, null, { timeout: 25000, polling: 100 });
+    assert.equal(await t.page.evaluate(() => window.interrupted), false, "Santa waits for the game");
+    await t.context.close();
+  };
+
+  const still = async () => {
+    const t = await openPets(browser, TABLET, "puppy");
+    await t.page.emulateMedia({ reducedMotion: "reduce" });
+    const seen = await look(t, "puppy");
+    assert.deepEqual([...seen.snow, ...seen.lights].flat(), [], "nothing falls or twinkles with reduced motion");
+    await onTab(t, "puppy", "visit");
+    const places = await t.page.evaluate(() => {
+      const santa = document.querySelector("#puppy-screen .santa");
+      return [1500, 4000, 7000].map((time) => {
+        santa.getAnimations()[0].currentTime = time;
+        return santa.getBoundingClientRect().left;
+      });
+    });
+    assert.ok(places.every((x) => Math.abs(x - places[0]) < 1), `he stays in one place ${places}`);
+    await t.context.close();
+  };
+
+  // On every screen each tree is big enough to see and all on the stage, and
+  // his greeting is whole while he crosses the middle.
+  const fits = async (viewport) => {
+    const t = await openPets(browser, viewport, "puppy");
+    for (const name of TABS) {
+      await go(t, name);
+      // (The lights' box is a little wider than the tree and its presents.)
+      const trees = await t.page.evaluate((name) => {
+        const screen = document.getElementById(`${name}-screen`);
+        const stage = (screen.querySelector(".pet-stage") || document.getElementById("fish-tank")).getBoundingClientRect();
+        return [...screen.querySelectorAll(".tree-lights")].map((one) => {
+          const { left, right, top, bottom } = one.querySelector("canvas").getBoundingClientRect();
+          return { left: left - stage.left, right: stage.right - right, top: top - stage.top, bottom: stage.bottom - bottom, tall: bottom - top };
+        });
+      }, name);
+      assert.ok(trees.length && trees.every((tree) => tree.tall >= 30 && Math.min(tree.left, tree.right) > -0.06 * tree.tall && Math.min(tree.top, tree.bottom) > -4), `${viewport.label} ${name}: its tree shows ${JSON.stringify(trees)}`);
+      for (let turn = 0; turn < 2; turn += 1) {
+        await onTab(t, name, "visit");
+        const bad = await t.page.evaluate((name) => {
+          const screen = document.getElementById(`${name}-screen`);
+          const stage = (screen.querySelector(".pet-stage") || document.getElementById("fish-tank")).getBoundingClientRect();
+          const santa = screen.querySelector(".santa");
+          const flight = santa.getAnimations()[0];
+          flight.pause();
+          return [2300, 4200, 6500].flatMap((time) => {
+            flight.currentTime = time;
+            const { left, top, right, bottom } = santa.querySelector(".santa-says").getBoundingClientRect();
+            const inside = left >= stage.left && right <= stage.right && top >= stage.top && bottom <= stage.bottom;
+            return inside ? [] : [{ time, left, top, right, bottom, stage: stage.toJSON() }];
+          });
+        }, name);
+        assert.deepEqual(bad, [], `${viewport.label} ${name}: the greeting shows in full`);
+      }
+    }
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+  await Promise.all([inTurn(), games(), waits(), still()]);
+  await Promise.all(VIEWPORTS.map(fits));
+}
+
 async function checkFingers(browser) {
   const t = await openPets(browser, TABLET, "puppy");
   let state = await t.until("the puppy settles", (value) => value.state === "idle" && value.puppy.hop === 0, 3000);
@@ -3148,7 +3317,7 @@ async function checkRecordings(browser) {
   // Each clip decodes, and is the length of a short sound.
   const lengths = await t.page.evaluate(() => Object.fromEntries(PET_CLIPS.map((name) => [name, +petClipBuffers.get(name).duration.toFixed(2)])));
   Object.entries(lengths).forEach(([name, seconds]) => {
-    assert.ok(seconds > 0.1 && seconds < (name === "cat-purr" ? 6 : 2), `${name} is a short sound (${seconds} s)`);
+    assert.ok(seconds > 0.1 && seconds < ({ "cat-purr": 6, "jingle-bells": 8 }[name] || 2), `${name} is a short sound (${seconds} s)`);
   });
   // Which recordings play, and whether each has ended.
   await t.page.evaluate(() => {
@@ -3715,6 +3884,7 @@ async function checkPoops(browser) {
     if (runs("kittens")) await checkKittens(browser);
     if (runs("yarn")) await checkYarn(browser);
     if (runs("leaps")) await checkLeaps(browser);
+    if (runs("festive")) await checkFestive(browser);
     if (runs("fingers")) await checkFingers(browser);
     if (runs("life")) await checkLife(browser);
     if (runs("recordings")) await checkRecordings(browser);

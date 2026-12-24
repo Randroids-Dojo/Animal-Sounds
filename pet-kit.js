@@ -201,6 +201,9 @@ const PetKit = (() => {
   //   drop(id, x, y, vx, vy, lifted) (pixels a second, true on release)
   //   lead(id, x, y), leadEnd(id)
   //   action(name)          a button under the stage (Feed).
+  //   festive(w, h)         where its snow and Christmas trees are, after each
+  //                         paint (festive.js's set); snow everywhere if absent.
+  //   quiet()               whether Santa should wait (a song is on).
   //   sleep()               leaving: settle everything at once.
   //   wake()                coming back.
   //   debug()               extra facts for checks.
@@ -258,6 +261,17 @@ const PetKit = (() => {
     const log = [];
     // Notes ever made, so checks can find the ones since a moment.
     let notes = 0;
+    // Snow, Santa and the trees' lights (festive.js).
+    const festive = Festive.dress(root, {
+      after: backdrop,
+      busy: () => screen.classList.contains("pet-game-on") || Boolean(options.talking?.()) || Boolean(spec.quiet?.()),
+      reducedMotion,
+      jingle: options.jingle,
+    });
+    const paint = (ctx) => {
+      spec.paint(ctx, width, height);
+      festive.set(spec.festive?.(width, height));
+    };
 
     const kit = {
       layer,
@@ -275,7 +289,7 @@ const PetKit = (() => {
       // A scene change at the same size, e.g. from the stall to the meadow.
       repaint() {
         layer.querySelectorAll(".pet-float").forEach((element) => element.remove());
-        if (width && height) spec.paint(backdrop.getContext("2d"), width, height);
+        if (width && height) paint(backdrop.getContext("2d"));
       },
       // The pet's saved state, a recorded line, and the time.
       load: () => {
@@ -340,6 +354,7 @@ const PetKit = (() => {
         screen.classList.add("pet-game-on");
         scoreBoard.querySelector("output").value = String(score);
         scoreBoard.hidden = false;
+        festive.leave();
       },
       gameScore(score) {
         scoreBoard.querySelector("output").value = String(score);
@@ -402,7 +417,7 @@ const PetKit = (() => {
         cancelFingers();
         spec.layout(width, height);
       }
-      spec.paint(ctx, width, height);
+      paint(ctx);
       return true;
     }
 
@@ -430,6 +445,7 @@ const PetKit = (() => {
       measure();
       spec.wake?.();
       spec.render();
+      festive.start();
       frame = requestAnimationFrame(tick);
     }
 
@@ -439,6 +455,7 @@ const PetKit = (() => {
       cancelAnimationFrame(frame);
       frame = null;
       cancelFingers();
+      festive.stop();
       spec.sleep?.();
       layer.querySelectorAll(".pet-float").forEach((element) => element.remove());
       // Nothing breathes or bobs while the tab is away or the app dims.
@@ -628,6 +645,7 @@ const PetKit = (() => {
       // shortcuts (a kitten full now, and so on).
       toPage: (x, y) => ({ x: origin.left + x, y: origin.top + y }),
       check: (name, ...args) => spec.check?.(name, ...args),
+      festive,
     };
   }
 

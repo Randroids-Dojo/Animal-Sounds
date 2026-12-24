@@ -2029,6 +2029,7 @@ function createFishTank() {
     load: loadGoldfish,
     save: saveGoldfish,
     sound: fishSounds,
+    jingle: petSounds.festive.jingle,
     say: sayForFish,
     talking: () => fishTalking,
     reducedMotion,
@@ -2751,6 +2752,7 @@ function createPetBoards() {
     dragSlop: DRAG_SLOP_PX,
     played: () => recordInteraction(),
     reducedMotion,
+    jingle: petSounds.festive.jingle,
     say: sayForPet,
     talking: () => petTalking,
   };
@@ -2804,6 +2806,7 @@ const PET_CLIPS = [
   "puppy-yip", "puppy-bark", "puppy-pant", "puppy-whine", "turtle-munch", "frog-ribbit",
   "kitten-mew-1", "kitten-mew-2", "kitten-mew-3", "cat-purr", "horse-neigh",
   "barn-pig", "barn-piglet", "barn-cow", "barn-sheep", "barn-hen", "barn-duck",
+  "jingle-bells",
 ];
 const petClipBuffers = new Map();
 let petClipsAsked = false;
@@ -2943,6 +2946,16 @@ const petGameSounds = {
 
 // Every sound is quiet and short; none of them buzz.
 const petSounds = {
+  // Santa's bells as he flies by (festive.js), or the tune's first notes.
+  // Returns what stops them.
+  festive: {
+    jingle: () => {
+      const clip = playPetClip("jingle-bells", { volume: 0.4 });
+      if (clip) return clip;
+      const notes = [0, 0.25, 0.5, 1, 1.25, 1.5].map((at) => tone("triangle", 659.25, 659.25, 0.2, 0.06, at));
+      return { stop: () => notes.forEach((note) => note?.stop()) };
+    },
+  },
   barn: {
     call: (kind, singing) => {
       const clip = playPetClip(`barn-${kind}`, { volume: singing ? 0.35 : 0.7 });

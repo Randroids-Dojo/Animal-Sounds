@@ -40,6 +40,14 @@ The clips are mono 44.1 kHz, 96 kbps MP3s.
 - **barn-sheep.mp3** — [Sheep baaing 3 - Norwegian sheep expressing itself concisely](https://freesound.org/people/michaelperfect/sounds/710298/), michaelperfect, 0.048–1.227 s.
 - **barn-duck.mp3** — [R30-32-Ducks Quack on Pond.wav](https://freesound.org/people/craigsmith/sounds/479608/), craigsmith, 7.326–8.036 s.
 
+## Santa's jingle bells
+
+**jingle-bells.mp3** is the first line of the chorus of "Jingle Bells" (James Lord
+Pierpont, 1857, public domain), made for this app by the offline
+[render script](scripts/build-jingle-bells.py), which synthesizes the bells and
+the sleigh bells' shakes. Santa, his sleigh and reindeer
+(`images/pets/santa.svg`) are original artwork.
+
 ## Old MacDonald
 
 The five tracks in `audio/barn/` use the traditional nursery rhyme with an

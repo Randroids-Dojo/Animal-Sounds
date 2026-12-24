@@ -64,7 +64,7 @@ const FishTank = (() => {
   }
 
   function createScene(ctx, geometry) {
-    const { width: W, height: H, surface, pebbleTop, ship } = geometry;
+    const { width: W, height: H, surface, pebbleTop, ship, tree } = geometry;
     const rng = seeded(7);
     // Water, darker with depth, under a little air at the top.
     const water = ctx.createLinearGradient(0, surface, 0, H);
@@ -101,6 +101,8 @@ const FishTank = (() => {
     const plantX = plantSide === 0 ? [W * 0.1, W * 0.19, W * 0.3] : [W * 0.7, W * 0.81, W * 0.9];
     const depth = pebbleTop - surface;
     plantX.forEach((x, index) => {
+      // The Christmas tree stands in the middle one's place.
+      if (Festive.ON && index === 1) return;
       const height = depth * (0.24 + rng() * 0.14 + (index === 1 ? 0.12 : 0));
       drawSeaweed(ctx, x, pebbleTop + 10, height, clamp(Math.min(W, H) * 0.014, 5, 9), rng);
     });
@@ -126,6 +128,19 @@ const FishTank = (() => {
     drawShip(ctx, ship);
     // The front rows bury the ship's keel.
     rows.filter((y) => y >= ship.y).forEach(pebbleRow);
+    if (Festive.ON) {
+      Festive.tree(ctx, tree.x, tree.y, tree.h);
+      const swags = Math.max(2, Math.round(W / 210));
+      for (let k = 0; k < swags; k += 1) {
+        Festive.lights(ctx, (W * k) / swags, 3, (W * (k + 1)) / swags, 3, surface * 0.5, 34, clamp(surface * 0.2, 4, 7), k * 2);
+      }
+    }
+  }
+
+  // The Christmas tree, on the gravel away from the ship.
+  function treeSpot(W, H, surface, pebbleTop, ship) {
+    const h = Math.min((pebbleTop - surface) * 0.46, W * 0.36);
+    return { x: ship.x > W / 2 ? Math.max(W * 0.19, h * 0.4) : Math.min(W * 0.81, W - h * 0.4), y: pebbleTop + (H - pebbleTop) * 0.26, h };
   }
 
   // A gently bent stem with leaves on alternate sides.
@@ -260,6 +275,7 @@ const FishTank = (() => {
     ctx.arc(-0.132, -0.428, 0.008, 0, TAU);
     ctx.arc(-0.108, -0.428, 0.008, 0, TAU);
     ctx.fill();
+    Festive.hat(ctx, 0, -0.5, 0.15, 0.1, 1, line);
     ctx.restore();
 
     // The hull, with a raised stern on the left and the bow on the right.
@@ -506,6 +522,8 @@ const FishTank = (() => {
       ctx.lineTo(ex + r * 0.95, ey - r + r * (0.5 + 0.7 * sick));
       ctx.stroke();
     }
+    Festive.hat(ctx, 0.12, -half * 0.86, 0.21, 0.42, -1, ctx.lineWidth);
+    ctx.strokeStyle = INK;
     // Mouth: a gulping "o" while eating or hungry, otherwise a small smile.
     if (mouth > 0.08) {
       ctx.fillStyle = "#7A2E3A";
@@ -528,7 +546,7 @@ const FishTank = (() => {
   }
 
   // say(line) speaks a { text, audio } line; talking() is true while one plays.
-  function create({ root, feedButton, waterButton, ringsButton, screen, load, save, sound = {}, say = () => {}, talking = () => false, now = () => Date.now(), random = Math.random, reducedMotion = () => false }) {
+  function create({ root, feedButton, waterButton, ringsButton, screen, load, save, sound = {}, jingle, say = () => {}, talking = () => false, now = () => Date.now(), random = Math.random, reducedMotion = () => false }) {
     const scene = root.querySelector(".tank-scene");
     const leftoverLayer = root.querySelector(".tank-leftovers");
     const life = root.querySelector(".tank-life");
@@ -543,6 +561,13 @@ const FishTank = (() => {
     const results = root.querySelector(".tank-results");
     const ringsBest = ringsButton.querySelector(".fish-rings-best");
     paintCloud(cloud, seeded(11));
+    // Snow, Santa and the tree's lights (festive.js).
+    const festive = Festive.dress(root, {
+      after: scene,
+      busy: () => Boolean(game) || resultsUntil > clock || Boolean(draining) || talking(),
+      reducedMotion,
+      jingle,
+    });
 
     // The tank's size follows the screen, the header and the buttons.
     new ResizeObserver(() => active && layout()).observe(root);
@@ -605,6 +630,7 @@ const FishTank = (() => {
       const changed = !geometry || geometry.width !== width || geometry.height !== height || scene.dataset.density !== String(density);
       geometry = {
         width, height, surface, pebbleTop, ship,
+        tree: treeSpot(width, height, surface, pebbleTop, ship),
         adult: clamp(Math.min(width, height) * 0.42, 120, 230),
         speed: clamp(Math.min(width, height) * 0.5, 90, 320),
       };
@@ -616,6 +642,8 @@ const FishTank = (() => {
         const ctx = scene.getContext("2d");
         ctx.setTransform(density, 0, 0, density, 0, 0);
         createScene(ctx, geometry);
+        // Flakes drift down through the water as in a snow globe.
+        festive.set({ snow: { x: 0, y: surface, w: width, h: height - surface, slow: 2 }, trees: [geometry.tree] });
         placeLeftovers();
       }
       if (!fish.placed) {
@@ -1040,6 +1068,7 @@ const FishTank = (() => {
       refreshLook();
       lastFrame = 0;
       nextShipBubbles = clock + 2;
+      festive.start();
       frame = requestAnimationFrame(tick);
     }
 
@@ -1050,6 +1079,7 @@ const FishTank = (() => {
       active = false;
       cancelAnimationFrame(frame);
       frame = null;
+      festive.stop();
       // Finish a water change quietly: no chime on whatever page comes next.
       if (draining) finishDrain(false);
       for (const flake of [...flakes]) {
@@ -1418,6 +1448,7 @@ const FishTank = (() => {
     return {
       activate,
       deactivate,
+      festive,
       layout: () => active && layout(),
       feed,
       changeWater,
