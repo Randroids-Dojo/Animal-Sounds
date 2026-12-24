@@ -9,6 +9,8 @@ const HorseArt = (() => {
   const hair = "#633745";
   const gold = "#FFCB4A";
   const { shape, oval, line, gradient, star } = PetArt;
+  // How far the body comes down when it lies in the shavings.
+  const LIE_DOWN = 48;
 
   function tail(c, swish) {
     c.save();
@@ -18,6 +20,48 @@ const HorseArt = (() => {
       gradient(c, -10, 78, "#FFFAE0", "#FFE8AD", "#E6AA69"), 3.6);
     shape(c, "M-15 -3 Q-41 2 -39 42 Q-35 13 -15 -3 M-34 61 Q-21 45 -25 23 Q-27 45 -34 61", "#FFF8DE");
     shape(c, "M-42 68 C-25 54 -42 27 -16 6 M-28 61 Q-21 55 -20 34", null, 2, "#D89E62");
+    c.restore();
+  }
+
+  function coatOf(c, down = 0) {
+    return gradient(c, down - 120, down - 48, "#FFD07B", "#F1AA56", "#E89D50");
+  }
+
+  // Lying down, its legs fold under it. under: the outline, drawn before
+  // the body so that the top of the leg runs into it.
+  function foldedLeg(c, front, far, lie, under) {
+    const hip = (front ? 1 : -1) * (far ? 37 : 49);
+    const back = far ? 6 : 0;
+    const joint = (x0, y0, x1, y1) => [hip + lerp(x0, x1, lie), lerp(y0, y1, lie) - back];
+    const top = joint(0, -74, 0, -30);
+    const knee = joint(front ? 2 : -6, -37, front ? 43 : -15, front ? -13 : -12);
+    const heel = joint(front ? 6 : -8, -9, front ? 4 : 31, -7);
+    const path = (...points) => {
+      const one = new Path2D();
+      points.forEach(([x, y], i) => (i ? one.lineTo(x, y) : one.moveTo(x, y)));
+      return one;
+    };
+    c.save();
+    c.lineCap = c.lineJoin = "round";
+    const stroke = (one, width, color) => {
+      c.lineWidth = width;
+      c.strokeStyle = color;
+      c.stroke(one);
+    };
+    const upper = path(top, knee);
+    const lower = path(knee, heel);
+    // The body's own colors, so that the leg grows out of it.
+    const coat = far ? "#BA7248" : coatOf(c, lie * LIE_DOWN);
+    if (under) stroke(upper, 27, ink);
+    else {
+      stroke(lower, 22, ink);
+      stroke(lower, 14.5, coat);
+      stroke(path([lerp(knee[0], heel[0], 0.68), lerp(knee[1], heel[1], 0.68)], heel), 14.5, far ? "#E8CAAC" : cream);
+      stroke(upper, 19.5, coat);
+      c.translate(...heel);
+      c.rotate(Math.atan2(heel[1] - knee[1], heel[0] - knee[0]) - Math.PI / 2);
+      shape(c, "M-9 0 Q0 3 9 0 L11 9 Q10 12 0 12 Q-10 12 -11 9Z", far ? ink : "#675068", 3);
+    }
     c.restore();
   }
 
@@ -124,7 +168,8 @@ const HorseArt = (() => {
     // The cheek and jaw overlap the neck. Ears rotate independently.
     const { ears, blink, chew, rider } = pose;
     c.save();
-    c.translate(61 + 35 * pose.drink, -134 + 44 * pose.drink);
+    const reach = neck(pose);
+    c.translate(61 + 35 * reach, -134 + 44 * reach);
     c.rotate(headAngle(pose));
     ear(c, 12, -23, ears === "rest" ? -1 : 0.46, true);
     shape(c, "M-27 -1 C-24 -41 22 -48 38 -17 Q44 -5 54 5 C82 37 49 61 17 39 Q6 29 -7 27 Q-29 23 -27 -1Z",
@@ -175,15 +220,22 @@ const HorseArt = (() => {
 
   const spectrum = ["#FF8388", "#FFAA59", "#FFDC68", "#78E3AD", "#60C5FF", "#BE98EC"];
 
+  // How far the neck stretches down: 1 to drink, less to lay the chin on
+  // the ground once the body is down.
+  function neck(p) {
+    return Math.max(p.drink, (p.rest || 0) * 0.74);
+  }
+
   function headAngle(p) {
-    return p.breath * 0.024 + Math.sin(p.phase * 2) * p.stride * (1 - p.jump) * 0.055 + p.dip * 0.32 - p.lift * 0.16
+    return p.breath * 0.024 + Math.sin(p.phase * 2) * p.stride * (1 - p.jump) * 0.055 + p.dip * 0.32 - p.lift * 0.16 + (p.rest || 0) * 0.1
       + p.drink * (0.55 + Math.sin(p.sip * TAU) * 0.065) - p.jump * 0.11;
   }
 
   function horse(c, p) {
-    const { phase, rider, breath, chew, jump, drink } = p;
+    const { phase, rider, breath, chew, jump, lie = 0 } = p;
+    const drink = neck(p);
     const stride = p.stride * (1 - jump);
-    const bob = -(Math.sin(phase) ** 2) * stride * 5;
+    const bob = -(Math.sin(phase) ** 2) * stride * 5 + lie * LIE_DOWN;
     const wind = stride * (0.84 + Math.cos(phase * 2) * 0.16) + jump;
     const far = phase + Math.PI;
     if (p.rainbow) {
@@ -195,17 +247,26 @@ const HorseArt = (() => {
         shape(c, ribbon, null, 7, color);
       });
     }
-    leg(c, false, true, phase, stride, bob, jump);
-    leg(c, true, true, far, stride, bob, jump);
+    const near = (under) => [false, true].forEach((front) => foldedLeg(c, front, false, lie, under));
+    // Asleep, its sides rise and fall.
+    if (lie) c.scale(1, 1 + breath * 0.012 * lie);
+    if (lie) for (const front of [false, true]) for (const under of [true, false]) foldedLeg(c, front, true, lie, under);
+    else {
+      leg(c, false, true, phase, stride, bob, jump);
+      leg(c, true, true, far, stride, bob, jump);
+    }
     c.save();
     c.translate(0, bob);
-    tail(c, p.swish + wind * 0.47 + p.lift * 0.4);
+    tail(c, p.swish + wind * 0.47 + p.lift * 0.4 + lie * 0.72);
     c.restore();
-    leg(c, false, false, far, stride, bob, jump);
-    leg(c, true, false, phase, stride, bob, jump);
+    if (lie) near(true);
+    else {
+      leg(c, false, false, far, stride, bob, jump);
+      leg(c, true, false, phase, stride, bob, jump);
+    }
     c.save();
     c.translate(0, bob);
-    const coat = gradient(c, -120, -48, "#FFD07B", "#F1AA56", "#E89D50");
+    const coat = coatOf(c);
     // A single unbroken silhouette from rump to poll to chest. Leave the
     // outline open wherever the near legs and the jaw meet it.
     const back = new Path2D("M-66 -66 C-87 -98 -70 -122 -41 -116 Q-6 -108 10 -115");
@@ -241,6 +302,16 @@ const HorseArt = (() => {
       }
       c.restore();
     }
+    if (lie) {
+      c.save();
+      c.translate(0, -bob);
+      near(false);
+      c.restore();
+      // The curve of its haunch.
+      c.globalAlpha = lie;
+      shape(c, "M-20 -66 C-16 -82 -29 -96 -48 -92", null, 3, "#B97244");
+      c.globalAlpha = 1;
+    }
     if (rider) {
       saddle(c);
       girl(c, -3 * stride * Math.sin(phase * 2), wind + 1.9 * jump, p.girlBlink);
@@ -258,7 +329,7 @@ const HorseArt = (() => {
     shape(c, "M19 -102 C27 -116 13 -143 34 -150 M12 -119 Q17 -125 16 -138", null, 2.2, "#DFAC66");
     c.restore();
     // During a drink the head has its own layer above the water.
-    if (!drink) head(c, p);
+    if (!p.drink) head(c, p);
     if (p.carrot) {
       c.save();
       c.translate(61, -134);

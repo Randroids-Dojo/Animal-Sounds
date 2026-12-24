@@ -1746,6 +1746,8 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 #horse-screen [data-pet-action="brush"] { background: var(--seafoam); }
 #horse-screen [data-pet-action="cover"] { background: var(--lilac); }
 #horse-screen [data-pet-action="scoop"] { background: var(--blossom); }
+#horse-screen [data-pet-action="sleep"] { background: var(--lilac); }
+#horse-screen [data-pet-action="wake"] { background: var(--blossom); }
 #horse-screen [data-pet-action="done"] { background: var(--seafoam); }
 #horse-screen .pet-controls { position: relative; }
 .horse-water {
