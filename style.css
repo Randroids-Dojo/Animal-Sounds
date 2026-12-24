@@ -1798,6 +1798,114 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 
 .pet-sprite[hidden] { display: none; }
 
+/* Christmas (festive.js): snow over the pets or behind them, the trees'
+   lights, and Santa. Everything here moves on the compositor alone, and
+   only while its tab is showing (.lively). The containers have no z-index
+   of their own, so the snow falls in front of the animals (whose z-index is
+   in the hundreds) and under a thing being held. */
+.festive {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.festive-snow {
+  position: absolute;
+  overflow: hidden;
+}
+
+.festive-front > .festive-snow { z-index: 930; }
+
+.festive-snow[hidden],
+.santa[hidden] { display: none; }
+
+/* A sheet of flakes a tile taller than the stage slides down by one tile. */
+.festive-snow > i {
+  position: absolute;
+  inset: calc(var(--tile) * -1) -20px 0;
+  background-size: var(--tile) var(--tile);
+  animation: snow-fall calc(9s * var(--slow, 1)) linear infinite, snow-sway 4.5s ease-in-out infinite alternate;
+  animation-play-state: paused;
+}
+
+.festive-snow > .snow-far { animation-duration: calc(13s * var(--slow, 1)), 6s; }
+.lively > .festive-snow > i { animation-play-state: running; will-change: transform; }
+
+@keyframes snow-fall { to { transform: translate3d(0, var(--tile), 0); } }
+@keyframes snow-sway { from { translate: -14px 0; } to { translate: 14px 0; } }
+
+.tree-lights,
+.festive-over { position: absolute; }
+
+.tree-lights > canvas {
+  position: absolute;
+  animation: tree-twinkle 1.1s ease-in-out infinite alternate paused;
+}
+
+.tree-lights > canvas + canvas { animation-direction: alternate-reverse; }
+.lively > .tree-lights > canvas { animation-play-state: running; }
+
+@keyframes tree-twinkle { from { opacity: 0; } to { opacity: 1; } }
+
+.santa {
+  position: absolute;
+  z-index: 970;
+  left: 0;
+  top: 0;
+  width: var(--santa);
+  will-change: transform;
+}
+
+.santa-ride { animation: santa-bob 0.9s ease-in-out infinite alternate; }
+.santa-ride > img { display: block; width: 100%; }
+.santa.leftward img { transform: scaleX(-1); }
+
+@keyframes santa-bob {
+  from { transform: translateY(-2%) rotate(-1.2deg); }
+  to { transform: translateY(3%) rotate(1.2deg); }
+}
+
+/* What he says, its tail pointing up at him. */
+.santa-says {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 0.3em;
+  width: fit-content;
+  margin: 10px auto 0;
+  padding: 0.2em 0.8em 0.25em;
+  border: 3px solid var(--ink);
+  border-radius: 1.1em;
+  background: #FFFFFF;
+  color: #C4302D;
+  font-size: max(16px, calc(var(--santa) * 0.06));
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.santa-says::before {
+  position: absolute;
+  top: -0.42em;
+  left: 30%;
+  width: 0.62em;
+  height: 0.62em;
+  border: solid var(--ink);
+  border-width: 3px 0 0 3px;
+  background: #FFFFFF;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.santa.leftward .santa-says::before { left: auto; right: 30%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .festive-snow > i,
+  .santa-ride { animation: none; }
+  .tree-lights > canvas { animation: none; opacity: 0.6; }
+}
+
 /* Hearts for a happy pet and a "z" for a sleeping kitten, floating up. */
 .pet-float {
   position: absolute;

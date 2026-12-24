@@ -369,6 +369,19 @@ The videos come from this YouTube playlist:
     kitten's paw show pads and toe beans (`PetKit.pads`), and cheeks are a
     soft blush. `check("portrait", ...)` on each scene draws a pose close up
     for checks.
+- It is **Christmas** for the pets (`festive.js`): it snows in all six tabs
+  (over the yard, garden, pasture and ride, through the tank like a snow
+  globe, and outside the kittens' window, the stall's half door and the barn
+  doors), each has a lit Christmas tree with presents, and there are
+  hats, lights, wreaths, stockings, candy canes and snowmen. About eight
+  seconds after a pet's tab opens, and every 45 seconds or so after that,
+  Santa flies by in his sleigh saying "Ho-ho-ho, Merry Christmas!" in
+  writing, to jingle bells. He waits for a game, Old MacDonald or someone
+  talking, and touches go through him. The decorations are painted into each
+  scene's backdrop; only the snow, the trees' lights and Santa move, on the
+  compositor, and only while their tab shows. With reduced motion the snow
+  hangs still and Santa fades in and out in one place. Set `ON` to `false` at
+  the top of `festive.js` to put it all away.
 - **Pets → Barn** opens a pasture with two pigs, a sheep, a cow, a hen
   and a duck with two ducklings. Tap each pig to hear its own oink and
   splash in the mud. Swipe the sheep's fleece or tap three times to
@@ -1525,6 +1538,9 @@ five bites of cat food inside the bowl in both tablet orientations.
 Run `ONLY=barn,stalls,song node tests/browser-pets.cjs` for the animals,
 shearing by swipe or tap, carrying animals in and out, the full barn,
 real verse playback, word timing, interruptions and replay.
+Run `ONLY=festive node tests/browser-pets.cjs` for Christmas: snow and a lit tree
+in all six tabs, Santa's visits, his bells and his greeting on every screen,
+and everything stopping when the tab is left.
 Run `ONLY=doghouse node tests/browser-pets.cjs` for the puppy in and out of
 its dog house by hand and by tap, falling asleep there, a rub and a wobbly tap that don't pick it
 up, lost touches, everything that calls it out, and its doorway clear of the
@@ -1655,7 +1671,7 @@ scooper jumping to the finger, a full scooper going unsaid, the lid shut over
 the can, taps that do nothing, a tip lost on leaving, the scooper picked up
 in a game and the scooper cut off) are each caught, by this part or the
 unit tests.
-`ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,poop,markings,hose,hose-fit,fingers,life,recordings,paint` runs
+`ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,poop,markings,hose,hose-fit,festive,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

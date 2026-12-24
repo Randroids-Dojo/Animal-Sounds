@@ -8,7 +8,7 @@ const Barn = (() => {
 
   function create(options) {
     const { sound } = options;
-    let kit, animals, clipper, song, horizon, building, door, barn;
+    let kit, animals, clipper, song, horizon, building, door, barn, tree;
     let indoors = false, yardLabel;
     let chosen = null;
     let open = 0, openUntil = 0;
@@ -66,6 +66,12 @@ const Barn = (() => {
         Object.assign(a, { x: w * x, y: h * y, s: scale, trip: null });
         a.sprite.size(240 * scale + 4, 202 * scale + 4, 120 * scale + 2, 120 * scale + 2);
       });
+      // The Christmas tree and a snowman stand in the gaps between them.
+      const foot = h * (wide ? 0.55 : 0.44);
+      tree = {
+        x: w * (wide ? 0.335 : 0.5), y: foot, h: Math.min(foot - horizon - 2 * s, w * 0.25),
+        snowman: wide ? { x: w * 0.665, y: foot + 4 * s, h: 84 * s } : { x: w * 0.5, y: h * 0.655, h: 78 * s },
+      };
       positionButtons();
       clipper.size(80 * s, 80 * s);
       tool = null;
@@ -499,8 +505,19 @@ const Barn = (() => {
       paint(c, w, h) {
         if (song.active) song.paint(c, w, h);
         else if (indoors) BarnArt.inside(c, w, h, animals, horizon, barn.insideScale);
-        else BarnArt.pasture(c, w, h, animals, horizon);
+        else BarnArt.pasture(c, w, h, animals, horizon, tree);
       },
+      // Snow over the yard, or beyond the open doors. Santa waits for the song.
+      festive() {
+        const s = barn.insideScale;
+        if (song.active) return {};
+        if (!indoors) return { trees: [tree] };
+        return {
+          snow: { x: barn.x - 70 * s, y: horizon - 134 * s, w: 140 * s, h: 134 * s, scale: Math.min(1, s * 0.7), slow: 1.2 },
+          trees: [{ x: barn.x - 42 * s, y: horizon - 14 * s, h: 78 * s }],
+        };
+      },
+      quiet: () => song.active,
       render() {
         if (song.active) return song.render();
         if (!indoors) {

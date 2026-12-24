@@ -82,6 +82,7 @@ const BarnArt = (() => {
       c.restore();
     }
     oval(c, 0, -1, 41, 35, gradient(c, -34, 30, "#FFD4BC", blush), 3.6);
+    Festive.hat(c, 0, -30, 34, 0, 1, 3);
     if (p.dirty) {
       shape(c, "M-33 -18 Q-18 -36 0 -32 Q1 -23 -10 -23 T-33 -18", mud);
       oval(c, 30, 9, 5, 7, mud);
@@ -126,6 +127,7 @@ const BarnArt = (() => {
     oval(c, 0, 0, 35, 35, milk, 3.5);
     shape(c, "M-29 -18 Q-19 -36 -4 -33 Q3 -29 -3 -16 Q-14 6 -29 -18", "#82677A");
     shape(c, "M-12 -30 Q-15 -42 -2 -40 L-4 -44 Q12 -46 13 -31 L7 -25 5 -31 -1 -25Z", milk, 2.5);
+    Festive.hat(c, 0, -33, 36, 0, -1, 3);
     cheeks(c, -4, 16, p);
     snout(c, 29, 18, p);
   }
@@ -186,6 +188,7 @@ const BarnArt = (() => {
     shape(c, "M0 14 V19 Q-4 24 -8 19 M0 19 Q4 24 8 19", null, 2.4);
     shape(c, "M-29 -14 Q-38 -29 -23 -33 Q-15 -45 -3 -40 Q10 -49 21 -36 Q41 -33 30 -16 Q27 -9 15 -14 Q6 -6 -4 -13 Q-14 -6 -18 -14 Q-25 -10 -29 -14Z", milk, 3);
     shape(c, "M-11 -28 Q-9 -22 -2 -25 M11 -21 Q17 -18 20 -24", null, 2, "#DFC6B1");
+    Festive.hat(c, 1, -37, 36, 0, -1, 3);
   }
 
   function clippers(c, on) {
@@ -236,6 +239,7 @@ const BarnArt = (() => {
       oval(c, 10, 28, 10, 13, "#EF5552", 3);
     } else shape(c, "M-15 -24 Q-27 -38 -9 -32 Q-9 -42 5 -31 L9 -24", feathers, 3);
     oval(c, 0, 0, 32, 29, chick ? "#FFE06C" : duck ? milk : "#FFB048", 3.6);
+    if (duck || chick) Festive.hat(c, -1, -24, 34, -0.08, -1, 3);
     cheeks(c, -2, 16, p);
     c.translate(4, 9);
     if (p.mouth) oval(c, 0, 11, 10, 7, "#AC4B45", 2.7);
@@ -359,6 +363,14 @@ const BarnArt = (() => {
     shape(c, "M-120 -55 L-82 -126 0 -158 82 -126 120 -55 105 -49 71 -114 0 -141 -71 -114 -105 -49Z", roof, 5);
     shape(c, "M0 -71 C-62 -101 -19 -131 0 -109 C19 -131 62 -101 0 -71Z",
       full ? "#FF7CA4" : yellow, 5, milk);
+    if (Festive.ON) {
+      for (const side of [-1, 1]) {
+        Festive.lights(c, side * 410, -44, side * 112, -44, 5, 36, 7, side + 1);
+        Festive.cap(c, side < 0 ? [[-404, -86], [-108, -86]] : [[108, -86], [404, -86]], 13, 3);
+        Festive.lights(c, side * 84, -62, side * 2, -138, -8, 30, 6, side + 2);
+      }
+      Festive.cap(c, [[-117, -62], [-81, -127], [0, -157], [81, -127], [117, -62]], 14, 3);
+    }
     if (full) {
       star(c, -51, -87, 13, yellow, 2);
       star(c, 51, -87, 13, yellow, 2);
@@ -373,6 +385,7 @@ const BarnArt = (() => {
       c.clip();
       shape(c, "M0 -43 H80 V63 H0Z", "#C73639", 6, milk);
       shape(c, "M4 -38 L76 57 M4 57 L76 -38", null, 5, milk);
+      if (Festive.ON) Festive.wreath(c, 40, 6, 19, 2);
       oval(c, 11, 11, 5, 6, yellow, 3);
       c.restore();
     }
@@ -394,10 +407,20 @@ const BarnArt = (() => {
     c.restore();
   }
 
+  // An apple tree, or in the snow a fir.
   function orchard(c, x, y, s, rand) {
     c.save();
     c.translate(x, y);
     c.scale(s, s);
+    if (Festive.ON) {
+      line(c, 0, 0, 0, -20, "#8B5C3D", 9);
+      for (const [top, w] of [[-50, 34], [-70, 27], [-90, 19]]) {
+        shape(c, `M0 ${top} L${w} ${top + 38} Q0 ${top + 47} ${-w} ${top + 38}Z`, "#3E8A68");
+        shape(c, `M0 ${top - 2} L${w * 0.62} ${top + 22} ${w * 0.3} ${top + 17} 0 ${top + 25} ${-w * 0.3} ${top + 17} ${-w * 0.62} ${top + 22}Z`, "#FBFDFF");
+      }
+      c.restore();
+      return;
+    }
     line(c, 0, 0, 0, -37, "#8B5C3D", 10);
     for (const [u,v,r] of [[-20,-37,23],[19,-38,24],[0,-55,29],[0,-33,26]]) {
       oval(c, u, v, r, r, v < -40 ? "#9ED052" : "#6EB254");
@@ -422,17 +445,21 @@ const BarnArt = (() => {
       const y = -(0.63 + rand() * 0.24) * high;
       for (let i = 0; i < 4; i++) oval(c, x + 14 * i, y, 16, i === 2 ? 16 : 9, "#FFFBE2");
     }
-    oval(c, side, 23, side * 1.46, 98, "#79B998");
-    oval(c, -side, 21, side * 1.51, 82, "#9FCD6A");
+    oval(c, side, 23, side * 1.46, 98, Festive.ON ? "#CADFF0" : "#79B998");
+    oval(c, -side, 21, side * 1.51, 82, Festive.ON ? "#E6F0FA" : "#9FCD6A");
     for (let x = -side; x < side + 30; x += 39) {
       if (Math.abs(x) > 82) orchard(c, x, -16, 0.63 + rand() * 0.36, rand);
     }
-    c.fillStyle = gradient(c, -29, (h - horizon) / unit, "#AEDE73", "#C0E77B", "#86CC72");
+    c.fillStyle = gradient(c, -29, (h - horizon) / unit, ...Festive.ground(["#AEDE73", "#C0E77B", "#86CC72"]));
     c.fillRect(-side, -22, 2 * side, (h - horizon) / unit + 23);
     if (concert) {
       c.save();
       c.translate(-6, -17);
       barn(c);
+      if (Festive.ON) {
+        Festive.cap(c, [[-70, -53], [-49, -87], [0, -107], [49, -87], [70, -53]], 9, 2.5);
+        Festive.wreath(c, 0, -20, 12, 2);
+      }
       c.restore();
     }
     for (const sign of [-1, 1]) {
@@ -442,22 +469,25 @@ const BarnArt = (() => {
       for (const y of [-26,-11]) {
         line(c, 46, y + 3, side, y + 3, "#B5804E", 8);
         line(c, 46, y, side, y, "#FFE3A6", 8);
+        if (Festive.ON) line(c, 46, y - 5, side, y - 5, "#FBFDFF", 5);
       }
       for (let x = 50; x < side; x += 54) {
         line(c, x, -31, x, 0, "#B5804E", 13);
         line(c, x - 1, -33, x - 1, -3, "#FFF3C2", 10);
         oval(c, x - 1, -26, 1.8, 1.8, "#956142");
+        if (Festive.ON) oval(c, x - 1, -38, 8, 5, "#FBFDFF", 1, "#B9CADB");
       }
       c.restore();
     }
     c.restore();
+    if (Festive.ON) Festive.drifts(c, w, horizon, h);
     const s = Math.min(w / 430, h / 510);
-    for (let i = 0; i < 94; i++) {
+    for (let i = 0; i < (Festive.ON ? 40 : 94); i++) {
       c.save();
       c.translate(rand() * w, horizon + rand() * (h - horizon));
       c.scale(s, s);
-      shape(c, "M-5 -4 L0 0 4 -5", null, 2.4, i % 3 ? "#82C669" : "#E4F7A3");
-      if (i % 4 === 0) {
+      shape(c, "M-5 -4 L0 0 4 -5", null, 2.4, i % 3 ? "#82C669" : Festive.ON ? "#A9C6B4" : "#E4F7A3");
+      if (i % 4 === 0 && !Festive.ON) {
         for (let j = 0; j < 5; j++) {
           oval(c, 0, -4, 2.7, 3.6, i % 8 ? milk : "#FF9A83");
           c.rotate(TAU / 5);
@@ -468,8 +498,12 @@ const BarnArt = (() => {
     }
   }
 
-  function pasture(c, w, h, spots, horizon) {
+  function pasture(c, w, h, spots, horizon, tree) {
     landscape(c, w, h, horizon);
+    if (Festive.ON) {
+      Festive.tree(c, tree.x, tree.y, tree.h);
+      Festive.snowman(c, tree.snowman.x, tree.snowman.y, tree.snowman.h);
+    }
     for (const { x, y, s, kind } of spots) {
       c.save();
       c.translate(x, y);
@@ -510,15 +544,17 @@ const BarnArt = (() => {
     c.scale(s, s);
     shape(c, "M-74 0 V-138 H74 V0Z", gradient(c, -135, 0, "#63D4F6", "#FFF0B9"), 8, milk);
     oval(c, 29, -93, 20, 20, "#FFE15F", 4, "#FFF7B4");
-    shape(c, "M-73 -56 Q-17 -85 73 -41 V0 H-73Z", "#76B76C");
-    shape(c, "M-73 -38 Q14 -63 73 -59 V0 H-73Z", "#AADD65");
-    shape(c, "M-37 0 Q-45 -21 13 -31 Q31 -36 0 -45 Q71 -38 24 -24 Q-10 -14 36 0Z", "#FFE4A0");
+    shape(c, "M-73 -56 Q-17 -85 73 -41 V0 H-73Z", Festive.ON ? "#CADFF0" : "#76B76C");
+    shape(c, "M-73 -38 Q14 -63 73 -59 V0 H-73Z", Festive.ON ? "#F4F9FE" : "#AADD65");
+    shape(c, "M-37 0 Q-45 -21 13 -31 Q31 -36 0 -45 Q71 -38 24 -24 Q-10 -14 36 0Z", Festive.ON ? "#D5E3F0" : "#FFE4A0");
+    if (Festive.ON) Festive.tree(c, -42, -14, 78);
     for (const side of [-1, 1]) {
       c.save();
       c.scale(side, 1);
       shape(c, "M75 -137 H136 V0 H75Z", "#E65441", 6, milk);
       shape(c, "M77 -131 L134 -4 M134 -131 L77 -4", null, 5, milk);
       oval(c, 87, -64, 5, 6, yellow, 3);
+      if (Festive.ON) Festive.wreath(c, 106, -72, 22, 2.4);
       // Hay bales tied with twine.
       for (let i = 0; i < 3; i++) {
         c.save();
@@ -537,7 +573,7 @@ const BarnArt = (() => {
     for (let i = 0; i < count; i++) {
       const x = w * (i + 0.5) / count, y = horizon * 0.11;
       oval(c, x, y, 11*s, 11*s, "#FFCB4955");
-      oval(c, x, y, 5*s, 6*s, "#FFF3A7", 1.5*s, "#B8672F");
+      oval(c, x, y, 5*s, 6*s, Festive.ON ? Festive.BULBS[i % 5] : "#FFF3A7", 1.5*s, "#B8672F");
     }
     for (let i = 0; i < 100; i++) {
       const x = rand()*w, y = horizon + rand()*(h-horizon);

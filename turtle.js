@@ -262,6 +262,7 @@ const Turtle = (() => {
         ctx.stroke();
       }
       blush(ctx, 0.025, 0.035, 0.03, 0.018, "242, 137, 154", 0.45);
+      Festive.hat(ctx, -0.015, -0.092, 0.165 * smooth(neckOut), -0.06, -1, line);
       ctx.restore();
     }
 
@@ -680,7 +681,7 @@ const Turtle = (() => {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, hz);
     // Hills and bushes on the horizon.
-    ctx.fillStyle = "#B9E0A0";
+    ctx.fillStyle = Festive.ON ? "#E3EEF8" : "#B9E0A0";
     ctx.beginPath();
     ctx.moveTo(0, hz);
     for (let x = 0; x <= W + 40; x += 40) ctx.quadraticCurveTo(x + 20, hz - 18 - rng() * 22, x + 40, hz);
@@ -695,10 +696,21 @@ const Turtle = (() => {
       ctx.arc(x + r * 0.3, hz, r, Math.PI, 0);
       ctx.closePath();
       ink(ctx, "#8CCB6E", line);
+      if (Festive.ON) {
+        // Snow on the bush, with lights strung across it.
+        const arc = (cx, radius, from, to) => Array.from({ length: 7 }, (_, i) => {
+          const a = lerp(from, to, i / 6);
+          return [cx + Math.cos(a) * radius, hz + Math.sin(a) * radius];
+        });
+        Festive.lights(ctx, x - r * 0.9, hz - r * 0.35, x + r * 1.05, hz - r * 0.45, r * 0.12, Math.max(15, r * 0.4), clamp(r * 0.09, 3, 6), k);
+        Festive.cap(ctx, arc(x - r * 0.5, r * 0.68, Math.PI * 1.1, Math.PI * 1.45), r * 0.17, line * 0.7);
+        Festive.cap(ctx, arc(x + r * 0.3, r * 0.98, Math.PI * 1.15, Math.PI * 1.85), r * 0.2, line * 0.7);
+      }
     }
     const grass = ctx.createLinearGradient(0, hz, 0, H);
-    grass.addColorStop(0, "#B5E094");
-    grass.addColorStop(1, "#97CF77");
+    const [far, near] = Festive.ground(["#B5E094", "#97CF77"]);
+    grass.addColorStop(0, far);
+    grass.addColorStop(1, near);
     ctx.fillStyle = grass;
     ctx.fillRect(0, hz, W, H - hz);
     ctx.beginPath();
@@ -707,6 +719,7 @@ const Turtle = (() => {
     ctx.strokeStyle = INK;
     ctx.lineWidth = line;
     ctx.stroke();
+    if (Festive.ON) Festive.drifts(ctx, W, hz, H);
     // The pond, its stones and lily pads.
     ellipse(ctx, pond.x, pond.y, pond.rx + line * 4, pond.ry + line * 3);
     ctx.fillStyle = "#E6DED2";
@@ -766,6 +779,10 @@ const Turtle = (() => {
         ink(ctx, "#9C6236", line * 0.7);
       }
     }
+    if (Festive.ON) {
+      Festive.tree(ctx, geo.tree.x, geo.tree.y, geo.tree.h);
+      Festive.snowman(ctx, geo.snowman.x, geo.snowman.y, geo.snowman.h);
+    }
     // The warm stone, for basking when the sun comes out.
     {
       const { stone } = geo;
@@ -802,7 +819,7 @@ const Turtle = (() => {
       ctx.lineTo(x + size, y - size * 0.9);
       ctx.stroke();
     }
-    for (let k = 0; k < 7; k += 1) {
+    for (let k = 0; k < 7 && !Festive.ON; k += 1) {
       const x = rng() * W;
       const y = hz + 16 + rng() * (H - hz - 24);
       if (insideEllipse(x, y, pond.x, pond.y, pond.rx * 1.25, pond.ry * 1.5) || !offStone(x, y)) continue;
@@ -1891,6 +1908,16 @@ const Turtle = (() => {
       if (geo.top > geo.bottom) geo.top = geo.bottom;
       // The warm stone, on the grass to the right.
       geo.stone = { x: geo.right - unit * 0.1, y: lerp(geo.top, geo.bottom, 0.22), rx: unit * 0.55, ry: unit * 0.14 };
+      // The Christmas tree and a snowman, back by the bushes on the right,
+      // the tree clear of the game's button over it (further down the
+      // garden where the sky is low).
+      const wide = W > H;
+      const over = wide ? 12 : 84;
+      const foot = Math.max(horizon + ground * (wide ? 0.08 : 0.07), over + unit * 0.7);
+      geo.tree = { x: W * (wide ? 0.7 : 0.83), y: foot, h: Math.min(foot - over, unit * 1.25, W * 0.44) };
+      geo.snowman = wide && foot - 84 > unit * 0.45
+        ? { x: W * 0.9, y: foot + ground * 0.03, h: Math.min(unit * 0.75, foot - 84) }
+        : { x: W * 0.64, y: foot - ground * 0.01, h: unit * 0.5 };
       if (!turtle.placed) {
         turtle.placed = true;
         turtle.x = W * 0.5;
@@ -1926,7 +1953,7 @@ const Turtle = (() => {
       const cloud = geo.sun.r * 3.4;
       cloudSprite.size(cloud * 1.12 + 10, cloud * 0.74 + 8, cloud * 0.56 + 5, cloud * 0.42 + 4);
       flySprite.size(geo.frog * 1.1, geo.frog * 1.1);
-      turtleSprite.size(unit * 2.1, unit * 0.92, unit * 1.05, unit * 0.8);
+      turtleSprite.size(unit * 2.1, unit * 1.02, unit * 1.05, unit * 0.9);
       shadowSprite.size(unit * 1.3, unit * 0.22);
       leafSprite.size(unit * 0.62, unit * 0.42, unit * 0.31, unit * 0.36);
       leafShadowSprite.size(unit * 0.6, unit * 0.14);
@@ -1986,6 +2013,7 @@ const Turtle = (() => {
       },
       layout,
       paint: (ctx, W, H) => paintGarden(ctx, W, H, geo),
+      festive: () => ({ trees: [geo.tree] }),
       update,
       render,
       hit,

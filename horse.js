@@ -887,6 +887,7 @@ const Horse = (() => {
       },
       layout,
       paint: (c, w, h) => HorseArt.paint(c, w, h, geo.horizon, Boolean(game), game?.rainbow),
+      festive: (w, h) => HorseArt.festive(w, h, geo.horizon, Boolean(game)),
       update, render, hit, tap, stroke, action,
       lead: (id, x, y) => steer(x, y),
       grab(id, x, y, target) {

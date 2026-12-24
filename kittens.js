@@ -383,6 +383,7 @@ const Kittens = (() => {
     ctx.strokeStyle = INK;
     ctx.lineWidth = line;
     ctx.stroke();
+    Festive.hat(ctx, -0.005, -0.118, 0.155, 0, 1, line);
     eye(ctx, -0.06, -0.02, 0.032, m.eyes, c.eye, line);
     eye(ctx, 0.06, -0.02, 0.032, m.eyes, c.eye, line);
     ctx.beginPath();
@@ -755,6 +756,18 @@ const Kittens = (() => {
     ctx.fill();
   }
 
+  // The window's crossbars: drawn again over the snow falling outside.
+  function drawCrossbars(ctx, win) {
+    ctx.strokeStyle = "#FFF6DA";
+    ctx.lineWidth = Math.max(5, win.w * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(win.x, win.y - win.h / 2);
+    ctx.lineTo(win.x, win.y + win.h / 2);
+    ctx.moveTo(win.x - win.w / 2, win.y);
+    ctx.lineTo(win.x + win.w / 2, win.y);
+    ctx.stroke();
+  }
+
   function paintRoom(ctx, W, H, geo) {
     const { floor, unit: M, bed } = geo;
     const rng = seeded(23);
@@ -787,14 +800,19 @@ const Kittens = (() => {
       ellipse(ctx, win.x + dx * win.w, win.y + dy * win.h, r * win.w, r * win.w * 0.7);
       ctx.fill();
     }
-    ctx.strokeStyle = "#FFF6DA";
-    ctx.lineWidth = Math.max(5, win.w * 0.05);
-    ctx.beginPath();
-    ctx.moveTo(win.x, win.y - win.h / 2);
-    ctx.lineTo(win.x, win.y + win.h / 2);
-    ctx.moveTo(win.x - win.w / 2, win.y);
-    ctx.lineTo(win.x + win.w / 2, win.y);
-    ctx.stroke();
+    if (Festive.ON) {
+      // Snowy hills outside.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(win.x - win.w / 2, win.y - win.h / 2, win.w, win.h);
+      ctx.clip();
+      for (const [dx, dy, rx, color] of [[0.3, 0.55, 0.5, "#D5E6F5"], [-0.25, 0.6, 0.55, "#F4F9FF"]]) {
+        ellipse(ctx, win.x + dx * win.w, win.y + dy * win.h, rx * win.w, win.h * 0.32);
+        ink(ctx, color, line * 0.6);
+      }
+      ctx.restore();
+    }
+    drawCrossbars(ctx, win);
     ctx.beginPath();
     ctx.rect(win.x - win.w / 2, win.y - win.h / 2, win.w, win.h);
     ctx.lineWidth = line;
@@ -817,6 +835,22 @@ const Kittens = (() => {
     ctx.beginPath();
     ctx.rect(win.x - win.w * 0.75, win.y - win.h * 0.62, win.w * 1.5, Math.max(4, win.h * 0.04));
     ink(ctx, "#C9A27A", line);
+    if (Festive.ON) {
+      // Snow on the sill, lights along the wall, and stockings.
+      Festive.cap(ctx, [[win.x - win.w * 0.36, win.y + win.h / 2], [win.x + win.w * 0.36, win.y + win.h / 2]], Math.max(4, win.h * 0.05), line * 0.7);
+      const end = win.x - win.w * 0.8;
+      const swags = Math.max(2, Math.round(end / 170));
+      for (let k = 0; k < swags; k += 1) {
+        Festive.lights(ctx, (end * k) / swags, 7, (end * (k + 1)) / swags, 7, Math.min(26, floor * 0.09), Math.max(18, floor * 0.09), clamp(floor * 0.022, 3.5, 7), k * 2);
+      }
+      const { stockings } = geo;
+      if (stockings) {
+        ctx.beginPath();
+        ctx.rect(stockings.x - stockings.size * 1.75, stockings.y - stockings.size * 0.08, stockings.size * 3.5, stockings.size * 0.14);
+        ink(ctx, "#C9A27A", line);
+        [-1, 0, 1].forEach((k) => Festive.stocking(ctx, stockings.x + k * stockings.size * 1.05 - stockings.size * 0.1, stockings.y + stockings.size * 0.06, stockings.size, ["#E2433F", "#3E9B5F", "#6CAAFD"][k + 1], line));
+      }
+    }
     // Floorboards and the skirting board.
     const wood = ctx.createLinearGradient(0, floor, 0, H);
     wood.addColorStop(0, "#E9C79F");
@@ -848,6 +882,7 @@ const Kittens = (() => {
     ctx.setLineDash([line * 4, line * 3]);
     ctx.stroke();
     ctx.setLineDash([]);
+    if (Festive.ON) Festive.tree(ctx, geo.tree.x, geo.tree.y, geo.tree.h, { indoors: true });
     // The ball of yarn is a sprite (it rolls out to play).
     // The bed: its rim all round, and the cushion inside. The near rim is
     // drawn again over the cats.
@@ -2168,6 +2203,18 @@ const Kittens = (() => {
         window: { x: W * 0.74, y: Math.max(floor * 0.45, winW * 0.5 + 12), w: winW, h: Math.min(winW * 0.85, floor * 0.7) },
         yarn: { x: Math.max(W * 0.12, unit * 0.12), y: H - Math.max(unit * 0.1, 24), r: Math.max(12, unit * 0.06) },
       };
+      // The Christmas tree on the left: down on the floor beside the rug
+      // where there is room, or else back against the wall. The kittens'
+      // stockings hang between it and the window.
+      const beside = bed.x - bed.rx * 1.25;
+      const roomy = beside > 110;
+      const foot = roomy ? Math.min(H * 0.62, floor + unit * 0.42) : Math.max(floor + unit * 0.03, H * 0.36);
+      const treeH = Math.min(foot - Math.min(24, foot * 0.2), roomy ? beside * 1.35 : W * 0.5, 430);
+      geo.tree = { x: roomy ? Math.max(treeH * 0.4, beside * 0.5) : Math.max(treeH * 0.36, W * 0.17), y: foot, h: treeH };
+      const from = geo.tree.x + treeH * 0.34;
+      const gap = geo.window.x - geo.window.w * 0.8 - from;
+      const size = Math.min(gap / 4, floor * 0.3, 70);
+      geo.stockings = size > 20 ? { x: from + gap / 2, y: floor * 0.36, size } : null;
       // Where the yarn rolls to play: just in front of the bed.
       geo.playY = Math.min(H - geo.yarn.r * 1.4, bed.y + bed.ry * 1.02);
       // The mother's bowl, by her head and on the stage.
@@ -2177,7 +2224,7 @@ const Kittens = (() => {
       const basketW = Math.min(unit * 0.42, W * 0.27);
       geo.baskets = [0.2, 0.5, 0.8].map((share) => ({ x: W * share, y: H - Math.max(8, basketW * 0.08), w: basketW }));
       geo.kittenScale = 0;
-      motherSprite.size(unit * 1.26, unit * 0.72, unit * 0.62, unit * 0.4);
+      motherSprite.size(unit * 1.26, unit * 0.8, unit * 0.62, unit * 0.48);
       rimSprite.size(bed.rx * 2 + 8, bed.ry + 8, bed.rx + 4, 4);
       sizeKittens(look ? 0.85 + 0.27 * look.grown : 0.85);
       settle();
@@ -2228,6 +2275,11 @@ const Kittens = (() => {
       },
       layout,
       paint: (ctx, W, H) => paintRoom(ctx, W, H, geo),
+      // It snows outside the window, between its frame and the crossbars.
+      festive: () => {
+        const { x, y, w, h } = geo.window;
+        return { snow: { x: x - w / 2, y: y - h / 2, w, h, scale: 0.7, slow: 1.3, over: (c) => drawCrossbars(c, geo.window) }, trees: [geo.tree] };
+      },
       update,
       render,
       hit,
