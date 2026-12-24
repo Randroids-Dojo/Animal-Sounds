@@ -11,6 +11,12 @@
 //   the ball; Feed fills the bowl and it eats it all; an empty bowl gets a
 //   sniff, a whine and a glowing Feed button; a tap on the grass sends it
 //   there and a resting finger leads it; left alone, it fetches the ball.
+// - doghouse: pulled up and carried, or sent by a tap on the house, the puppy
+//   goes in and peeks out of the door; a tap on its face or the house, or a
+//   drag, lets it out; a rub still pets it and a wobbly tap still talks; a
+//   lost touch puts it back; dinner, the ball, the hose, Bath, Bones and the
+//   grass call it out; a turn of the screen or another tab leaves it in; and
+//   on every screen the doorway is clear of the game's button and the bubble.
 // - turtle: it peeks out on arrival; a tap hides it and it comes out again,
 //   however much it is tapped; a stroke on its shell makes it stretch up
 //   happily; Feed drops a leaf it walks to and eats in five bites; a tap on
@@ -115,7 +121,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -1087,6 +1093,203 @@ async function checkPuppy(browser) {
   assert.deepEqual(t.errors, []);
   await t.context.close();
   console.log("puppy: hop, belly rub, fetch, kick, dinner, empty bowl, run, follow, fetch alone");
+}
+
+// The puppy in and out of its dog house, by hand and by tap.
+async function checkDogHouse(browser) {
+  // Every screen, side by side: the doorway is in sight and in reach.
+  await Promise.all(VIEWPORTS.map(async (viewport) => {
+    const t = await openPets(browser, viewport, "puppy");
+    const { label } = viewport;
+    let s = await t.until(`${label}: settled`, (v) => v.state === "idle" && v.puppy.hop === 0, 3000);
+    const roof = t.at(s, s.house.x, Math.max(6, s.house.y - s.house.width * 0.8));
+    const pup = t.at(s, s.rects.puppy.x, s.rects.puppy.y);
+    await t.press(1, pup);
+    await t.glide(1, t.line(pup, roof, 8), 16);
+    await t.until(`${label}: carried, with the light on`, (v) => v.house.held && v.house.glow === 1 && !v.house.traveling, 2000);
+    await t.assertArt(`${label}: carried to its house`);
+    await t.lift(1);
+    s = await t.until(`${label}: in its house`, (v) => v.house.inside && !v.house.traveling, 2000);
+    assert.equal(s.look.need, "hunger");
+    await wait(350);
+    // Baby and grown, clean and dirty: nothing cut off, nothing in the way.
+    for (const goodMs of [0, 1e13]) {
+      await t.page.evaluate((ms) => petBoards.puppy.check("care", { needs: { hunger: 0.95, mud: ms ? 0.9 : 0, play: 0 }, goodMs: ms }), goodMs);
+      await wait(150);
+      await t.assertArt(`${label}: peeking out (${goodMs ? "grown" : "baby"})`);
+      const boxes = await t.page.evaluate(() => {
+        const box = (selector) => {
+          const { left, top, right, bottom } = document.querySelector(`#puppy-screen ${selector}`).getBoundingClientRect();
+          return { left, top, right, bottom };
+        };
+        return { stage: box(".pet-stage"), game: box(".pet-game"), bubble: box(".pet-thought span"), puppy: document.querySelector("#puppy-screen .pet-sprite.puppy").hidden };
+      });
+      assert.ok(boxes.puppy, `${label}: only its peeking self is drawn`);
+      const half = s.house.width * 0.2;
+      const foot = t.at(s, s.house.x, s.house.y);
+      const face = { left: foot.x - half, right: foot.x + half, top: foot.y - s.house.width * 0.5, bottom: foot.y };
+      const clear = (box) => box.right <= face.left || box.left >= face.right || box.bottom <= face.top || box.top >= face.bottom;
+      assert.ok(clear(boxes.game), `${label}: the game's button is clear of the doorway ${JSON.stringify({ face, game: boxes.game })}`);
+      assert.ok(clear(boxes.bubble), `${label}: the bubble is clear of its face ${JSON.stringify({ face, bubble: boxes.bubble })}`);
+      assert.ok(face.left >= boxes.stage.left && face.top >= boxes.stage.top, `${label}: the doorway is on the stage`);
+    }
+    const mark = s.notes;
+    await t.tap(t.at(s, s.rects.puppy.x, s.rects.puppy.y));
+    s = await t.until(`${label}: out it trots`, (v) => v.state === "idle" && !v.house.inside, 4000);
+    assert.ok(since(s, mark).includes("puppy go"));
+    assert.ok(s.puppy.y >= s.geo.top && s.puppy.x >= s.geo.left && s.puppy.x <= s.geo.right, `${label}: back on the grass`);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  }));
+
+  const t = await openPets(browser, TABLET, "puppy");
+  let s = await t.until("settled", (v) => v.state === "idle" && v.puppy.hop === 0, 3000);
+  const door = () => t.at(s, s.rects.puppy.x, s.rects.puppy.y);
+  const house = () => t.at(s, s.house.x, s.house.y - s.house.width * 0.85);
+  const settle = async () => { s = await t.until("settled", (v) => v.state === "idle" && v.puppy.hop === 0 && !v.house.traveling, 6000); };
+  const inside = async (label) => { s = await t.until(label, (v) => v.house.inside && !v.house.traveling, 5000); };
+  const goIn = async (label = "in by a tap on the house") => {
+    await settle();
+    await t.tap(house());
+    await inside(label);
+  };
+
+  // A tap on the house: over it runs, and in, with a yip and a chime.
+  await t.clearSounds();
+  await t.tap(house());
+  await t.until("it runs to its house", (v) => v.state === "toHouse", 1000);
+  await inside("and goes in");
+  assert.deepEqual((await t.sounds()).filter((name) => /yip|point/.test(name)), ["puppy.yip", "puppy.point 1"]);
+  // It stays there, however long the ball lies about.
+  await t.page.evaluate(() => petBoards.puppy.check("bored"));
+  await wait(700);
+  s = await t.debug();
+  assert.equal(s.state, "inside", "it stays in");
+  // Another tab, the dim and a turn of the screen leave it in.
+  await t.open("turtle");
+  await t.open("puppy");
+  assert.equal((await t.debug()).state, "inside", "in after another tab");
+  await t.page.evaluate(() => showIdleDim());
+  await t.wake();
+  await t.page.waitForFunction(() => petBoards.puppy.debug().running);
+  await t.page.setViewportSize({ width: TABLET.height, height: TABLET.width });
+  s = await t.until("turned", (v) => v.width > v.height, 3000);
+  assert.equal(s.state, "inside", "in after a turn");
+  assert.deepEqual([s.puppy.x, s.puppy.y], [s.house.x, s.house.y], "in the doorway where the house is now");
+  await t.page.setViewportSize({ width: TABLET.width, height: TABLET.height });
+  s = await t.until("turned back", (v) => v.width < v.height, 3000);
+
+  // A tap on the roof lets it out too, and dragged out it stays where it is put.
+  await t.tap(house());
+  await t.until("out by a tap on the house", (v) => v.state === "go", 1000);
+  await goIn();
+  const spot = t.at(s, s.width * 0.3, s.height * 0.75);
+  await t.press(2, door());
+  await t.glide(2, t.line(door(), spot, 8), 16);
+  await t.until("dragged out", (v) => v.house.held, 1000);
+  await t.lift(2);
+  await settle();
+  assert.ok(Math.abs(s.puppy.x - s.width * 0.3) < 4 && s.puppy.y > s.height * 0.75, `where it was put ${JSON.stringify(s.puppy)}`);
+
+  // A rub pets it, even one that runs on past its edge; well clear of it,
+  // the puppy comes along.
+  {
+    const r = s.rects.puppy;
+    const a = t.at(s, r.x - r.rx * 0.5, r.y);
+    const b = t.at(s, r.x + r.rx * 1.3, r.y - 4);
+    await t.press(3, a);
+    await t.glide(3, t.line(a, b, 8), 16);
+    await t.glide(3, t.line(b, a, 8), 16);
+    assert.equal((await t.debug()).state, "petted", "a rub is not a pull");
+    const far = t.at(s, r.x + r.rx * 2.2, r.y + 10);
+    await t.glide(3, t.line(a, far, 10), 16);
+    await t.until("taken along", (v) => v.house.held, 1000);
+    // Two hands: the ball stays put, and Feed waits for it to be let go.
+    await t.tapButton('#puppy-screen [data-pet-action="feed"]');
+    s = await t.until("kibble poured while it is carried", (v) => v.bowl.kibble === 10, 1000);
+    await wait(200);
+    s = await t.debug();
+    assert.ok(s.house.held, `dinner waits while it is carried ${JSON.stringify({ state: s.state, log: s.log.slice(-8) })}`);
+    await t.lift(3);
+    await t.until("then it eats", (v) => v.state === "eat", 6000);
+    await t.until("all of it", (v) => v.bowl.kibble === 0 && v.state === "idle", 9000);
+  }
+
+  // A wobbly tap on it is still a tap.
+  await settle();
+  {
+    const at = t.at(s, s.rects.puppy.x, s.rects.puppy.y);
+    const mark = s.notes;
+    await t.press(4, at);
+    await t.shift(4, { x: at.x + 1, y: at.y - 8 });
+    await wait(40);
+    await t.lift(4);
+    s = await t.until("it hops", (v) => v.puppy.hop > 4, 1000);
+    assert.ok(since(s, mark).includes("tap puppy") && !since(s, mark).includes("grab puppy"));
+  }
+
+  // A touch lost over the house (the dim) puts it back where it was.
+  await settle();
+  {
+    const was = s.puppy;
+    const from = t.at(s, s.rects.puppy.x, s.rects.puppy.y);
+    await t.press(5, from);
+    await t.glide(5, t.line(from, house(), 8), 16);
+    await t.until("over the house", (v) => v.house.held, 1000);
+    await t.page.evaluate(() => showIdleDim());
+    await t.lift(5);
+    s = await t.debug();
+    assert.ok(!s.house.inside && !s.house.held, "a lost touch puts nothing in");
+    assert.ok(Math.hypot(s.puppy.x - was.x, s.puppy.y - was.y) < 2, "it is back where it was");
+    await t.wake();
+    await t.page.waitForFunction(() => petBoards.puppy.debug().running);
+  }
+  // And one lost pulling it out of the house leaves it in.
+  await goIn();
+  await t.press(6, door());
+  await t.glide(6, t.line(door(), spot, 6), 16);
+  await t.until("pulled out", (v) => v.house.held, 1000);
+  await t.page.evaluate(() => showIdleDim());
+  await t.lift(6);
+  assert.equal((await t.debug()).state, "inside", "still its house");
+  await t.wake();
+  await t.page.waitForFunction(() => petBoards.puppy.debug().running);
+
+  // What calls it brings it out: the grass, dinner, the ball, the hose, a
+  // bath and Bones.
+  s = await t.debug();
+  await t.tap(t.at(s, s.geo.left + 10, s.geo.home.y));
+  await t.until("called to the grass", (v) => v.state === "go", 1000);
+  await goIn();
+  await t.tapButton('#puppy-screen [data-pet-action="feed"]');
+  await t.until("called to dinner", (v) => v.state === "eat", 5000);
+  await t.until("dinner done", (v) => v.bowl.kibble === 0 && v.state === "idle", 9000);
+  await goIn();
+  await t.tap(t.at(s, s.rects.ball.x, s.rects.ball.y));
+  await t.until("after the ball", (v) => v.log.slice(v.log.lastIndexOf("tap ball")).includes("puppy chase"), 1500);
+  await goIn("in with the ball about");
+  await t.tapButton('#puppy-screen [data-pet-action="hose"]');
+  assert.equal((await t.debug()).state, "inside", "the hose alone doesn't fetch it");
+  await t.press(7, t.at(s, s.geo.home.x, s.geo.home.y));
+  await t.until("out to the water", (v) => v.state === "frolic", 2000);
+  await t.lift(7);
+  await t.tapButton('#puppy-screen [data-pet-action="hose"]');
+  await goIn("in after the hose");
+  await t.page.evaluate(() => petBoards.puppy.check("care", { needs: { mud: 0.95 } }));
+  await t.until("Bath shows", (v) => v.shownButtons.includes("bath"), 2000);
+  await wait(500);
+  await t.tapButton('#puppy-screen [data-pet-action="bath"]');
+  await t.until("into the tub", (v) => v.state === "bath", 4000);
+  await t.until("clean", (v) => v.state === "idle", 12000);
+  await goIn("in after the bath");
+  await t.tapButton('#puppy-screen [data-pet-action="game"]');
+  s = await t.until("out for Bones", (v) => v.game?.bone && !v.house.inside, 3000);
+  // In the game the house and the puppy stay as they are.
+  await t.tap(house());
+  assert.ok(!["toHouse", "inside", "held"].includes((await t.debug()).state), "the house is not part of Bones");
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("doghouse: carried, tapped, petted, dragged out, called out, lost touches, tabs, turns and every screen");
 }
 
 async function checkTurtle(browser) {
@@ -3376,6 +3579,7 @@ async function checkPoops(browser) {
     if (runs("song")) await checkSong(browser);
     if (runs("horse-fit")) await checkHorseFit(browser);
     if (runs("puppy")) await checkPuppy(browser);
+    if (runs("doghouse")) await checkDogHouse(browser);
     if (runs("turtle")) await checkTurtle(browser);
     if (runs("swim")) await checkSwim(browser);
     if (runs("frog")) await checkFrog(browser);

@@ -7,6 +7,11 @@
 // - Drag the ball and let go to throw it: the puppy chases it and brings it
 //   back. A tap on the ball kicks it.
 // - Tap the grass or rest a finger on it: the puppy runs there.
+// - The dog house: pull the puppy up and carry it there, or tap the house,
+//   and it goes in and peeks out of the door. Tap its face or the house, or
+//   drag it out, to let it out; anything that calls it (dinner, a bath, the
+//   ball, the hose, Bones, a tap on the grass) brings it out too. Otherwise
+//   it stays in, through a turn of the screen or a visit to another tab.
 // - Feed: kibble pours into the bowl and the puppy eats it.
 // - Hose: a nozzle comes up from the bottom of the stage, and every finger
 //   on the stage is where the water goes (the newest finger wins; a tap is a
@@ -34,7 +39,7 @@
 //   the can to tip them in, or tap a poop and the scooper fetches it, and
 //   tap the can (or the full scooper) to empty it.
 const Puppy = (() => {
-  const { INK, TAU, MOTION_GAP, clamp, lerp, easeOut, easeInOut, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
+  const { INK, TAU, MOTION_GAP, clamp, lerp, smooth, easeOut, easeInOut, approach, toward, q, seeded, ellipse, ink, insideEllipse } = PetKit;
   const { smoothShape, blob, tube, addEllipse, furEdge, crease, blush, pads } = PetKit;
   const FUR = "#EDBB78";
   const FUR_FAR = "#D9A15F";
@@ -132,6 +137,25 @@ const Puppy = (() => {
   const SCOOPER_HINT_EVERY = 6;
   const CAN_HINT_EVERY = 5;
   const FULL_SAY_EVERY = 6;
+  // The dog house, in its own widths: the walls' height, the roof's peak
+  // over its foot, half the roof's width, half the door's width and where
+  // the door's arch starts.
+  const HOUSE_WALL = 0.72;
+  const HOUSE_PEAK = HOUSE_WALL + 0.46;
+  const HOUSE_EAVES = 0.62;
+  const DOOR_HALF = 0.2;
+  const DOOR_ARCH = HOUSE_WALL * 0.5;
+  const DOOR_TOP = DOOR_ARCH + DOOR_HALF;
+  const DOOR_DARK = "#5A4A6E";
+  // The most of its size that fits in the doorway, and the seconds between
+  // the grass, a hand and the doorway, and to peek out once inside.
+  const DOOR_FITS = 0.66;
+  const TRIP_FOR = 0.26;
+  const PEEK_FOR = 0.24;
+  // A pull on the puppy at least this steep picks it up; any other rubs it,
+  // until the finger is this many times its reach away from its middle.
+  const PULL_UP = 0.5;
+  const PULL_CLEAR = 1.6;
   // Mud on its coat, in the order it comes: along the body (from the middle,
   // in body lengths) and across it.
   const MUD_SPOTS = [
@@ -1085,13 +1109,106 @@ const Puppy = (() => {
     ctx.restore();
   }
 
+  // Lying in its doorway, facing right: its paws over the step (y = 0) and
+  // its head up.
+  function drawPeek(ctx, p, line) {
+    const chest = () => {
+      ctx.beginPath();
+      ctx.moveTo(-0.24, 0);
+      ctx.bezierCurveTo(-0.26, -0.24, -0.16, -0.4, 0.0, -0.4);
+      ctx.bezierCurveTo(0.14, -0.4, 0.22, -0.24, 0.2, 0);
+    };
+    chest();
+    ctx.lineCap = "butt";
+    ink(ctx, null, line * 2);
+    ctx.lineCap = "round";
+    ctx.fillStyle = p.fur || FUR;
+    ctx.fill();
+    ctx.save();
+    chest();
+    ctx.clip();
+    // The bib, down the front of it.
+    ctx.beginPath();
+    furEdge([[0.02, -0.42], [-0.03, -0.26], [-0.05, -0.12], [-0.04, 0.02]], 0.022, 5).forEach(([x, y], index) => (index ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.lineTo(0.3, 0.02);
+    ctx.lineTo(0.3, -0.42);
+    ctx.closePath();
+    ctx.fillStyle = CREAM;
+    ctx.fill();
+    ctx.restore();
+    capsule(ctx, [-0.12, -0.27, 0.0, -0.235, 0.13, -0.265], 0.055, COLLAR, line);
+    ellipse(ctx, 0.03, -0.185, 0.035, 0.035);
+    ink(ctx, TAG, line);
+    // The far paw, then the near one, each with two toes.
+    const paw = mix(CREAM, MUD, p.mud / PAWS_BY);
+    for (const x of [0.13, -0.05]) {
+      ellipse(ctx, x, -PAW_H, 0.085, PAW_H * 1.15);
+      ink(ctx, paw, line);
+      ctx.beginPath();
+      for (const toe of [0.03, 0.055]) {
+        ctx.moveTo(x + toe, -0.006);
+        ctx.lineTo(x + toe - 0.006, -PAW_H * 0.95);
+      }
+      ctx.lineWidth = line * 0.8;
+      ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(-0.02, -0.45);
+    ctx.rotate(p.tilt);
+    drawHead(ctx, p, line);
+    ctx.restore();
+  }
+
   function drawPuppy(ctx, p, unit) {
     if (p.wet > 0) p = { ...p, fur: mix(FUR, FUR_WET, p.wet), furFar: mix(FUR_FAR, FUR_FAR_WET, p.wet) };
     ctx.save();
     ctx.scale(unit * p.face, unit);
     const line = clamp(unit * 0.011, 1.7, 3.2) / unit;
-    if (p.rolled) drawRolled(ctx, p, line);
+    if (p.peek) drawPeek(ctx, p, line);
+    else if (p.rolled) drawRolled(ctx, p, line);
     else drawUpright(ctx, p, line);
+    ctx.restore();
+  }
+
+  // The dog house's doorway, its step's middle at (x, y).
+  function doorPath(ctx, x, y, width) {
+    const half = width * DOOR_HALF;
+    ctx.beginPath();
+    ctx.moveTo(x - half, y);
+    ctx.lineTo(x - half, y - width * DOOR_ARCH);
+    ctx.arc(x, y - width * DOOR_ARCH, half, Math.PI, 0);
+    ctx.lineTo(x + half, y);
+    ctx.closePath();
+  }
+
+  // The doorway with its light on (glow, 0 to 1) and, when it is in, the
+  // puppy: p as for drawPuppy, size its size and rise (0 to 1) how far it
+  // has come forward out of the back of the house.
+  function drawDoorway(ctx, width, glow, line, p = null, size = 0, rise = 1) {
+    doorPath(ctx, 0, 0, width);
+    ctx.fillStyle = DOOR_DARK;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    const light = ctx.createRadialGradient(0, -width * DOOR_ARCH, 0, 0, -width * DOOR_ARCH, width * 0.42);
+    light.addColorStop(0, "#FFDF94");
+    light.addColorStop(1, "#D98F52");
+    ctx.globalAlpha = glow;
+    ctx.fillStyle = light;
+    ctx.fillRect(-width, -width, width * 2, width * 2);
+    ctx.restore();
+    doorPath(ctx, 0, 0, width);
+    ink(ctx, null, line);
+    if (!p) return;
+    ctx.save();
+    if (rise < 1) {
+      doorPath(ctx, 0, 0, width);
+      ctx.clip();
+      ctx.globalAlpha = rise;
+    }
+    // The head and nose reach forward: the whole of it sits in the middle.
+    ctx.translate(-p.face * size * 0.03, 0);
+    drawPuppy(ctx, { ...p, peek: true }, size * lerp(0.7, 1, rise));
     ctx.restore();
   }
 
@@ -1362,7 +1479,7 @@ const Puppy = (() => {
     // The dog house, back on the right.
     const house = geo.house;
     const hw = house.width;
-    const hh = hw * 0.72;
+    const hh = hw * HOUSE_WALL;
     const hx = house.x;
     const hy = house.y;
     ellipse(ctx, hx, hy, hw * 0.62, hw * 0.08);
@@ -1379,17 +1496,12 @@ const Puppy = (() => {
       ctx.lineTo(hx + hw / 2, hy - hh * (k / 4));
       ctx.stroke();
     }
+    doorPath(ctx, hx, hy, hw);
+    ink(ctx, DOOR_DARK, line);
     ctx.beginPath();
-    ctx.moveTo(hx - hw * 0.2, hy);
-    ctx.lineTo(hx - hw * 0.2, hy - hh * 0.5);
-    ctx.arc(hx, hy - hh * 0.5, hw * 0.2, Math.PI, 0);
-    ctx.lineTo(hx + hw * 0.2, hy);
-    ctx.closePath();
-    ink(ctx, "#5A4A6E", line);
-    ctx.beginPath();
-    ctx.moveTo(hx - hw * 0.62, hy - hh + hw * 0.02);
-    ctx.lineTo(hx, hy - hh - hw * 0.46);
-    ctx.lineTo(hx + hw * 0.62, hy - hh + hw * 0.02);
+    ctx.moveTo(hx - hw * HOUSE_EAVES, hy - hh + hw * 0.02);
+    ctx.lineTo(hx, hy - hw * HOUSE_PEAK);
+    ctx.lineTo(hx + hw * HOUSE_EAVES, hy - hh + hw * 0.02);
     ctx.lineTo(hx + hw * 0.5, hy - hh + hw * 0.08);
     ctx.lineTo(hx, hy - hh - hw * 0.34);
     ctx.lineTo(hx - hw * 0.5, hy - hh + hw * 0.08);
@@ -1422,6 +1534,9 @@ const Puppy = (() => {
     let waterSprite;
     let hoseSprite;
     let hoseButton = null;
+    // The dog house's doorway, over the painted one while its light is on.
+    let doorSprite;
+    let doorGlow = 0;
     // Feed glows a while after a sniff at an empty bowl.
     let feedWantedUntil = 0;
     const random = Math.random;
@@ -1486,6 +1601,11 @@ const Puppy = (() => {
       nextHeart: 0, nextYip: 0, biteAt: 0, lickUntil: 0, quietSince: 0,
       hasBall: false, lead: null, pantedAt: -Infinity,
       grow: 1, mud: 0, shake: 0, wet: 0, frolic: null,
+      // hand: the finger carrying it ({ id, over: over the house, back:
+      // where it was }), tuck how much smaller it is over the house, trip
+      // the way it is drawn between the grass, a hand and the doorway, and
+      // arrived when it got into the house.
+      hand: null, tuck: 0, trip: null, arrived: -Infinity,
     };
     const ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, spin: 0, held: null, lastBounce: 0 };
     const bowl = { x: 0, y: 0, kibble: 0 };
@@ -1493,6 +1613,17 @@ const Puppy = (() => {
     function setState(state, target = null) {
       // Each sniff at an empty bowl whines once, however the last one ended.
       if (state === "sniff") pup.whined = false;
+      // Into or out of a hand or the house, it is drawn on its way there.
+      const off = ["held", "inside"];
+      if (state !== pup.state && (off.includes(state) || off.includes(pup.state))) {
+        const from = drawnAt();
+        if (state !== "held") {
+          pup.hand = null;
+          Object.assign(pup, state === "inside" ? doorstep() : clampGround(pup.x, pup.y));
+        }
+        pup.trip = kit.reducedMotion() ? null : { from, start: kit.clock };
+        if (state === "inside") pup.arrived = kit.clock + (pup.trip ? TRIP_FOR : 0);
+      }
       pup.state = state;
       pup.since = kit.clock;
       pup.target = target;
@@ -1516,6 +1647,23 @@ const Puppy = (() => {
     // Its size on the stage: further back is smaller, and it grows up.
     function scale() {
       return depth(pup.y) * pup.grow;
+    }
+
+    // Where its feet are drawn and how big: where it is, or on the way.
+    function drawnAt() {
+      const at = {
+        x: pup.x,
+        y: pup.y - pup.hop,
+        s: pup.state === "inside" ? doorScale() : scale() * lerp(1, 0.75, pup.tuck),
+      };
+      if (!pup.trip) return at;
+      const { from, start } = pup.trip;
+      const t = smooth((kit.clock - start) / TRIP_FOR);
+      return {
+        x: lerp(from.x, at.x, t),
+        y: lerp(from.y, at.y, t) - Math.sin(t * Math.PI) * geo.unit * 0.12,
+        s: lerp(from.s, at.s, t),
+      };
     }
 
     function mouthPoint() {
@@ -1657,7 +1805,7 @@ const Puppy = (() => {
     function showNeeds() {
       if (!look) return;
       const name = look.need;
-      const busyNow = game || ["toTub", "bath", "shake", "eat", "toBowl", "dig", "toBone", "frolic", "toPoop", "poop"].includes(pup.state);
+      const busyNow = game || ["toTub", "bath", "shake", "eat", "toBowl", "dig", "toBone", "frolic", "toPoop", "poop", "held"].includes(pup.state);
       kit.think(name && !busyNow ? NEED_ICONS[name] : null);
       const help = name && !game ? PetCare.help("puppy", name) : null;
       const wanted = kit.clock < feedWantedUntil ? "feed" : help;
@@ -1674,6 +1822,104 @@ const Puppy = (() => {
     // Play fills its wish to play.
     function played(amount) {
       PetCare.relieve(care, "play", amount, kit.now());
+    }
+
+    // ---------- Dog house ----------
+
+    function doorstep() {
+      return { x: geo.house.x, y: geo.house.y };
+    }
+
+    // Its size in the doorway.
+    function doorScale() {
+      return Math.min(DOOR_FITS, scale());
+    }
+
+    // The whole house counts, roof and all.
+    function overHouse(x, y, margin = 0) {
+      const { x: hx, y: hy, width } = geo.house;
+      return Math.abs(x - hx) <= width * HOUSE_EAVES + margin && y >= hy - width * HOUSE_PEAK - margin && y <= hy + margin;
+    }
+
+    // quiet: put back by a touch that was lost.
+    function goInside(quiet = false) {
+      dropBall();
+      setState("inside");
+      // Looking out at the yard.
+      const face = geo.house.x > geo.width / 2 ? -1 : 1;
+      Object.assign(pup, { face, rolled: false, stride: 0, hop: 0, hopV: 0, petting: 0, lead: null });
+      if (quiet) return;
+      happy(1.6);
+      play("yip");
+      play("point", 1);
+      kit.float("pet-heart", geo.house.x, geo.house.y - geo.house.width * DOOR_TOP, { drift: 0, rise: 60 });
+    }
+
+    // Out it trots, clear of the door so the house can be seen and tapped.
+    function comeOut() {
+      setState("go", clampGround(lerp(geo.house.x, geo.home.x, 0.6), lerp(geo.top, geo.bottom, 0.35)));
+      happy(1.6);
+      play("yip");
+    }
+
+    function tapHouse() {
+      if (pup.state === "inside") {
+        comeOut();
+        return;
+      }
+      if (busy() && !["chase", "bring"].includes(pup.state)) return;
+      dropBall();
+      pup.rolled = false;
+      setState("toHouse");
+    }
+
+    // A finger moving on the puppy: a pull up picks it up, and a rub that
+    // goes well clear of it takes it along. In its house any pull does.
+    function pickUp(id, x, y, where, stroking) {
+      if (game || hose.on || pup.hand || ball.held !== null && ball.held !== "mouth") return false;
+      const inside = pup.state === "inside";
+      if (where.inside !== inside || busy() && !["chase", "bring"].includes(pup.state)) return false;
+      if (!inside && stroking) {
+        const r = puppyRect();
+        if (insideEllipse(x, y, r.x, r.y, r.rx * PULL_CLEAR, r.ry * PULL_CLEAR)) return false;
+      } else if (!inside) {
+        // One being petted is only rubbed.
+        if (["petted", "rolled"].includes(pup.state)) return false;
+        if (where.y - y <= Math.abs(x - where.x) * PULL_UP) return false;
+      }
+      dropBall();
+      pup.hand = { id, over: false, back: { x: pup.x, y: pup.y, inside } };
+      setState("held");
+      Object.assign(pup, { rolled: false, hop: 0, hopV: 0, petting: 0, lead: null });
+      carryPuppy(x, y);
+      return true;
+    }
+
+    // Its middle just over the finger, all of it on the stage.
+    function carryPuppy(x, y) {
+      const s = scale() * geo.unit;
+      const nextX = clamp(x, Math.min(s * 0.6, geo.width / 2), Math.max(geo.width - s * 0.6, geo.width / 2));
+      if (Math.abs(nextX - pup.x) > 1.5) pup.face = nextX > pup.x ? 1 : -1;
+      pup.x = nextX;
+      pup.y = clamp(y + s * 0.38, Math.min(s, geo.bottom), geo.bottom);
+      pup.hand.over = overHouse(x, y, geo.unit * 0.06);
+      pup.quietSince = kit.clock;
+    }
+
+    // Let go over the house it goes in, and anywhere else it stands where it
+    // is put. A touch that was lost (a palm, the screen dimming) puts it back.
+    function putDown(x, y, lifted) {
+      const { back } = pup.hand;
+      pup.quietSince = kit.clock;
+      if (lifted ? overHouse(x, y, Math.max(14, geo.unit * 0.12)) : back.inside) {
+        goInside(!lifted);
+        return;
+      }
+      if (!lifted) Object.assign(pup, { x: back.x, y: back.y });
+      setState("idle");
+      if (!back.inside) return;
+      happy(1.6);
+      play("yip");
     }
 
     // ---------- Bath ----------
@@ -1895,7 +2141,7 @@ const Puppy = (() => {
 
     // What it drops to come and play in the water: not its dinner or a bath.
     function canFrolic() {
-      return !game && !tub.shown && ["idle", "go", "follow", "watch", "chase", "bring", "petted", "rolled", "shake", "sniff"].includes(pup.state);
+      return !game && !tub.shown && ["idle", "go", "follow", "watch", "chase", "bring", "petted", "rolled", "shake", "sniff", "toHouse", "inside"].includes(pup.state);
     }
 
     function startFrolic() {
@@ -2838,6 +3084,28 @@ const Puppy = (() => {
           }
           break;
         }
+        case "toHouse": {
+          const door = clampGround(geo.house.x, geo.house.y);
+          happy(0.5);
+          if (runTo(door.x, door.y, L * 2.4, dt)) goInside();
+          break;
+        }
+        case "inside": {
+          // It stays, looking out, until it is let out or called.
+          settle(dt);
+          if (clock >= pup.nextTilt) {
+            pup.tiltTarget = pup.tiltTarget ? 0 : (random() < 0.5 ? -0.2 : 0.16);
+            pup.nextTilt = clock + 2.5 + random() * 3;
+          }
+          break;
+        }
+        case "held": {
+          // In a hand, its legs paddling.
+          pup.stride = approach(pup.stride, 0.4, 10, dt);
+          pup.sit = toward(pup.sit, 0, dt * 6);
+          pup.legPhase += dt * 8;
+          break;
+        }
         case "toTub": {
           if (runTo(pup.target.x, pup.target.y, L * 2, dt)) {
             pup.face = pup.x < geo.width / 2 ? 1 : -1;
@@ -2997,6 +3265,10 @@ const Puppy = (() => {
       // It dries off, out of the water.
       if (hose.hitting !== "puppy" && hose.hitting !== "near" && pup.state !== "bath") pup.wet = toward(pup.wet, 0, dt / DRY_FOR);
       if (pup.state !== "frolic") pup.frolic = null;
+      if (pup.trip && clock - pup.trip.start >= TRIP_FOR) pup.trip = null;
+      pup.tuck = toward(pup.tuck, pup.hand?.over ? 1 : 0, dt * 6);
+      // The house's light comes on to show where a carried puppy can go.
+      doorGlow = toward(doorGlow, ["held", "toHouse", "inside"].includes(pup.state) ? 1 : 0, dt * 6);
       if (pup.state !== "eat" && pup.state !== "sniff" && pup.state !== "dig") pup.headDown = toward(pup.headDown, 0, dt * 4);
       // Hop.
       if (pup.hopV || pup.hop > 0) {
@@ -3008,7 +3280,7 @@ const Puppy = (() => {
         }
       }
       // Tail: fast when happy, petted or excited.
-      const excited = (pup.wagUntil || 0) > clock || ["petted", "rolled", "watch", "chase", "bring", "follow", "toBone", "dig", "frolic"].includes(pup.state);
+      const excited = (pup.wagUntil || 0) > clock || ["petted", "rolled", "watch", "chase", "bring", "follow", "toBone", "dig", "frolic", "held"].includes(pup.state);
       pup.wagRate = approach(pup.wagRate, excited ? 15 : 5, 4, dt);
       pup.wagAmp = approach(pup.wagAmp, excited ? 0.45 : 0.2, 4, dt);
       pup.wagPhase += pup.wagRate * dt;
@@ -3027,7 +3299,7 @@ const Puppy = (() => {
         pup.blinkUntil = clock + 0.14;
         pup.nextBlink = clock + 2.5 + random() * 3;
       }
-      const tiltGoal = pup.state === "idle" ? pup.tiltTarget : pup.state === "petted" ? -0.18 : 0;
+      const tiltGoal = ["idle", "inside"].includes(pup.state) ? pup.tiltTarget : pup.state === "petted" ? -0.18 : 0;
       pup.tilt = approach(pup.tilt, tiltGoal, 6, dt);
       pup.ear = approach(pup.ear, -pup.stride * 0.6 + (pup.hopV > 0 ? -0.3 : 0) + Math.sin(clock * 3) * 0.04, 8, dt);
       // Hearts while petted.
@@ -3041,7 +3313,9 @@ const Puppy = (() => {
     function render() {
       if (!geo) return;
       const L = geo.unit;
-      const s = scale();
+      const at = drawnAt();
+      const { s } = at;
+      const inside = pup.state === "inside";
       const p = {
         face: pup.face, sit: pup.sit, rolled: pup.rolled, stride: pup.stride, legPhase: pup.legPhase,
         wag: pup.wag, mouth: pup.mouth, tongue: pup.tongue, eyes: pup.eyes, tilt: pup.tilt,
@@ -3055,16 +3329,20 @@ const Puppy = (() => {
         quick, q(s, 40), q(p.sit, 12), moving ? q(p.legPhase % TAU, 4) : 0, q(p.stride, 8),
         q(p.wag, 14), q(p.mouth, 10), q(p.tilt, 25), q(p.headDown, 12), q(p.ear, 14), q(p.mud, 20), q(p.wet, 6),
       ].join();
-      puppySprite.draw(key, (ctx) => {
+      // Once in the house, it is drawn in the doorway.
+      const peeking = inside && !pup.trip;
+      puppySprite.show(!peeking);
+      if (!peeking) puppySprite.draw(key, (ctx) => {
         ctx.scale(s, s);
         drawPuppy(ctx, p, L);
       }, MOTION_GAP, quick);
-      const z = Math.round(pup.y);
+      renderDoor(peeking ? p : null, s, [quick, key].join());
+      const z = pup.state === "held" ? 940 : Math.round(pup.y);
       // A shake after the bath: side to side, quickly.
       const shake = pup.shake > 0 ? Math.sin(kit.clock * 55) * pup.shake * L * s * 0.05 : 0;
       // A little shiver as it squats.
       const strain = pup.state === "poop" ? Math.sin(kit.clock * 38) * L * s * 0.008 : 0;
-      puppySprite.place(pup.x + shake + strain, pup.y - pup.hop, z + 2);
+      puppySprite.place(at.x + shake + strain, at.y, z + 2);
       // The tub's back behind it and its front over its legs.
       tubBackSprite.show(tub.shown);
       tubFrontSprite.show(tub.shown);
@@ -3090,15 +3368,20 @@ const Puppy = (() => {
       if (look?.need) {
         const r = puppyRect();
         const bubble = clamp(L * 0.3, 46, 66);
-        kit.thinkAt(clamp(r.x, bubble / 2 + 4, geo.width - bubble / 2 - 4), Math.max(bubble + 10, r.y - r.ry - 4), bubble);
+        // With no room over its doorway, beside the house, off its face.
+        const beside = inside && bubble + 10 > geo.house.y - geo.house.width * DOOR_TOP;
+        const x = beside ? geo.house.x - geo.house.width * HOUSE_EAVES - bubble * 0.5 : r.x;
+        kit.thinkAt(clamp(x, bubble / 2 + 4, geo.width - bubble / 2 - 4), Math.max(bubble + 10, r.y - r.ry - 4), bubble);
       }
       shadowSprite.draw(`${q(s, 40)}${pup.rolled ? "r" : ""}`, (ctx) => {
         ellipse(ctx, 0, 0, L * s * (pup.rolled ? 0.5 : 0.42), L * s * 0.07);
         ctx.fillStyle = SHADOW;
         ctx.fill();
       });
-      shadowSprite.show(!tub.shown);
-      shadowSprite.place(pup.x + pup.face * L * s * 0.04, pup.y, z);
+      shadowSprite.show(!tub.shown && !inside);
+      // In a hand, its shadow is on the grass below.
+      const ground = pup.state === "held" ? clampGround(pup.x, pup.y + L * 0.25).y : pup.y;
+      shadowSprite.place(at.x + pup.face * L * s * 0.04, ground, Math.round(ground));
 
       // The ball: in the mouth, in a hand, or on the grass.
       const r = geo.ballRadius;
@@ -3139,6 +3422,20 @@ const Puppy = (() => {
       renderHose();
     }
 
+    // The doorway with its light on, and the puppy peeking out of it.
+    function renderDoor(p, s, look) {
+      const shown = doorGlow > 0 || Boolean(p);
+      doorSprite.show(shown);
+      if (!shown) return;
+      const glow = q(doorGlow, 8) / 8;
+      const rise = !p || kit.reducedMotion() ? 1 : q(easeOut((kit.clock - pup.arrived) / PEEK_FOR), 10) / 10;
+      const quick = [glow, rise, p ? look.split(",").slice(0, 4) : ""].join();
+      doorSprite.draw([quick, p ? look : ""].join(), (ctx) => {
+        drawDoorway(ctx, geo.house.width, glow, clamp(geo.unit * 0.01, 1.5, 2.6), p, geo.unit * s, rise);
+      }, MOTION_GAP, quick);
+      doorSprite.place(geo.house.x, geo.house.y, Math.round(geo.house.y) + 1);
+    }
+
     // The nozzle over everything, the stream from it, and the puddles under
     // everything, fading as they dry.
     function renderHose() {
@@ -3173,6 +3470,11 @@ const Puppy = (() => {
     }
 
     function puppyRect() {
+      if (pup.state === "inside") {
+        const { x, y, width } = geo.house;
+        const ry = width * DOOR_TOP / 2;
+        return { x, y: y - ry, rx: Math.max(width * DOOR_HALF * 1.2, 32), ry: Math.max(ry * 1.1, 32) };
+      }
       const s = scale() * geo.unit;
       if (pup.rolled) return { x: pup.x, y: pup.y - s * 0.32, rx: Math.max(s * 0.62, 44), ry: Math.max(s * 0.36, 40) };
       return {
@@ -3215,6 +3517,8 @@ const Puppy = (() => {
       if (ball.held !== "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r && !(poop && poop.y >= ball.y)) return { id: "ball", carry: true };
       const p = puppyRect();
       const onPuppy = insideEllipse(x, y, p.x, p.y, p.rx, p.ry);
+      // Where the finger came down, to tell a pull from a rub.
+      const puppy = { id: "puppy", stroke: true, carry: true, x, y, inside: pup.state === "inside" };
       // The scooper and the poops, where the puppy isn't in front of them.
       if (!game) {
         // Where the finger came down, so the scooper keeps its place under
@@ -3222,19 +3526,19 @@ const Puppy = (() => {
         if (onScooper(x, y) && (!onPuppy || scooperDepth() >= pup.y)) return { id: "scooper", carry: true, x, y };
         if (poop && (!onPuppy || poop.y >= pup.y)) return { id: "poop", poop };
       }
-      if (onPuppy) return { id: "puppy", stroke: true };
-      if (ball.held === "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return { id: "puppy", stroke: true };
+      if (onPuppy || ball.held === "mouth" && Math.hypot(x - b.x, y - b.y) <= b.r) return puppy;
       if (!game) {
         const c = canRect();
         if (insideEllipse(x, y, c.x, c.y, c.rx, c.ry)) return { id: "can" };
       }
       const w = bowlRect();
       if (insideEllipse(x, y, w.x, w.y, w.rx, w.ry)) return { id: "bowl" };
+      if (!game && overHouse(x, y)) return { id: "house" };
       return null;
     }
 
     function busy() {
-      return ["eat", "toBowl", "sniff", "chase", "bring", "toTub", "bath", "shake", "toBone", "dig", "frolic", "toPoop", "poop"].includes(pup.state);
+      return ["eat", "toBowl", "sniff", "chase", "bring", "toTub", "bath", "shake", "toBone", "dig", "frolic", "toPoop", "poop", "held"].includes(pup.state);
     }
 
     function goTo(x, y) {
@@ -3273,6 +3577,10 @@ const Puppy = (() => {
       }
       if (id === "can") {
         tapCan();
+        return;
+      }
+      if (id === "house" || id === "puppy" && pup.state === "inside") {
+        tapHouse();
         return;
       }
       if (id === "puppy") {
@@ -3335,15 +3643,16 @@ const Puppy = (() => {
         happy(1);
         return;
       }
-      if (busy() || pup.state === "rolled") return;
+      if (busy() || ["rolled", "inside"].includes(pup.state)) return;
       if (pup.state !== "petted") {
         pup.petting = 0;
         setState("petted");
       }
     }
 
-    function grab(id, x, y, where) {
+    function grab(id, x, y, where, stroking) {
       if (where?.id === "scooper") return grabScooper(id, x, y, where);
+      if (where?.id === "puppy") return pickUp(id, x, y, where, stroking);
       if (game || busy() && !["chase", "bring"].includes(pup.state)) return false;
       pup.hasBall = false;
       pup.rolled = false;
@@ -3360,6 +3669,10 @@ const Puppy = (() => {
         carryScooper(x, y);
         return;
       }
+      if (pup.hand?.id === id) {
+        carryPuppy(x, y);
+        return;
+      }
       if (ball.held !== id) return;
       const at = clampGround(x, y + geo.ballRadius + geo.unit * 0.35);
       ball.x = clamp(x, geo.ballRadius, geo.width - geo.ballRadius);
@@ -3367,9 +3680,13 @@ const Puppy = (() => {
       ball.z = 0;
     }
 
-    function drop(id, x, y, vx, vy) {
+    function drop(id, x, y, vx, vy, lifted) {
       if (scooper.held === id) {
         dropScooper(x, y);
+        return;
+      }
+      if (pup.hand?.id === id) {
+        putDown(x, y, lifted);
         return;
       }
       if (ball.held !== id) return;
@@ -3448,7 +3765,8 @@ const Puppy = (() => {
       bowl.kibble = KIBBLE;
       play("pour");
       pup.quietSince = kit.clock;
-      if (ball.held !== null && ball.held !== "mouth") return;
+      // With the ball or the puppy in a hand, dinner waits.
+      if (ball.held !== null && ball.held !== "mouth" || pup.hand) return;
       goToBowl();
     }
 
@@ -3470,6 +3788,14 @@ const Puppy = (() => {
         house: { x: W - Math.max(unit * 0.62, W * 0.14), y: horizon + unit * 0.2, width: unit * 0.9 },
       };
       if (geo.right < geo.left) geo.left = geo.right = W / 2;
+      // Where the stage is low, the game's button would hang over the
+      // house's door: the house moves in beside it.
+      const { house } = geo;
+      const corner = kit.button("game")?.getBoundingClientRect();
+      const stage = kit.root.getBoundingClientRect();
+      if (corner?.width && corner.bottom - stage.top > house.y - house.width * HOUSE_WALL) {
+        house.x = Math.min(house.x, corner.left - stage.left - kit.root.clientLeft - 6 - house.width * HOUSE_EAVES);
+      }
       bowl.x = clamp(W * (W > H ? 0.14 : 0.2), unit * 0.4, W - unit * 0.4);
       bowl.y = lerp(geo.top, geo.bottom, 0.94);
       if (!pup.placed) {
@@ -3479,9 +3805,8 @@ const Puppy = (() => {
         ball.x = clamp(W * 0.8, unit * 0.3, W - unit * 0.3);
         ball.y = lerp(geo.top, geo.bottom, 0.8);
       } else {
-        const at = clampGround(pup.x, pup.y);
-        pup.x = at.x;
-        pup.y = at.y;
+        pup.trip = null;
+        Object.assign(pup, pup.state === "inside" ? doorstep() : clampGround(pup.x, pup.y));
         const b = clampGround(ball.x, ball.y);
         ball.x = clamp(ball.x, geo.ballRadius, W - geo.ballRadius);
         ball.y = b.y;
@@ -3497,6 +3822,7 @@ const Puppy = (() => {
       poopPool.forEach(({ sprite }) => sprite.size(unit * 0.36, unit * 0.27, unit * 0.18, unit * 0.21));
       if (care) syncPoops();
       puppySprite.size(unit * 1.53, unit * 1.32, unit * 0.75, unit * 1.22);
+      doorSprite.size(unit * 0.62, unit * 0.62, unit * 0.31, unit * 0.57);
       tubBackSprite.size(unit * 1.2, unit * 0.62, unit * 0.6, unit * 0.58);
       tubFrontSprite.size(unit * 1.2, unit * 0.8, unit * 0.6, unit * 0.62);
       boneSprite.size(unit * 0.62, unit * 0.62, unit * 0.31, unit * 0.48);
@@ -3683,6 +4009,7 @@ const Puppy = (() => {
         canSprite = kit.sprite("trash-can");
         scooperSprite = kit.sprite("scooper");
         shadowSprite = kit.sprite("puppy-shadow");
+        doorSprite = kit.sprite("dog-house-door");
         bowlSprite = kit.sprite("puppy-bowl");
         boneSprite = kit.sprite("bone");
         tubBackSprite = kit.sprite("tub-back");
@@ -3692,7 +4019,7 @@ const Puppy = (() => {
         ballSprite = kit.sprite("ball");
         waterSprite = kit.sprite("water");
         hoseSprite = kit.sprite("hose");
-        [boneSprite, tubBackSprite, tubFrontSprite, waterSprite, hoseSprite, ...puddles.map((one) => one.sprite)].forEach((one) => one.show(false));
+        [doorSprite, boneSprite, tubBackSprite, tubFrontSprite, waterSprite, hoseSprite, ...puddles.map((one) => one.sprite)].forEach((one) => one.show(false));
         hoseButton = kit.button("hose");
         hoseButton?.setAttribute("aria-pressed", "false");
         care = PetCare.restore("puppy", kit.load(), kit.now());
@@ -3717,7 +4044,9 @@ const Puppy = (() => {
         pup.quietSince = kit.clock;
         pup.since = kit.clock;
         if (geo) {
-          hop(0.7);
+          // In its house, it peeks out again.
+          if (pup.state === "inside") pup.arrived = kit.clock;
+          else hop(0.7);
           happy(2);
           play("yip");
           tend(true);
@@ -3749,7 +4078,11 @@ const Puppy = (() => {
         resultsUntil = 0;
         kit.gameDone();
         pup.shake = 0;
-        pup.state = "idle";
+        // In the house, or on its way there, it is in when they come back.
+        if (pup.state === "toHouse") Object.assign(pup, { state: "inside", ...doorstep(), face: geo.house.x > geo.width / 2 ? -1 : 1 });
+        else if (pup.state !== "inside") pup.state = "idle";
+        pup.trip = null;
+        pup.tuck = 0;
         feedWantedUntil = 0;
         if (care) kit.save(care);
       },
@@ -3854,6 +4187,7 @@ const Puppy = (() => {
       debug: () => (geo ? {
         state: pup.state,
         puppy: { x: pup.x, y: pup.y, face: pup.face, sit: pup.sit, rolled: pup.rolled, hop: pup.hop, hasBall: pup.hasBall, petting: pup.petting, mud: pup.mud, wet: pup.wet, frolic: pup.frolic && { ...pup.frolic } },
+        house: { ...geo.house, glow: doorGlow, inside: pup.state === "inside", held: pup.state === "held", traveling: Boolean(pup.trip), door: { shown: !doorSprite.canvas.hidden, z: doorSprite.z } },
         ball: { x: ball.x, y: ball.y, z: ball.z, held: ball.held, moving: ballMoving() },
         bowl: { x: bowl.x, y: bowl.y, kibble: bowl.kibble },
         care: care && { needs: { ...care.needs }, best: care.best, goodMs: care.goodMs, bornAt: care.bornAt },
