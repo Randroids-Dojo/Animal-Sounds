@@ -259,6 +259,12 @@ The videos come from this YouTube playlist:
     clean!"). While poop waits, the scooper hops now and then; while it holds
     some, the can's lid lifts. What is on the grass and in the scooper is
     saved, and a tap on the puppy talks about it too.
+    - Put it in its **dog house** like the animals in the barn: pull the
+      puppy up to carry it there (a rub still pets it), or tap the house and
+      it runs in. The light comes on, and it peeks out of the door. Tap its
+      face or the house, or drag it out, to let it out. Feed, Bath, Bones,
+      the ball, the hose's water and a tap on the grass call it out too.
+      Otherwise it stays in, through a rotation or a visit to another tab.
   - **Turtle** (`turtle.js`): a turtle in a garden by a pond. It peeks out
     when the tab opens. Tap it and it pulls into its shell, then peeks out
     again (however much it is tapped, out within 3.5 s); stroke its shell and
@@ -959,6 +965,9 @@ Test with the kiosk locked:
 - [ ] On **Puppy**, **Turtle** and **Kittens**, tap, stroke and lead each
       animal, throw the ball and press **Feed**: each answers at once, with
       its sound, and nothing stutters.
+- [ ] On **Puppy**, pull it up and drop it on the dog house, tap its face to
+      let it out, then tap the house to send it back in. Rub it: it still
+      rolls over.
 - [ ] On **Horse**, feed a carrot, brush the coat, tap the trough and watch
       three sips. Cover and scoop a pile. Tap **Ride**, collect five stars
       for a rainbow, then tap **Done** and check the best score on the saddle.
@@ -1505,6 +1514,10 @@ five bites of cat food inside the bowl in both tablet orientations.
 Run `ONLY=barn,stalls,song node tests/browser-pets.cjs` for the animals,
 shearing by swipe or tap, carrying animals in and out, the full barn,
 real verse playback, word timing, interruptions and replay.
+Run `ONLY=doghouse node tests/browser-pets.cjs` for the puppy in and out of
+its dog house by hand and by tap, a rub and a wobbly tap that don't pick it
+up, lost touches, everything that calls it out, and its doorway clear of the
+game's button and the needs bubble on every screen.
 Run `node tests/browser-pets.cjs` to play the Turtle, Puppy, Kittens, Horse and Barn tabs
 with real touches: each scene fits phones down to 320 px, the tablet and both
 sideways, clear of the grip band, with nothing scrolling; the puppy hops,
@@ -1631,7 +1644,7 @@ scooper jumping to the finger, a full scooper going unsaid, the lid shut over
 the can, taps that do nothing, a tip lost on leaving, the scooper picked up
 in a game and the scooper cut off) are each caught, by this part or the
 unit tests.
-`ONLY=layout,puppy,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,poop,markings,hose,hose-fit,fingers,life,recordings,paint` runs
+`ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,poop,markings,hose,hose-fit,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash

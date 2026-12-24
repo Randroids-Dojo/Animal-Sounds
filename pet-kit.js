@@ -14,6 +14,8 @@
 // - a finger moving over an animal strokes it;
 // - a finger moving a thing that can be carried (the puppy's ball) carries
 //   it, and letting go throws it;
+// - the puppy itself can be stroked or carried: the scene says which each
+//   move is, and a stroke can turn into a carry;
 // - a finger resting or moving on the ground leads (the turtle walks to it),
 //   and one on something that leads at once (the puppy's hose) leads from
 //   the moment it lands.
@@ -193,7 +195,9 @@ const PetKit = (() => {
   //                         null; lead: the finger leads from the start.
   //   tap(x, y, hit)        a tap; hit as found when the finger came down.
   //   stroke(x, y, hit, moved, id), strokeEnd(id)
-  //   grab(id, x, y, hit) -> true to carry it; carry(id, x, y);
+  //   grab(id, x, y, hit, stroking) -> true to carry it; carry(id, x, y);
+  //     for a hit with stroke and carry, false strokes it, and each move of
+  //     the stroke asks again (stroking true).
   //   drop(id, x, y, vx, vy, lifted) (pixels a second, true on release)
   //   lead(id, x, y), leadEnd(id)
   //   action(name)          a button under the stage (Feed).
@@ -491,6 +495,15 @@ const PetKit = (() => {
       spec.lead?.(finger.id, finger.x, finger.y);
     }
 
+    // Whether the scene lets the finger carry what it is on.
+    function pickUp(finger, x, y, stroking = false) {
+      if (!finger.hit?.carry || !spec.grab?.(finger.id, x, y, finger.hit, stroking)) return false;
+      finger.mode = "carry";
+      kit.note(`grab ${finger.hit.id}`);
+      credit(true);
+      return true;
+    }
+
     function pointerMove(event) {
       const finger = fingers.get(event.pointerId);
       if (!finger) return;
@@ -507,22 +520,22 @@ const PetKit = (() => {
       while (finger.samples.length > 2 && event.timeStamp - finger.samples[0].t > THROW_WINDOW_MS) finger.samples.shift();
       if (finger.mode === "pending") {
         const distance = finger.candidate.maxDistance;
-        if (finger.hit?.carry && distance > dragSlop) {
-          if (spec.grab?.(finger.id, x, y, finger.hit)) {
-            finger.mode = "carry";
-            kit.note(`grab ${finger.hit.id}`);
-            credit(true);
-          } else finger.mode = "lead";
+        // What can be stroked too waits as long as a stroke does, so a
+        // wobbly tap on it is still a tap.
+        if (finger.hit?.carry && !finger.hit.stroke && distance > dragSlop) {
+          if (!pickUp(finger, x, y)) finger.mode = "lead";
         } else if (distance > touchLimits.maxDistance) {
           if (finger.hit?.stroke) {
-            finger.mode = "stroke";
-            kit.note(`stroke ${finger.hit.id}`);
+            if (!pickUp(finger, x, y)) {
+              finger.mode = "stroke";
+              kit.note(`stroke ${finger.hit.id}`);
+            }
           } else {
             startLead(finger);
             return;
           }
         } else return;
-      }
+      } else if (finger.mode === "stroke" && pickUp(finger, x, y, true)) spec.strokeEnd?.(finger.id);
       if (finger.mode === "stroke") {
         credit();
         spec.stroke?.(x, y, spec.hit(x, y), moved, finger.id);
