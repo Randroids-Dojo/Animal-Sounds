@@ -800,7 +800,7 @@ const Kittens = (() => {
       ellipse(ctx, win.x + dx * win.w, win.y + dy * win.h, r * win.w, r * win.w * 0.7);
       ctx.fill();
     }
-    if (Festive.ON) {
+    if (Festive.SNOW) {
       // Snowy hills outside.
       ctx.save();
       ctx.beginPath();
@@ -835,10 +835,10 @@ const Kittens = (() => {
     ctx.beginPath();
     ctx.rect(win.x - win.w * 0.75, win.y - win.h * 0.62, win.w * 1.5, Math.max(4, win.h * 0.04));
     ink(ctx, "#C9A27A", line);
-    if (Festive.ON) {
-      // Snow on the sill, lights along the wall, and a rail for the
-      // stockings if they don't hang from the sill (festive.js hangs them).
-      Festive.cap(ctx, [[win.x - win.w * 0.36, win.y + win.h / 2], [win.x + win.w * 0.36, win.y + win.h / 2]], Math.max(4, win.h * 0.05), line * 0.7);
+    // Snow on the sill, lights along the wall, and a rail for the stockings
+    // if they don't hang from the sill (festive.js hangs them).
+    if (Festive.SNOW) Festive.cap(ctx, [[win.x - win.w * 0.36, win.y + win.h / 2], [win.x + win.w * 0.36, win.y + win.h / 2]], Math.max(4, win.h * 0.05), line * 0.7);
+    if (Festive.CHRISTMAS) {
       const end = win.x - win.w * 0.8;
       const swags = Math.max(2, Math.round(end / 170));
       for (let k = 0; k < swags; k += 1) {
@@ -882,7 +882,7 @@ const Kittens = (() => {
     ctx.setLineDash([line * 4, line * 3]);
     ctx.stroke();
     ctx.setLineDash([]);
-    if (Festive.ON) Festive.tree(ctx, geo.tree.x, geo.tree.y, geo.tree.h, { indoors: true });
+    Festive.tree(ctx, geo.tree.x, geo.tree.y, geo.tree.h, { indoors: true });
     // The ball of yarn is a sprite (it rolls out to play).
     // The bed: its rim all round, and the cushion inside. The near rim is
     // drawn again over the cats.

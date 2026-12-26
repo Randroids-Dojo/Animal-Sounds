@@ -1692,7 +1692,8 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 #kittens-screen .pet-stage { background: #E9C79F; }
 #barn-screen .pet-stage { isolation: isolate; }
 #barn-screen [data-pet-action="rain"] { background: #A2DEEF; }
-#barn-screen [data-pet-action="done"] { background: var(--seafoam); }
+#barn-screen [data-pet-action="done"],
+#barn-screen [data-pet-action="hay"] { background: var(--seafoam); }
 .barn-touch {
   position: absolute;
   background: transparent;
@@ -1707,6 +1708,7 @@ body[data-page="kittens"] #safe-area > div { background: none; }
   border-radius: 50%;
   box-shadow: 0 -5px #FFF9E2, 6px 3px #FFF9E2, -6px 3px #FFF9E2;
 }
+.barn-straw { background: linear-gradient(28deg, transparent 38%, #DD8D34 38% 46%, #FFCC4C 46% 60%, transparent 60%); }
 .barn-milk { background: white; border-radius: 60% 5% 60% 50%; }
 .barn-note { background-image: url("images/pets/music.svg"); }
 .barn-lyrics {
@@ -1728,9 +1730,11 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 .barn-lyrics[hidden] { display: none; }
 .barn-lyrics span { padding: 0.06em 0.14em; border-radius: 0.6em; }
 .barn-lyrics .sung { background: #FFD357; color: #67264B; }
-@media (max-width: 550px), (orientation: landscape) and (max-height: 600px) {
+/* (As tall with two buttons as with three, so the stage keeps its size when
+   Hay comes and goes.) */
+@media (max-width: 550px), (orientation: portrait) and (max-width: 600px), (orientation: landscape) and (max-height: 600px) {
   #barn-screen .pet-controls .pet-button {
-    flex-direction: column; gap: 2px; padding: 5px 7px;
+    flex-direction: column; gap: 2px; padding: 5px 7px; min-height: 86px;
     border-radius: 22px; font-size: 1rem; text-align: center;
   }
   #barn-screen .pet-controls .pet-button img { width: 40px; height: 40px; }
@@ -1798,7 +1802,7 @@ body[data-page="kittens"] #safe-area > div { background: none; }
 
 .pet-sprite[hidden] { display: none; }
 
-/* Christmas (festive.js): snow over the pets or behind them, the trees'
+/* Winter and Christmas (festive.js): snow over the pets or behind them, the trees'
    lights and presents, and Santa. Everything here moves on the compositor alone, and
    only while its tab is showing (.lively). The containers have no z-index
    of their own, so the snow falls in front of the animals (whose z-index is

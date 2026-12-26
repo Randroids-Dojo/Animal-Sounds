@@ -681,7 +681,7 @@ const Turtle = (() => {
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, hz);
     // Hills and bushes on the horizon.
-    ctx.fillStyle = Festive.ON ? "#E3EEF8" : "#B9E0A0";
+    ctx.fillStyle = Festive.SNOW ? "#E3EEF8" : "#B9E0A0";
     ctx.beginPath();
     ctx.moveTo(0, hz);
     for (let x = 0; x <= W + 40; x += 40) ctx.quadraticCurveTo(x + 20, hz - 18 - rng() * 22, x + 40, hz);
@@ -696,15 +696,15 @@ const Turtle = (() => {
       ctx.arc(x + r * 0.3, hz, r, Math.PI, 0);
       ctx.closePath();
       ink(ctx, "#8CCB6E", line);
-      if (Festive.ON) {
-        // Snow on the bush, with lights strung across it.
+      {
+        // Snow on the bush, and at Christmas lights strung across it.
         const arc = (cx, radius, from, to) => Array.from({ length: 7 }, (_, i) => {
           const a = lerp(from, to, i / 6);
           return [cx + Math.cos(a) * radius, hz + Math.sin(a) * radius];
         });
         Festive.lights(ctx, x - r * 0.9, hz - r * 0.35, x + r * 1.05, hz - r * 0.45, r * 0.12, Math.max(15, r * 0.4), clamp(r * 0.09, 3, 6), k);
-        Festive.cap(ctx, arc(x - r * 0.5, r * 0.68, Math.PI * 1.1, Math.PI * 1.45), r * 0.17, line * 0.7);
-        Festive.cap(ctx, arc(x + r * 0.3, r * 0.98, Math.PI * 1.15, Math.PI * 1.85), r * 0.2, line * 0.7);
+        if (Festive.SNOW) Festive.cap(ctx, arc(x - r * 0.5, r * 0.68, Math.PI * 1.1, Math.PI * 1.45), r * 0.17, line * 0.7);
+        if (Festive.SNOW) Festive.cap(ctx, arc(x + r * 0.3, r * 0.98, Math.PI * 1.15, Math.PI * 1.85), r * 0.2, line * 0.7);
       }
     }
     const grass = ctx.createLinearGradient(0, hz, 0, H);
@@ -719,7 +719,7 @@ const Turtle = (() => {
     ctx.strokeStyle = INK;
     ctx.lineWidth = line;
     ctx.stroke();
-    if (Festive.ON) Festive.drifts(ctx, W, hz, H);
+    if (Festive.SNOW) Festive.drifts(ctx, W, hz, H);
     // The pond, its stones and lily pads.
     ellipse(ctx, pond.x, pond.y, pond.rx + line * 4, pond.ry + line * 3);
     ctx.fillStyle = "#E6DED2";
@@ -779,10 +779,8 @@ const Turtle = (() => {
         ink(ctx, "#9C6236", line * 0.7);
       }
     }
-    if (Festive.ON) {
-      Festive.tree(ctx, geo.tree.x, geo.tree.y, geo.tree.h);
-      Festive.snowman(ctx, geo.snowman.x, geo.snowman.y, geo.snowman.h);
-    }
+    Festive.tree(ctx, geo.tree.x, geo.tree.y, geo.tree.h);
+    if (Festive.SNOW) Festive.snowman(ctx, geo.snowman.x, geo.snowman.y, geo.snowman.h);
     // The warm stone, for basking when the sun comes out.
     {
       const { stone } = geo;
@@ -819,7 +817,7 @@ const Turtle = (() => {
       ctx.lineTo(x + size, y - size * 0.9);
       ctx.stroke();
     }
-    for (let k = 0; k < 7 && !Festive.ON; k += 1) {
+    for (let k = 0; k < 7 && !Festive.SNOW; k += 1) {
       const x = rng() * W;
       const y = hz + 16 + rng() * (H - hz - 24);
       if (insideEllipse(x, y, pond.x, pond.y, pond.rx * 1.25, pond.ry * 1.5) || !offStone(x, y)) continue;

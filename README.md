@@ -356,7 +356,7 @@ The videos come from this YouTube playlist:
     sounds, kibble, the ball, the kitten yawn, the mother's trill) are made
     in Web Audio, as is any recording still loading. A recording dropped into
     `audio/pets/` and named in `PET_CLIPS` replaces its made-up sound. The
-    pets and all their pictures (kibble, lettuce, heart, bath, hose, bone,
+    pets and all their pictures (kibble, lettuce, hay, heart, bath, hose, bone,
     sun, brush, yarn, cat food, fly and the peekaboo basket) are original
     artwork. Each animal's parts are drawn as one shape: every outline goes
     down first and every fill over it, so no line shows where a leg, tail or
@@ -369,19 +369,24 @@ The videos come from this YouTube playlist:
     kitten's paw show pads and toe beans (`PetKit.pads`), and cheeks are a
     soft blush. `check("portrait", ...)` on each scene draws a pose close up
     for checks.
-- It is **Christmas** for the pets (`festive.js`): it snows in all six tabs
+- It is **winter** for the pets (`festive.js`): it snows in all six tabs
   (over the yard, garden, pasture and ride, through the tank like a snow
   globe, and outside the kittens' window, the stall's half door and the barn
-  doors), each has a lit Christmas tree with presents to unwrap, and there are
-  hats, lights, wreaths, stockings, candy canes and snowmen. About eight
+  doors), snow lies on the ground, the roofs and the fences, and there are
+  snowmen. Two switches at the top of `festive.js` say what is out: `SNOW`
+  (on) and `CHRISTMAS` (off since December 26). Set one to `false` to put it
+  away; nothing that only it needs is loaded. The snow slides on the
+  compositor, only while its tab shows, and hangs still with reduced motion.
+- With `CHRISTMAS` on, each of the six tabs also has a lit Christmas tree with
+  presents to unwrap, and there are
+  hats, lights, garlands, wreaths, stockings and candy canes. About eight
   seconds after a pet's tab opens, and every 45 seconds or so after that,
   Santa flies by in his sleigh saying "Ho-ho-ho, Merry Christmas!" in
   writing, to jingle bells. He waits for a game, Old MacDonald or someone
   talking, and touches go through him. The decorations are painted into each
-  scene's backdrop; only the snow, the trees' lights and Santa move, on the
-  compositor, and only while their tab shows. With reduced motion the snow
-  hangs still and Santa fades in and out in one place. Set `ON` to `false` at
-  the top of `festive.js` to put it all away.
+  scene's backdrop; only the trees' lights and Santa move, on the
+  compositor, and only while their tab shows. With reduced motion Santa fades
+  in and out in one place.
   - Tap a **present** to unwrap it: the paper tears off, a toy pops up big,
     says its name in its Alphabet or robot recording, and settles under the
     tree. Tap the toy to hear it again. Half a minute (`AGAIN`) after it was
@@ -410,6 +415,12 @@ The videos come from this YouTube playlist:
   - Bring all six inside to see them on their straw beds. Tap one to let
     it out, or tap the sunny doorway to bring everyone back outside.
     Their places survive a song, a rotation or a visit to another tab.
+  - Feed the cow **hay** while it is in the barn. The **Hay** button comes
+    when the cow goes in, and breathes until it has been fed. It tosses hay
+    down from the loft to the cow's window, or over from the bales once
+    everyone is inside. Inside you can also drag the loose hay, or some off
+    any bale, to the cow, or just tap it. The cow munches it in five bites
+    and moos. Hay dropped anywhere else goes back to the bales.
   - **Old MacDonald** starts with the last animal you played with. Tap
     the singer to hear its call. Pick an animal along the bottom to give
     it the next verse. Wait for the change, tap **Next** to skip ahead,
@@ -1012,6 +1023,8 @@ Test with the kiosk locked:
       Drag the animals to the barn, including an upward pull on the sheep.
       Tap a window to let one out. Bring all six in and tap the sunny
       doorway to bring them back out.
+      With the cow at its window, tap **Hay**. With all six in, drag hay from
+      the bales to the cow, then drop some on the floor: it goes back.
       Start **Old MacDonald**, tap an animal, then **Next**. Check the
       new verse, leave during the song and listen for silence.
 - [ ] On **Kittens**, drag the ball of yarn about, over the bed and down in
@@ -1553,6 +1566,13 @@ five bites of cat food inside the bowl in both tablet orientations.
 Run `ONLY=barn,stalls,song node tests/browser-pets.cjs` for the animals,
 shearing by swipe or tap, carrying animals in and out, the full barn,
 real verse playback, word timing, interruptions and replay.
+Run `ONLY=hay node tests/browser-pets.cjs` for feeding the cow: hay tossed to
+its window, dragged or tapped from the bales inside, dropped, lost and
+interrupted, and the Hay button coming without moving the stage on every
+screen.
+Run `ONLY=winter node tests/browser-pets.cjs` for the snow in all six tabs with
+nothing of Christmas in them. The next two switch `CHRISTMAS` on for
+themselves, so what is put away keeps working.
 Run `ONLY=festive node tests/browser-pets.cjs` for Christmas: snow and a lit tree
 in all six tabs, Santa's visits, his bells and his greeting on every screen,
 and everything stopping when the tab is left.
@@ -1690,7 +1710,7 @@ scooper jumping to the finger, a full scooper going unsaid, the lid shut over
 the can, taps that do nothing, a tip lost on leaving, the scooper picked up
 in a game and the scooper cut off) are each caught, by this part or the
 unit tests.
-`ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,care,games,bones,bone-spots,bowl,poop,markings,hose,hose-fit,festive,gifts,fingers,life,recordings,paint` runs
+`ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,barn,stalls,hay,song,care,games,bones,bone-spots,bowl,poop,markings,hose,hose-fit,winter,festive,gifts,fingers,life,recordings,paint` runs
 some parts.
 
 ```bash
