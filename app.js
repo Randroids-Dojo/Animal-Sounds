@@ -2806,7 +2806,6 @@ const PET_CLIPS = [
   "puppy-yip", "puppy-bark", "puppy-pant", "puppy-whine", "turtle-munch", "frog-ribbit",
   "kitten-mew-1", "kitten-mew-2", "kitten-mew-3", "cat-purr", "horse-neigh",
   "barn-pig", "barn-piglet", "barn-cow", "barn-sheep", "barn-hen", "barn-duck",
-  "jingle-bells",
 ];
 const petClipBuffers = new Map();
 let petClipsAsked = false;
@@ -2814,6 +2813,8 @@ let petClipsAsked = false;
 function loadPetClips() {
   if (petClipsAsked) return;
   petClipsAsked = true;
+  // Santa's bells, only while he visits (festive.js).
+  if (Festive.CHRISTMAS) PET_CLIPS.push("jingle-bells");
   PET_CLIPS.forEach(loadPetClip);
 }
 
@@ -2987,6 +2988,12 @@ const petSounds = {
       noise(0.22, 0.07, { frequency: 840, wobble: 12 });
     },
     rain: () => noise(1.6, 0.065, { filter: "bandpass", frequency: 2600, wobble: 7 }),
+    // Dry hay picked up or tossed, and a cow's slow munch of it.
+    rustle: () => noise(0.26, 0.045, { filter: "bandpass", frequency: 3400, wobble: 26 }),
+    munch: () => {
+      if (playPetClip("turtle-munch", { rate: 0.82, volume: 0.7 })) return;
+      noise(0.16, 0.08, { filter: "bandpass", frequency: 1300, wobble: 15 });
+    },
     bell: (n) => petGameSounds.point(n),
     splash: () => petSounds.horse.splash(),
     hatch: () => [0, 0.16, 0.37].forEach((t) => tone("sine", 1150, 1960, 0.095, 0.045, t)),

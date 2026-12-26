@@ -102,7 +102,7 @@ const FishTank = (() => {
     const depth = pebbleTop - surface;
     plantX.forEach((x, index) => {
       // The Christmas tree stands in the middle one's place.
-      if (Festive.ON && index === 1) return;
+      if (Festive.CHRISTMAS && index === 1) return;
       const height = depth * (0.24 + rng() * 0.14 + (index === 1 ? 0.12 : 0));
       drawSeaweed(ctx, x, pebbleTop + 10, height, clamp(Math.min(W, H) * 0.014, 5, 9), rng);
     });
@@ -128,12 +128,10 @@ const FishTank = (() => {
     drawShip(ctx, ship);
     // The front rows bury the ship's keel.
     rows.filter((y) => y >= ship.y).forEach(pebbleRow);
-    if (Festive.ON) {
-      Festive.tree(ctx, tree.x, tree.y, tree.h);
-      const swags = Math.max(2, Math.round(W / 210));
-      for (let k = 0; k < swags; k += 1) {
-        Festive.lights(ctx, (W * k) / swags, 3, (W * (k + 1)) / swags, 3, surface * 0.5, 34, clamp(surface * 0.2, 4, 7), k * 2);
-      }
+    Festive.tree(ctx, tree.x, tree.y, tree.h);
+    const swags = Math.max(2, Math.round(W / 210));
+    for (let k = 0; k < swags; k += 1) {
+      Festive.lights(ctx, (W * k) / swags, 3, (W * (k + 1)) / swags, 3, surface * 0.5, 34, clamp(surface * 0.2, 4, 7), k * 2);
     }
   }
 
@@ -561,7 +559,7 @@ const FishTank = (() => {
     const results = root.querySelector(".tank-results");
     const ringsBest = ringsButton.querySelector(".fish-rings-best");
     paintCloud(cloud, seeded(11));
-    // Snow, Santa, and the tree's lights and presents (festive.js).
+    // Snow, and at Christmas Santa and the tree's lights and presents (festive.js).
     const festive = Festive.dress(root, {
       after: scene,
       busy: () => Boolean(game) || resultsUntil > clock || Boolean(draining) || talking(),

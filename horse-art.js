@@ -381,7 +381,7 @@ const HorseArt = (() => {
     }
     for (let i = 0; i < 2; i++) {
       for (let x = -100; x < w + 200; x += 300) {
-        oval(c, x, 273 + 19 * i, 250, 96 - 10 * i, Festive.ON ? (i ? "#EDF5FC" : "#D3E4F2") : i ? "#82BB83" : "#95CBAC");
+        oval(c, x, 273 + 19 * i, 250, 96 - 10 * i, Festive.SNOW ? (i ? "#EDF5FC" : "#D3E4F2") : i ? "#82BB83" : "#95CBAC");
       }
     }
     for (let x = 0; x < w + 24; x += 13 + rand() * 39) {
@@ -392,7 +392,7 @@ const HorseArt = (() => {
       shape(c, "M-3 0 V-18 H3 V0Z", "#846449");
       shape(c, "M0 -76 L-14 -49 -8 -49 -21 -30 -13 -30 -25 -10 Q0 -5 25 -10 L13 -30 21 -30 8 -49 14 -49Z", rand() < 0.5 ? "#488E7A" : "#398377");
       shape(c, "M0 -76 L-14 -49 -8 -49 -21 -30 -13 -30 -25 -10 -4 -13Z", "#62A983");
-      if (Festive.ON) shape(c, "M0 -78 L-15 -49 -6 -55 0 -49 7 -55 15 -49Z M-12 -44 L-22 -30 -13 -34 -4 -29 5 -34 14 -29 22 -30 12 -44 5 -39 -4 -43Z", "#FBFDFF");
+      if (Festive.SNOW) shape(c, "M0 -78 L-15 -49 -6 -55 0 -49 7 -55 15 -49Z M-12 -44 L-22 -30 -13 -34 -4 -29 5 -34 14 -29 22 -30 12 -44 5 -39 -4 -43Z", "#FBFDFF");
       c.restore();
     }
     if (outside) {
@@ -405,14 +405,14 @@ const HorseArt = (() => {
       shape(c, "M-23 -45 L22 -2 M23 -45 L-22 -2 M-11 -80 H11 V-61 H-11Z", null, 4, cream);
       c.restore();
     }
-    c.fillStyle = Festive.ON ? "#F4F9FE" : "#AFD776";
+    c.fillStyle = Festive.SNOW ? "#F4F9FE" : "#AFD776";
     c.fillRect(0, 240, w, 60);
-    if (outside && Festive.ON) {
+    if (outside && Festive.SNOW) {
       const x = w * 0.17;
       Festive.cap(c, [[x - 66, 162], [x - 31, 126], [x + 1, 111], [x + 36, 126], [x + 73, 164]], 11, 2.5);
       Festive.snowman(c, w * 0.36, 262, 92);
-      Festive.tree(c, w * 0.62, 262, 112);
     }
+    if (outside) Festive.tree(c, w * 0.62, 262, 112);
   }
 
   // The open half door's left side, in units of the horizon (300 high).
@@ -457,7 +457,7 @@ const HorseArt = (() => {
       line(c, 0, y + 4, w, y + 4, "#EAAC6F", 4);
     }
     frontOf(c, w);
-    if (Festive.ON) for (const side of [x - 55, w - x + 55]) if (x > 74) Festive.bow(c, side, 110, 19, 2.6);
+    for (const side of [x - 55, w - x + 55]) if (x > 74) Festive.bow(c, side, 110, 19, 2.6);
   }
 
   // The rails and the garland, which are nearer than the view: drawn again
@@ -478,6 +478,7 @@ const HorseArt = (() => {
     }
     line(c, 0, 9, w, 9, wood, 30);
     line(c, 0, 9, w, 9, "#D68B52", 19);
+    if (!Festive.CHRISTMAS) return;
     // Scalloped evergreen garland and the colored bulbs on the gate.
     const spans = Math.max(2, Math.round(w / 245));
     const gap = w / spans;
@@ -554,7 +555,7 @@ const HorseArt = (() => {
     c.restore();
     c.save();
     const rand = seeded(418);
-    const snowy = riding && Festive.ON;
+    const snowy = riding && Festive.SNOW;
     const floor = gradient(c, horizon, height, ...(riding
       ? Festive.ground(["#9DD96C", "#BCE983", "#A8D979"]) : ["#E6AF6A", "#FFDA91", "#FFE4A4", "#F7C980"]));
     c.fillStyle = floor;
@@ -577,7 +578,7 @@ const HorseArt = (() => {
         line(c, x, y, x + (rand() * 7 + 3) * scale, y + (rand() - 0.5) * scale * 7, color, (1 + rand() * 2) * scale);
       }
     }
-    if (!riding && Festive.ON) {
+    if (!riding) {
       c.globalAlpha = 1;
       const { x, y, h } = corner(width, height, horizon);
       Festive.tree(c, x, y, h, { indoors: true });

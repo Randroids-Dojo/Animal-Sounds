@@ -1,8 +1,11 @@
 "use strict";
 
-// Christmas for the pets: snow falling, Santa flying by, presents to unwrap,
-// stockings to empty, and the trees, lights and hats that each scene paints for itself. Set ON
-// to false to put it all away: every scene then paints as it did before.
+// Winter for the pets, behind two switches:
+// - SNOW: snow falling and lying in every scene, and the snowmen.
+// - CHRISTMAS: Santa flying by, presents to unwrap, stockings to empty, and
+//   the trees, lights and hats that each scene paints for itself.
+// Set one to false to put it away: every scene then paints without it, and
+// nothing that only it needs is loaded.
 //
 // Cheap to draw on the kiosk tablet, like the rest of the pets:
 // - Decorations are painted into each scene's backdrop, once per size.
@@ -13,7 +16,8 @@
 // - Each present and stocking is a small picture of its own, so opening one
 //   never repaints the scene.
 const Festive = (() => {
-  const ON = true;
+  const SNOW = true;
+  const CHRISTMAS = false;
   // Seconds from opening a pet's tab to Santa's visit, between visits
   // (whichever tab they are on), and until he tries again if a game, a song
   // or someone talking is in the way.
@@ -30,13 +34,13 @@ const Festive = (() => {
   const INK = PetKit.INK;
   const RED = "#E2433F";
   const GOLD = "#FFCB4A";
-  const SNOW = "#FBFDFF";
+  const WHITE = "#FBFDFF";
   const BULBS = ["#F0545C", "#FFC742", "#44BC97", "#6CAAFD", "#FD8A42"];
 
   // ---------- Things to paint. Each stands on (x, y), its foot. ----------
 
   // The colors of snowy ground from the horizon down, or the usual ones.
-  const ground = (usual) => (ON ? ["#EAF3FB", "#F8FBFF", "#DDEAF6"].slice(0, Math.max(2, usual.length)) : usual);
+  const ground = (usual) => (SNOW ? ["#EAF3FB", "#F8FBFF", "#DDEAF6"].slice(0, Math.max(2, usual.length)) : usual);
 
   // Soft hollows and a few sparkles, so the snow is not one flat sheet.
   function drifts(c, width, top, bottom, seed = 5) {
@@ -73,11 +77,12 @@ const Festive = (() => {
     });
     path.quadraticCurveTo(...points[0], (around[0][0] + around[1][0]) / 2, (around[0][1] + around[1][1]) / 2);
     path.closePath();
-    shape(c, path, SNOW, width, INK);
+    shape(c, path, WHITE, width, INK);
   }
 
   // A string of colored lights, sagging between two points.
   function lights(c, x0, y0, x1, y1, sag, gap, size, first = 0) {
+    if (!CHRISTMAS) return;
     const wire = new Path2D();
     wire.moveTo(x0, y0);
     wire.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + sag * 2, x1, y1);
@@ -110,6 +115,7 @@ const Festive = (() => {
   // A Christmas tree. indoors: in a pot, no snow. The presents under it are
   // not painted here: they can be unwrapped (see dress).
   function tree(c, x, y, height, { indoors = false } = {}) {
+    if (!CHRISTMAS) return;
     const width = clamp(height * 0.014, 1.3, 2.8) * 100 / height;
     c.save();
     c.translate(x, y);
@@ -126,9 +132,9 @@ const Festive = (() => {
       shape(c, `M${-w * 0.62} ${lerp(top, bottom, 0.74)}Q0 ${bottom + 3} ${w * 0.62} ${lerp(top, bottom, 0.74)}`, null, 2.2, GOLD);
       if (!indoors) {
         for (const side of [-1, 1]) {
-          shape(c, `M${side * w * 0.96} ${bottom - 1}Q${side * w * 0.5} ${lerp(top, bottom, 0.8)} ${side * w * 0.27} ${lerp(top, bottom, 0.5)}`, null, 3.4, SNOW);
+          shape(c, `M${side * w * 0.96} ${bottom - 1}Q${side * w * 0.5} ${lerp(top, bottom, 0.8)} ${side * w * 0.27} ${lerp(top, bottom, 0.5)}`, null, 3.4, WHITE);
         }
-        if (i < 2) for (const t of [-0.4, 0, 0.4]) oval(c, t * w, bottom + 3, 3.4, 1.6, SNOW);
+        if (i < 2) for (const t of [-0.4, 0, 0.4]) oval(c, t * w, bottom + 3, 3.4, 1.6, WHITE);
       }
     });
     [[-14, -19], [13, -21], [-4, -22], [9, -42], [-11, -44], [1, -60]].forEach(([bx, by], i) => {
@@ -142,6 +148,7 @@ const Festive = (() => {
   }
 
   function wreath(c, x, y, r, width = 1.5) {
+    if (!CHRISTMAS) return;
     c.save();
     c.translate(x, y);
     c.scale(r / 20, r / 20);
@@ -157,6 +164,7 @@ const Festive = (() => {
   }
 
   function bow(c, x, y, size, width) {
+    if (!CHRISTMAS) return;
     c.save();
     c.translate(x, y);
     c.scale(size / 20, size / 20);
@@ -185,8 +193,8 @@ const Festive = (() => {
       c.restore();
     }
     shape(c, "M-8 4H9V22Q10 27 18 29Q25 32 21 38Q14 42 0 39Q-9 37 -8 26Z", color, width, INK);
-    shape(c, "M9 28Q15 28 19 30Q24 33 20 38Q15 40 11 39Q14 33 9 28Z", SNOW);
-    shape(c, "M-11 0H12V8H-11Z", SNOW, width, INK);
+    shape(c, "M9 28Q15 28 19 30Q24 33 20 38Q15 40 11 39Q14 33 9 28Z", WHITE);
+    shape(c, "M-11 0H12V8H-11Z", WHITE, width, INK);
     if (fur) {
       shape(c, "M-5.4 17.5L-5 11.4L-1.6 13.6H2.6L6 11.4L6.4 17.5Q6.4 23 0.5 23Q-5.4 23 -5.4 17.5Z", fur, width * 0.8, INK);
       for (const side of [-1, 1]) oval(c, 0.5 + side * 2.4, 17.6, 0.8, 1.1, eye);
@@ -196,6 +204,7 @@ const Festive = (() => {
   }
 
   function candyCane(c, x, y, height, lean = 0) {
+    if (!CHRISTMAS) return;
     c.save();
     c.translate(x, y);
     c.rotate(lean);
@@ -236,7 +245,7 @@ const Festive = (() => {
   // Santa's hat, its brim's middle at (x, y); size is the brim's width and
   // lean the side its tip falls to. width is the outline's.
   function hat(c, x, y, size, angle = 0, lean = -1, width = 2) {
-    if (!ON || size <= 0) return;
+    if (!CHRISTMAS || size <= 0) return;
     const k = size / 40;
     c.save();
     c.translate(x, y);
@@ -245,9 +254,9 @@ const Festive = (() => {
     c.lineJoin = c.lineCap = "round";
     shape(c, "M-17 -2Q-15 -31 3 -35Q24 -37 32 -14Q22 -23 12 -19Q16 -11 17 -2Z", RED, width / k, INK);
     shape(c, "M-10 -9Q-8 -24 2 -28", null, 3, "#FF8078");
-    oval(c, 32, -11, 6.5, 6.5, SNOW, width / k, INK);
+    oval(c, 32, -11, 6.5, 6.5, WHITE, width / k, INK);
     line(c, -16, 0, 16, 0, INK, 10 + width / k * 1.6);
-    line(c, -16, 0, 16, 0, SNOW, 10);
+    line(c, -16, 0, 16, 0, WHITE, 10);
     c.restore();
   }
 
@@ -343,20 +352,8 @@ const Festive = (() => {
     return one;
   };
 
-  // root: the stage. after: its backdrop; the snow outside a window and the
-  // tree lights go straight after it, behind the animals. busy(): not now,
-  // Santa. sound.jingle(): plays his bells and returns their source.
-  // sound.unwrap(): paper tearing. sound.stocking(): one being emptied.
-  // say({ text, audio }): what a toy is.
-  function dress(root, { after, busy = () => false, reducedMotion = () => false, sound = {}, say = () => {} }) {
-    if (!ON) return { set() {}, start() {}, stop() {}, visit() {}, leave() {}, giftAt: () => null, unwrap() {}, debug: () => null };
-    const behind = element("div", "festive festive-behind", null);
-    behind.setAttribute("aria-hidden", "true");
-    after.after(behind);
-    const front = element("div", "festive festive-front", root);
-    front.setAttribute("aria-hidden", "true");
-    const snow = element("div", "festive-snow", front);
-    const sheets = ["far", "near"].map((kind) => ({ kind, sheet: element("i", `snow-${kind}`, snow) }));
+  // Santa's picture and what he says, waiting for his first visit.
+  function sleigh(front) {
     const santa = element("div", "santa", front);
     santa.hidden = true;
     const ride = element("div", "santa-ride", santa);
@@ -365,6 +362,24 @@ const Festive = (() => {
     picture.alt = "";
     const says = element("p", "santa-says", santa);
     SAYS.forEach((words) => { element("span", "", says).textContent = words; });
+    return santa;
+  }
+
+  // root: the stage. after: its backdrop; the snow outside a window and the
+  // tree lights go straight after it, behind the animals. busy(): not now,
+  // Santa. sound.jingle(): plays his bells and returns their source.
+  // sound.unwrap(): paper tearing. sound.stocking(): one being emptied.
+  // say({ text, audio }): what a toy is.
+  function dress(root, { after, busy = () => false, reducedMotion = () => false, sound = {}, say = () => {} }) {
+    if (!SNOW && !CHRISTMAS) return { set() {}, start() {}, stop() {}, visit() {}, leave() {}, giftAt: () => null, unwrap() {}, debug: () => null };
+    const behind = element("div", "festive festive-behind", null);
+    behind.setAttribute("aria-hidden", "true");
+    after.after(behind);
+    const front = element("div", "festive festive-front", root);
+    front.setAttribute("aria-hidden", "true");
+    const snow = element("div", "festive-snow", front);
+    const sheets = ["far", "near"].map((kind) => ({ kind, sheet: element("i", `snow-${kind}`, snow) }));
+    const santa = CHRISTMAS ? sleigh(front) : null;
     let area = null;
     let timer = null;
     let flight = null;
@@ -383,9 +398,10 @@ const Festive = (() => {
     // the snow by over(c)); where its trees are ({ x, y, h, name, stacked }:
     // a name if the scene has more than one, each with its own presents;
     // stacked if its right side is hidden); and its stockings
-    // ({ x, y, size, color, fur, eye }, as stocking() draws them).
+    // ({ x, y, size, color, fur, eye }, as stocking() draws them). What is
+    // switched off is left out.
     function set({ snow: where = {}, trees = [], stockings = [] } = {}) {
-      area = where && { x: 0, y: 0, w: root.clientWidth, h: root.clientHeight, scale: 1, ...where };
+      area = SNOW && where && { x: 0, y: 0, w: root.clientWidth, h: root.clientHeight, scale: 1, ...where };
       snow.hidden = !area;
       if (area) {
         const home = where.w ? behind : front;
@@ -400,9 +416,11 @@ const Festive = (() => {
       }
       settle();
       root.querySelectorAll(".tree-lights, .festive-over, .gift, .stocking, .toy").forEach((one) => one.remove());
-      if (where?.over) behind.append(still(area, "festive-over", where.over));
-      trees.forEach((one) => behind.append(twinkle(one)));
-      gifts = [...trees.flatMap(layPile), ...hang(stockings)];
+      if (area && where.over) behind.append(still(area, "festive-over", where.over));
+      if (CHRISTMAS) {
+        trees.forEach((one) => behind.append(twinkle(one)));
+        gifts = [...trees.flatMap(layPile), ...hang(stockings)];
+      }
       renew();
       if (busy()) leave();
     }
@@ -694,7 +712,7 @@ const Festive = (() => {
     // Across the sky, slowly while his words can be read.
     function visit() {
       clearTimeout(timer);
-      if (!active) return;
+      if (!active || !CHRISTMAS) return;
       leave();
       clearTimeout(timer);
       const { clientWidth: W, clientHeight: H } = root;
@@ -749,7 +767,7 @@ const Festive = (() => {
         active = true;
         [behind, front].forEach((one) => one.classList.add("lively"));
         const since = (performance.now() - lastFlight) / 1000;
-        wait(Math.max(FIRST_AFTER, EVERY - since));
+        if (CHRISTMAS) wait(Math.max(FIRST_AFTER, EVERY - since));
         renew();
       },
       stop() {
@@ -773,6 +791,6 @@ const Festive = (() => {
   }
 
   return {
-    ON, BULBS, TOYS, TREATS, ground, drifts, cap, lights, tree, wreath, bow, stocking, candyCane, snowman, hat, dress,
+    SNOW, CHRISTMAS, BULBS, TOYS, TREATS, ground, drifts, cap, lights, tree, wreath, bow, stocking, candyCane, snowman, hat, dress,
   };
 })();

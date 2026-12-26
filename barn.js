@@ -6,9 +6,15 @@ const Barn = (() => {
   const actions = ["Milk the cow", "Lay an egg or hatch a chick", "Shear the sheep",
     "Dive with the ducks", "Splash the pig in mud", "Splash the piglet in mud"];
 
+  // The cow eats an armful of hay in this many bites, this far apart, and
+  // hay takes this long to reach it from the loft or the bales (seconds).
+  const BITES = 5;
+  const BITE_GAP = 0.56;
+  const TOSS = 0.6;
+
   function create(options) {
     const { sound } = options;
-    let kit, animals, clipper, song, horizon, building, door, barn, tree;
+    let kit, animals, cow, armful, clipper, song, horizon, building, door, barn, tree;
     let indoors = false, yardLabel;
     let chosen = null;
     let open = 0, openUntil = 0;
@@ -16,6 +22,11 @@ const Barn = (() => {
     let rainEnds = 0, lastDrop = 0;
     let lastClip = -10;
     let tool = null;
+    // The armful of hay: ready by the bales, held (by the finger id), tossed
+    // to the cow, or going back.
+    const hay = { mode: "ready", id: null, x: 0, y: 0, from: null, start: 0 };
+    // Since it came into the barn, the cow has had no hay.
+    let hungry = false;
     const calls = new Map();
     const shorn = new Set();
 
@@ -36,11 +47,13 @@ const Barn = (() => {
         // PetKit. These targets also support keyboard and screen readers.
         const a = { kind, button, action: actions[index], sprite: kit.sprite("barn-" + kind), start: -10, dirty: false,
           stall: null, hand: null, trip: null, arrived: -10,
-          milk: 0, egg: false, chick: false, splashed: true, phase: index * 1.8 };
+          milk: 0, hay: 0, biteAt: 0, egg: false, chick: false, splashed: true, phase: index * 1.8 };
         button.addEventListener("click", () => { kit.played(); play(a, a.x, a.y); });
         kit.root.append(button);
         return a;
       });
+      cow = animals.find((a) => a.kind === "cow");
+      armful = kit.sprite("barn-hay");
       clipper = kit.sprite("clippers");
       song = BarnSong.create(kit, call, () => showSong(false));
     }
@@ -69,7 +82,7 @@ const Barn = (() => {
         Object.assign(a, { x: w * x, y: h * y, s: scale, trip: null });
         a.sprite.size(240 * scale + 4, 202 * scale + 4, 120 * scale + 2, 120 * scale + 2);
       });
-      // The Christmas tree and a snowman stand in the gaps between them.
+      // The snowman, and at Christmas the tree, stand in the gaps between them.
       const foot = h * (wide ? 0.55 : 0.44);
       tree = {
         x: w * (wide ? 0.335 : 0.5), y: foot, h: Math.min(foot - horizon - 2 * s, w * 0.25),
@@ -77,6 +90,8 @@ const Barn = (() => {
       };
       positionButtons();
       clipper.size(80 * s, 80 * s);
+      armful.size(80 * s, 60 * s, 40 * s, 52 * s);
+      stopHay();
       tool = null;
       song.layout(w, h);
     }
@@ -90,10 +105,12 @@ const Barn = (() => {
         a.button.hidden = on;
       }
       clipper.show(false);
+      stopHay();
       kit.showButton("song", !on);
       kit.showButton("rain", !on);
       kit.showButton("done", on);
       kit.showButton("next", on);
+      offerHay(!on);
       if (!on) positionButtons();
       kit.repaint();
     }
@@ -118,7 +135,7 @@ const Barn = (() => {
       for (const a of animals) positionButton(a);
       labelDoor();
       if (!song.active) kit.root.setAttribute("aria-label", indoors
-        ? "Everyone is inside. Tap an animal to let it out or the sunny doorway to let everyone out."
+        ? "Everyone is inside. Drag hay to the cow to feed it. Tap an animal to let it out or the sunny doorway to let everyone out."
         : yardLabel);
     }
 
@@ -173,6 +190,10 @@ const Barn = (() => {
       if (a.kind === "sheep") tool = null;
       favorite = a.kind === "piglet" ? "pig" : a.kind;
       chosen = null;
+      if (a === cow) {
+        hungry = true;
+        offerHay();
+      }
       travel(a, from, from === a ? 0.46 : 0.24);
       openUntil = a.arrived + 0.28;
       positionButton(a);
@@ -188,6 +209,10 @@ const Barn = (() => {
 
     function leave(a, from, together = false) {
       a.stall = null;
+      if (a === cow) {
+        stopHay();
+        offerHay();
+      }
       if (indoors) lookInside(false);
       travel(a, from, together ? 0.36 + a.phase * 0.026 : 0.36);
       openUntil = a.arrived + 0.1;
@@ -210,7 +235,123 @@ const Barn = (() => {
       }
     }
 
+    // ---------- Hay for the cow, while it is in the barn ----------
+
+    // The button is there whenever the cow is, and breathes until it is fed.
+    function offerHay(on = !song.active) {
+      const offered = on && cow.stall !== null;
+      kit.showButton("hay", offered);
+      kit.want(offered && hungry ? "hay" : null);
+    }
+
+    const canEat = () => cow.stall !== null && !cow.hand && !song.active;
+
+    // The cow's mouth on the stage, and the size of what is drawn there.
+    function mouth() {
+      if (indoors) return { x: cow.x + 38 * cow.s, y: cow.y + 8 * cow.s, s: cow.s };
+      const { x, y, s } = windowAt(cow.stall);
+      return { x: x + 2 * s, y: y + 20 * s, s };
+    }
+
+    // Loose hay lies ready in front of the bales on the cow's side.
+    const byBales = () => ({ x: Math.max(41 * cow.s, barn.x - 178 * barn.insideScale), y: horizon + 6 * barn.insideScale });
+
+    function onHay(x, y) {
+      if (!indoors) return false;
+      const s = barn.insideScale;
+      const across = Math.abs(x - barn.x) / s;
+      if (across > 143 && across < 285 && y > horizon - 76 * s && y < horizon + 7 * s) return true;
+      const spot = byBales();
+      return Math.abs(x - spot.x) < Math.max(26, 38 * cow.s) && y > spot.y - Math.max(48, 48 * cow.s) && y < spot.y + 8 * cow.s;
+    }
+
+    // Anywhere on the cow will do, or on its window.
+    function onCow(x, y) {
+      if (!canEat()) return false;
+      if (indoors) return Math.hypot((x - cow.x) / (124 * cow.s), (y - cow.y) / (90 * cow.s)) <= 1;
+      const spot = windowAt(cow.stall);
+      return Math.abs(x - spot.x) <= Math.max(36, 62 * barn.sx) && Math.abs(y - spot.y) <= Math.max(36, 84 * barn.sy);
+    }
+
+    function putHay(mode, more = {}) {
+      Object.assign(hay, { mode, id: null, start: kit.clock }, more);
+    }
+
+    // From the bales inside, or down from the loft to its window.
+    function toss(from) {
+      if (!canEat() || hay.mode === "held" || hay.mode === "tossed") return;
+      sound.rustle();
+      if (kit.reducedMotion()) eat();
+      else putHay("tossed", { from });
+    }
+
+    function eat() {
+      putHay("ready");
+      cow.hay = BITES;
+      cow.biteAt = kit.clock + BITE_GAP * 0.7;
+      hungry = false;
+      offerHay();
+      kit.note("hay");
+    }
+
+    function stopHay() {
+      putHay("ready");
+      cow.hay = 0;
+    }
+
+    function feedCow() {
+      const age = kit.clock - hay.start;
+      if (hay.mode === "tossed" && age >= TOSS) {
+        if (canEat()) eat();
+        else putHay("ready");
+      } else if (hay.mode === "back" && age >= 0.25) putHay("ready");
+      if (!cow.hay || kit.clock < cow.biteAt) return;
+      cow.hay -= 1;
+      cow.biteAt = kit.clock + BITE_GAP;
+      sound.munch();
+      const spot = mouth();
+      for (const side of [-1, 0.2, 1]) {
+        kit.float("barn-straw", spot.x + side * 22 * spot.s, spot.y + 12 * spot.s,
+          { size: 11 * spot.s, drift: side * 16 * spot.s, rise: -38 * spot.s, ms: 560 });
+      }
+      if (cow.hay) return;
+      call("cow");
+      burst(spot, "pet-heart", 3, -50);
+      kit.note("hay eaten");
+    }
+
+    function renderHay(reduced) {
+      const ready = hay.mode === "ready";
+      armful.show(!ready || indoors);
+      if (ready && !indoors) return;
+      const s = indoors ? cow.s : barn.sy;
+      armful.draw(q(s, 500), (c) => {
+        c.scale(s, s);
+        BarnArt.hay(c);
+      });
+      const home = byBales();
+      let { x, y } = ready ? home : hay;
+      if (hay.mode === "tossed" && cow.stall !== null) {
+        const t = clamp((kit.clock - hay.start) / TOSS, 0, 1);
+        const to = mouth();
+        x = lerp(hay.from.x, to.x, t);
+        y = lerp(hay.from.y, to.y + 24 * s, t) - Math.sin(t * Math.PI) * 52 * s;
+      } else if (hay.mode === "back") {
+        const t = reduced ? 1 : smooth((kit.clock - hay.start) / 0.25);
+        x = lerp(hay.x, home.x, t);
+        y = lerp(hay.y, home.y, t);
+      }
+      armful.place(x, y, ready ? 1 : 5);
+    }
+
     function grab(id, x, y, hit) {
+      if (hit.id === "hay") {
+        if (hay.mode === "held" || hay.mode === "tossed") return false;
+        sound.rustle();
+        putHay("held", { id });
+        carry(id, x, y);
+        return true;
+      }
       const a = hit.animal;
       if (!a || song.active || a.hand || a.stall !== hit.stall) return false;
       // A sideways rub shears the fleece. Even a shallow diagonal up to
@@ -224,11 +365,18 @@ const Barn = (() => {
         a.trip = null;
         a.splashed = true;
         a.start = -10;
+        if (a === cow) stopHay();
       }
       return true;
     }
 
     function carry(id, x, y) {
+      if (hay.id === id) {
+        const s = cow.s;
+        hay.x = clamp(x, 38 * s, kit.width - 38 * s);
+        hay.y = clamp(y + 14 * s, 50 * s, kit.height - 6 * s);
+        return;
+      }
       const a = animals.find((one) => one.hand?.id === id);
       if (!a) return;
       const hand = a.hand;
@@ -245,6 +393,12 @@ const Barn = (() => {
     }
 
     function drop(id, x, y, vx, vy, lifted) {
+      if (hay.id === id) {
+        if (lifted && onCow(x, y)) eat();
+        // (The bales are only there inside.)
+        else putHay(indoors ? "back" : "ready");
+        return;
+      }
       const a = animals.find((one) => one.hand?.id === id);
       if (!a) return;
       const hand = a.hand;
@@ -383,6 +537,7 @@ const Barn = (() => {
         shorn.clear();
         kit.note("regrow");
       }
+      feedCow();
       for (const a of animals) {
         if (a.trip && clock >= a.arrived) a.trip = null;
         if (a.splashed || clock - a.start < 0.38) continue;
@@ -407,15 +562,18 @@ const Barn = (() => {
       const baby = a.kind === "piglet";
       const sway = reduced ? 0 : Math.sin(a.phase + kit.clock * 2.7);
       const blinking = (kit.clock + a.phase) % 4.1 < 0.14;
+      // The cow chews its hay, and opens up for some held out to it.
+      const chew = a.hay && !reduced ? Math.sin(kit.clock * 13) : 0;
+      const wanting = a === cow && hay.mode === "held" && !a.hay && onCow(hay.x, hay.y - 14 * a.s);
       if (a.kind === "sheep" && (!settled || indoors)) clipper.show(false);
       if (!indoors && a.stall !== null && !held && !a.trip) {
         const { x, y, s } = windowAt(a.stall);
         const rise = reduced ? 1 : easeOut((kit.clock - a.arrived) / 0.21);
-        const mouth = kit.clock - a.arrived < 0.46;
-        const quick = ["peek", blinking, mouth, a.dirty].join("/");
-        a.sprite.draw([quick, q(rise, 12), q(sway, 3)].join("/"), (c) => {
+        const mouth = !a.hay && (wanting || kit.clock - a.arrived < 0.46);
+        const quick = ["peek", blinking, mouth, a.dirty, a.hay].join("/");
+        a.sprite.draw([quick, q(rise, 12), q(sway, 3), q(chew, 2)].join("/"), (c) => {
           c.scale(s, s);
-          BarnArt.peek(c, { kind: a.kind, baby, dirty: a.dirty, blink: blinking, mouth, sway }, rise);
+          BarnArt.peek(c, { kind: a.kind, baby, dirty: a.dirty, blink: blinking, mouth, sway, chew, hay: a.hay }, rise);
         }, MOTION_GAP, quick);
         a.sprite.place(x, y, 2);
         return;
@@ -435,12 +593,12 @@ const Barn = (() => {
       const swing = reduced ? 0 : Math.sin(age * 20) * Math.max(0, 1 - age / 1.1);
       const tilt = reduced ? 0 : dip * (a.kind === "duck" ? 1.27 : 0.23) - hop * 0.12;
       const blink = dip > 0.3 || blinking;
-      const mouth = age < 0.7 && age % 0.34 < 0.22;
-      const quick = [settled, indoors, blink, mouth, a.dirty, a.egg, a.milk, a.kind === "sheep" ? shorn.size : 0].join("/");
-      const key = [quick, q(s, 500), q(sway, 4), q(hop, 20), q(dip, 20), q(swing, 9)].join("/");
+      const mouth = !a.hay && (wanting || (age < 0.7 && age % 0.34 < 0.22));
+      const quick = [settled, indoors, blink, mouth, a.dirty, a.egg, a.milk, a.hay, a.kind === "sheep" ? shorn.size : 0].join("/");
+      const key = [quick, q(s, 500), q(sway, 4), q(hop, 20), q(dip, 20), q(swing, 9), q(chew, 2)].join("/");
       a.sprite.draw(key, (c) => {
         c.scale(baby ? -s : s, s);
-        BarnArt.animal(c, { ...a, farm: settled, indoors, baby, shorn, hop, dip, tilt, swing, sway, blink, mouth });
+        BarnArt.animal(c, { ...a, farm: settled, indoors, baby, shorn, hop, dip, tilt, swing, sway, blink, mouth, chew });
       }, MOTION_GAP, quick);
       a.sprite.place(x, y, held ? 5 : a.trip ? 4 : 2);
       if (a.kind === "sheep" && settled && !indoors) {
@@ -459,6 +617,7 @@ const Barn = (() => {
     function hit(x, y) {
       if (song.active) return song.hit(x, y);
       const target = (a) => ({ id: a.kind, animal: a, x, y, stall: a.stall, carry: true });
+      if (onHay(x, y)) return { id: "hay", x, y, carry: true };
       if (atBarn(x, y)) {
         if (indoors) return { id: "barn" };
         const occupant = animals.find((a) => a.stall !== null &&
@@ -484,6 +643,7 @@ const Barn = (() => {
         song.start(favorite);
         showSong(true);
       } else if (name === "rain" && !song.active) rain();
+      else if (name === "hay") toss(indoors ? byBales() : { x: barn.x, y: barn.y - 74 * barn.sy });
       else if (name === "done") song.stop();
       else if (name === "next") song.next();
     }
@@ -493,6 +653,7 @@ const Barn = (() => {
       rainEnds = 0;
       open = openUntil = 0;
       tool = null;
+      stopHay();
       for (const a of animals) {
         a.trip = a.hand = null;
         a.splashed = true;
@@ -505,6 +666,7 @@ const Barn = (() => {
     // Give small wobbles the same tolerance as the existing animal taps.
     return PetKit.board({ ...options, dragSlop: options.touchLimits.maxDistance }, {
       build, layout, update, hit, action, sleep, grab, carry, drop,
+      wake: () => offerHay(),
       paint(c, w, h) {
         if (song.active) song.paint(c, w, h);
         else if (indoors) BarnArt.inside(c, w, h, animals, horizon, barn.insideScale, barn.tree);
@@ -532,10 +694,12 @@ const Barn = (() => {
           building.place(barn.x, barn.y, 1);
         }
         for (const a of animals) renderAnimal(a, kit.reducedMotion());
+        renderHay(kit.reducedMotion());
       },
       tap(x, y, target) {
         if (song.active) song.tap(target);
         else if (target?.id === "barn") invite(x);
+        else if (target?.id === "hay") toss({ x, y: y + 14 * cow.s });
         else if (target?.animal && target.stall === target.animal.stall) play(target.animal, x, y);
       },
       debug: () => ({
@@ -544,6 +708,7 @@ const Barn = (() => {
           kind, ...(stall === null || indoors ? { x, y, s } : windowAt(stall)), dirty, milk, egg, chick,
           stall, held: hand?.mode === "carry", traveling: Boolean(trip),
         })),
+        hay: { mode: hay.mode, ...(hay.mode === "held" || !barn ? { x: hay.x, y: hay.y } : byBales()), left: cow.hay, hungry, mouth: cow.stall === null ? null : mouth() },
         shorn: shorn.size, song: song.debug(), raining: rainEnds > kit.clock,
       }),
     });

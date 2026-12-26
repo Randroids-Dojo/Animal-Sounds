@@ -262,7 +262,7 @@ const PetKit = (() => {
     const log = [];
     // Notes ever made, so checks can find the ones since a moment.
     let notes = 0;
-    // Snow, Santa, and the trees' lights and presents (festive.js).
+    // Snow, and at Christmas Santa and the trees' lights and presents (festive.js).
     const festive = Festive.dress(root, {
       after: backdrop,
       busy: () => screen.classList.contains("pet-game-on") || Boolean(options.talking?.()) || Boolean(spec.quiet?.()),

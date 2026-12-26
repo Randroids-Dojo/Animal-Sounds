@@ -1453,7 +1453,7 @@ const Puppy = (() => {
     ctx.stroke();
     ctx.fillStyle = "rgba(255, 255, 255, 0.07)";
     const stripe = Math.max(40, W * 0.14);
-    if (Festive.ON) Festive.drifts(ctx, W, hz, H);
+    if (Festive.SNOW) Festive.drifts(ctx, W, hz, H);
     else for (let x = -H; x < W + H; x += stripe * 2) {
       ctx.beginPath();
       ctx.moveTo(x, H);
@@ -1477,12 +1477,14 @@ const Puppy = (() => {
       ctx.lineTo(x + size, y - size * 0.9);
       ctx.stroke();
     }
-    // Flowers along the fence, or Christmas: snow and lights on the fence,
+    // Flowers along the fence, or snow on it. At Christmas lights on it too,
     // a tree with presents, and candy canes.
-    if (Festive.ON) {
+    if (Festive.SNOW) {
       for (let x = -board * 0.3; x < W + board; x += board + gap) {
         Festive.cap(ctx, [[x - board * 0.04, fenceTop + board * 0.42], [x + board / 2, fenceTop], [x + board * 1.04, fenceTop + board * 0.42]], board * 0.2, line * 0.7);
       }
+    }
+    if (Festive.CHRISTMAS) {
       const span = Math.max(130, W / Math.max(2, Math.round(W / 260)));
       for (let x = 0; x < W; x += span) {
         const y = fenceTop + (hz - fenceTop) * 0.3;
@@ -1493,7 +1495,7 @@ const Puppy = (() => {
       for (const side of [-1, 1]) Festive.candyCane(ctx, geo.house.x + side * geo.house.width * 0.62, geo.house.y + cane * 0.12, cane, side * 0.08);
     }
     const petals = ["#FFD7DB", "#FFFFFF", "#E3DCFA", "#FFE6A7"];
-    for (let index = 0; index < 9 && !Festive.ON; index += 1) {
+    for (let index = 0; index < 9 && !Festive.SNOW; index += 1) {
       const x = (index + 0.3 + rng() * 0.4) * (W / 9);
       const y = hz + 6 + rng() * Math.min(26, L * 0.12);
       const r = Math.max(3.5, L * 0.022);
@@ -1544,14 +1546,12 @@ const Puppy = (() => {
     ctx.lineTo(hx + hw * 0.5, hy - hh + hw * 0.06);
     ctx.closePath();
     ink(ctx, "#F0B27A", line);
-    if (Festive.ON) {
-      const eaves = hy - hh + hw * 0.02;
-      const bulb = clamp(hw * 0.03, 3.5, 7);
-      Festive.lights(ctx, hx - hw * 0.5, eaves + hw * 0.05, hx, hy - hh - hw * 0.3, -hw * 0.01, hw * 0.13, bulb);
-      Festive.lights(ctx, hx, hy - hh - hw * 0.3, hx + hw * 0.5, eaves + hw * 0.05, -hw * 0.01, hw * 0.13, bulb, 2);
-      Festive.cap(ctx, [[hx - hw * HOUSE_EAVES, eaves - hw * 0.02], [hx, hy - hw * HOUSE_PEAK], [hx + hw * HOUSE_EAVES, eaves - hw * 0.02]], hw * 0.075, line);
-      Festive.wreath(ctx, hx, hy - hh - hw * 0.07, hw * 0.12, line);
-    }
+    const eaves = hy - hh + hw * 0.02;
+    const bulb = clamp(hw * 0.03, 3.5, 7);
+    Festive.lights(ctx, hx - hw * 0.5, eaves + hw * 0.05, hx, hy - hh - hw * 0.3, -hw * 0.01, hw * 0.13, bulb);
+    Festive.lights(ctx, hx, hy - hh - hw * 0.3, hx + hw * 0.5, eaves + hw * 0.05, -hw * 0.01, hw * 0.13, bulb, 2);
+    if (Festive.SNOW) Festive.cap(ctx, [[hx - hw * HOUSE_EAVES, eaves - hw * 0.02], [hx, hy - hw * HOUSE_PEAK], [hx + hw * HOUSE_EAVES, eaves - hw * 0.02]], hw * 0.075, line);
+    Festive.wreath(ctx, hx, hy - hh - hw * 0.07, hw * 0.12, line);
   }
 
   // options as for PetKit.board, plus sound: { yip, bark, pant, whine,

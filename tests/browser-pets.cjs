@@ -67,6 +67,11 @@
 //   and all five bites of cat food stay inside the bowl.
 // - barn: both pigs, shearing, the other animals and a rain shower
 // - stalls: carry or invite the animals in, look inside, let one or all out
+// - hay: the Hay button is there only while the cow is in the barn, and the
+//   stage keeps its size on every screen; hay tossed to its window, or inside
+//   dragged or tapped from the bales, is eaten in five bites with a munch
+//   each, a moo and hearts; a miss or a lost touch goes back to the bales, a
+//   second finger gets none, and letting the cow out or singing ends the meal.
 // - song: sustained notes, word timing, verse choice, interruption and replay
 // - horse-fit: clean a full stall and ride a grown horse on small screens
 //   and the kiosk, turning the screen mid-ride.
@@ -111,7 +116,11 @@
 //   away.
 // - hose-fit: Feed, Hose and Bath fit every screen, and the water reaches
 //   every part of the stage with nothing cut off.
-// - festive: snow falls in all six tabs and every one has a lit Christmas tree;
+// - winter: as the app is now, with SNOW on and CHRISTMAS off (festive.js):
+//   it snows in all six tabs, and there is no Santa, tree, light, hat, present
+//   or stocking in any, nor are his picture and bells ever asked for.
+// - festive (with CHRISTMAS switched on, as gifts is):
+//   snow falls in all six tabs and every one has a lit Christmas tree;
 //   Santa flies by on his own, ringing, and his greeting can be read in full
 //   on every screen; touches go through him to the pets; he waits for a game
 //   or the song and leaves when one starts; leaving the tab stops the snow,
@@ -137,7 +146,7 @@
 //   a leaf and eating it) still move every frame, but are drawn about twenty times a
 //   second at most; with that limit taken out, the same scenes must break
 //   the check.
-// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,horse-sleep,trail,layers,barn,stalls,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,festive,gifts,fingers,life,recordings,paint runs some
+// ONLY=layout,puppy,doghouse,turtle,swim,frog,kittens,yarn,leaps,horse,horse-fit,horse-sleep,trail,layers,barn,stalls,hay,song,care,games,bones,bone-spots,bowl,markings,hose,hose-fit,winter,festive,gifts,fingers,life,recordings,paint runs some
 // parts; the art checks run inside the others.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
 const assert = require("node:assert/strict");
@@ -300,6 +309,17 @@ async function openPets(browser, viewport = TABLET, pet = "puppy", setup = null)
     assert.equal(cut, null, `nothing cut off: ${cut}`);
   };
   return { context, page, errors, press, shift, lift, glide, line, tap, tapButton, debug, until, sounds, clearSounds, at, open, wake, assertArt, spoken, spySpeech };
+}
+
+// The app with Christmas switched on, so what is put away still works when it
+// comes out again.
+function openAtChristmas(browser, viewport, pet) {
+  return openPets(browser, viewport, pet, (context) => context.route("**/festive.js", async (route) => {
+    const response = await route.fetch();
+    const code = await response.text();
+    assert.match(code, /const CHRISTMAS = (true|false);/);
+    await route.fulfill({ response, body: code.replace("const CHRISTMAS = false;", "const CHRISTMAS = true;") });
+  }));
 }
 
 function center(rect) {
@@ -840,6 +860,179 @@ async function checkStalls(browser) {
     await t.context.close();
   }
   console.log("stalls: drag, tap, two hands, interrupted touch, song, rotation, indoor view, keyboard and return");
+}
+
+async function checkHay(browser) {
+  const HAY = '#barn-screen [data-pet-action="hay"]';
+  const cowOf = (v) => v.animals.find((a) => a.kind === "cow");
+  const openBarn = async (viewport) => {
+    const t = await openPets(browser, viewport, "barn");
+    const at = async (kind) => {
+      const v = await t.debug();
+      const { x, y } = kind === "door" ? v.barn : v.animals.find((a) => a.kind === kind);
+      return t.at(v, x, y);
+    };
+    const cowIn = async () => {
+      await t.tap(await at("cow"));
+      await t.tap(await at("door"));
+      return t.until("the cow is in the barn", (v) => cowOf(v).stall !== null && !cowOf(v).traveling);
+    };
+    const everyoneIn = async () => {
+      for (let i = 0; i < 6; i += 1) {
+        if ((await t.debug()).animals.every((a) => a.stall !== null)) break;
+        await t.page.evaluate(() => document.querySelector("#barn-screen .barn-door").click());
+        await wait(60);
+      }
+      return t.until("everyone is inside", (v) => v.barn.indoors);
+    };
+    const munches = async () => (await t.sounds()).filter((sound) => sound === "barn.munch").length;
+    const wanted = async () => (await t.debug()).wanted.includes("hay");
+    // The whole meal, from the hay reaching the cow.
+    const meal = async (label) => {
+      await t.until(`${label}: the cow takes the hay`, (v) => v.hay.left === 5);
+      await t.assertArt(`${label}: hay in its mouth`);
+      await t.until(`${label}: a few bites on`, (v) => v.hay.left === 2);
+      await t.assertArt(`${label}: a little hay left`);
+      const v = await t.until(`${label}: all eaten`, (v) => v.hay.left === 0);
+      assert.equal(v.log.at(-1), "hay eaten");
+      assert.equal(await munches(), 5, `${label}: a munch for each bite`);
+      assert.equal((await t.sounds()).filter((sound) => sound === "barn.call cow false").length, 1, `${label}: and a moo`);
+      assert.equal(await wanted(), false, `${label}: the button is still once it is fed`);
+      await t.clearSounds();
+    };
+    return { t, at, cowIn, everyoneIn, munches, wanted, meal };
+  };
+
+  const windows = async () => {
+    const { t, at, cowIn, munches, wanted, meal } = await openBarn(KIOSK);
+    assert.ok(await t.page.locator(HAY).isHidden(), "no hay for a cow in the yard");
+    await cowIn();
+    assert.ok(await t.page.locator(HAY).isVisible() && await wanted(), "the button comes, and breathes");
+    await t.clearSounds();
+    await t.tapButton(HAY);
+    await t.until("hay in the air", (v) => v.hay.mode === "tossed");
+    await t.assertArt("hay tossed from the loft");
+    // Pressed again on its way: still one armful.
+    await t.tapButton(HAY);
+    await meal("at the window");
+    // Let out in the middle of a meal, it stops eating.
+    await t.tapButton(HAY);
+    await t.until("eating again", (v) => v.hay.left === 4);
+    await t.tap(await at("cow"));
+    let v = await t.until("out it comes", (v) => cowOf(v).stall === null);
+    assert.equal(v.hay.left, 0);
+    assert.ok(await t.page.locator(HAY).isHidden(), "and the button goes");
+    const heard = await munches();
+    await wait(800);
+    assert.equal(await munches(), heard, "with no more munching");
+    // Let out with hay on its way.
+    await cowIn();
+    await t.tapButton(HAY);
+    await t.tap(await at("cow"));
+    await wait(900);
+    v = await t.debug();
+    assert.deepEqual([v.hay.mode, v.hay.left], ["ready", 0]);
+    // Another meal, by keyboard, and a song in the middle of it.
+    await cowIn();
+    await t.page.locator(HAY).press("Enter");
+    await t.until("fed by keyboard", (v) => v.hay.left > 0);
+    await t.tapButton('#barn-screen [data-pet-action="song"]');
+    await t.until("singing", (v) => v.song);
+    assert.ok(await t.page.locator(HAY).isHidden(), "no hay in the band");
+    await t.tapButton('#barn-screen [data-pet-action="done"]');
+    v = await t.until("back in the yard", (v) => !v.song);
+    assert.equal(v.hay.left, 0);
+    assert.ok(await t.page.locator(HAY).isVisible(), "and hay again after it");
+    // Left hungry for another tab, it is hungry on return.
+    await t.tap(await at("cow"));
+    await cowIn();
+    await t.open("horse");
+    await t.open("barn");
+    assert.ok(await wanted());
+    // With reduced motion it is fed at once.
+    await t.page.emulateMedia({ reducedMotion: "reduce" });
+    await t.tapButton(HAY);
+    const { mode } = (await t.until("fed", (v) => v.hay.left > 0 || v.hay.mode === "tossed")).hay;
+    assert.equal(mode, "ready", "with nothing flying");
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  const inside = async (viewport) => {
+    const { t, everyoneIn, meal } = await openBarn(viewport);
+    let v = await everyoneIn();
+    const label = viewport.label;
+    const heap = () => t.at(v, v.hay.x, v.hay.y - 14 * cowOf(v).s);
+    const bales = () => t.at(v, v.barn.x + 178 * v.barn.insideScale, v.barn.y + 70 * v.barn.sy - 14 * v.barn.insideScale);
+    const cow = () => t.at(v, cowOf(v).x, cowOf(v).y);
+    const drag = async (id, from, to) => {
+      await t.press(id, from);
+      await t.glide(id, t.line(from, to, 8));
+    };
+    await t.assertArt(`${label}: hay by the bales`);
+    await t.clearSounds();
+    // The loose hay, and then some off the bales across the barn.
+    for (const [name, from] of [["the heap", heap()], ["a bale", bales()]]) {
+      await drag(1, from, cow());
+      const held = await t.debug();
+      assert.deepEqual([held.hay.mode, held.hay.left], ["held", 0], `${label}: ${name} is held`);
+      await t.assertArt(`${label}: hay held out to the cow`);
+      // A second finger finds no more to take.
+      await t.press(2, heap());
+      await t.glide(2, t.line(heap(), t.at(v, v.width / 2, v.height * 0.9), 5));
+      await t.lift(2);
+      assert.equal((await t.debug()).hay.mode, "held");
+      await t.lift(1);
+      await meal(`${label}, ${name}`);
+      v = await t.debug();
+      assert.ok(v.barn.indoors && v.hay.mode === "ready", `${label}: more hay is ready`);
+    }
+    // A tap on the hay sends it over.
+    await t.tap(heap());
+    await meal(`${label}, tapped`);
+    // Let go of somewhere else, or lost over the cow: back to the bales.
+    await drag(1, heap(), t.at(v, v.width / 2, v.height * 0.94));
+    await t.lift(1);
+    await wait(500);
+    v = await t.debug();
+    assert.deepEqual([v.hay.mode, v.hay.left], ["ready", 0], `${label}: a miss goes back`);
+    await drag(1, heap(), cow());
+    await t.page.evaluate(() => showIdleDim());
+    await t.lift(1);
+    await t.wake();
+    await wait(300);
+    v = await t.debug();
+    assert.deepEqual([v.hay.mode, v.hay.left, v.barn.indoors], ["ready", 0, true], `${label}: a lost touch feeds no one`);
+    // The animals and the way out keep their own touches.
+    await t.tap(cow());
+    await t.until("the cow goes out", (v) => cowOf(v).stall === null && !v.barn.indoors);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+
+  // The button comes without moving the stage, and fits.
+  const fits = async (viewport) => {
+    const { t, cowIn } = await openBarn(viewport);
+    const stage = () => t.page.locator("#barn-screen .pet-stage").boundingBox();
+    const before = await stage();
+    await cowIn();
+    // (Settled: it rises into place.)
+    await wait(500);
+    assert.deepEqual(await stage(), before, `${viewport.label}: the stage stays as it was`);
+    const boxes = await t.page.locator("#barn-screen .pet-button:not([hidden])").evaluateAll((all) => all.map((one) => {
+      const { left, top, right, bottom } = one.getBoundingClientRect();
+      return { left, top, right, bottom, over: one.scrollWidth > one.clientWidth + 1 || one.scrollHeight > one.clientHeight + 1 };
+    }));
+    assert.equal(boxes.length, 3);
+    for (const box of boxes) {
+      assert.ok(!box.over && box.left >= BAND - 1 && box.right <= viewport.width - BAND + 1 && box.top >= 0 && box.bottom <= viewport.height - BAND + 1, `${viewport.label}: a button fits ${JSON.stringify(box)}`);
+    }
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+  };
+  await Promise.all([windows(), ...[KIOSK, VIEWPORTS[1], VIEWPORTS[4], VIEWPORTS[6]].map(inside)]);
+  await Promise.all([KIOSK, ...VIEWPORTS].map(fits));
+  console.log("hay: tossed to the window, dragged and tapped inside, missed, lost, two hands, let out, song, keyboard, reduced motion and every screen");
 }
 
 async function checkSong(browser) {
@@ -3055,6 +3248,56 @@ async function checkHose(browser) {
   console.log("hose: dirt drawn a little at a time and from running; the hose sprays where a finger is, at once; the puppy leaps through the water and is washed clean, then shakes; squirts, two fingers, palms, paint, put away by itself and by the other buttons and dimming");
 }
 
+async function checkWinter(browser) {
+  const asked = [];
+  const t = await openPets(browser, TABLET, "puppy", (context) => { context.on("request", (request) => asked.push(request.url())); });
+  // The painters: snow is drawn, and nothing of Christmas.
+  const inked = await t.page.evaluate(() => {
+    const drawn = (paint) => {
+      const c = Object.assign(document.createElement("canvas"), { width: 200, height: 200 }).getContext("2d");
+      paint(c);
+      return c.getImageData(0, 0, 200, 200).data.some(Boolean);
+    };
+    return {
+      snow: [(c) => Festive.snowman(c, 100, 180, 150), (c) => Festive.cap(c, [[20, 100], [180, 100]], 14), (c) => Festive.drifts(c, 200, 20, 200)].map(drawn),
+      christmas: [
+        (c) => Festive.tree(c, 100, 180, 150), (c) => Festive.lights(c, 10, 50, 190, 50, 10, 30, 7), (c) => Festive.wreath(c, 100, 100, 50),
+        (c) => Festive.bow(c, 100, 100, 40, 2), (c) => Festive.candyCane(c, 100, 180, 100), (c) => Festive.hat(c, 100, 100, 80),
+      ].map(drawn),
+    };
+  });
+  assert.deepEqual(inked, { snow: [true, true, true], christmas: [false, false, false, false, false, false] });
+  for (const name of ["fish", "puppy", "turtle", "kittens", "horse", "barn"]) {
+    if (await t.page.evaluate(() => document.body.dataset.page) !== name) await t.page.locator(`[data-page-target="${name}"]`).tap();
+    await t.page.waitForFunction((name) => (name === "fish" ? fishTank : petBoards[name]).active !== false && document.body.dataset.page === name, name);
+    const look = () => t.page.evaluate((name) => {
+      const screen = document.getElementById(`${name}-screen`);
+      const { festive } = name === "fish" ? fishTank : petBoards[name];
+      festive.visit();
+      const sheets = [...screen.querySelectorAll(".festive-snow > i")];
+      return {
+        falling: sheets.map((one) => one.getAnimations().every((animation) => animation.playState === "running")),
+        at: sheets.map((one) => new DOMMatrix(getComputedStyle(one).transform).f),
+        area: screen.querySelector(".festive-snow").getBoundingClientRect().toJSON(),
+        christmas: screen.querySelectorAll(".santa, .tree-lights, .gift, .stocking, .toy").length,
+        flying: festive.debug().flying, gifts: festive.debug().gifts.length,
+      };
+    }, name);
+    const before = await look();
+    await wait(300);
+    const after = await look();
+    assert.deepEqual(before.falling, [true, true], `${name}: it snows`);
+    assert.ok(after.at.every((y, k) => y !== before.at[k]), `${name}: the flakes fall`);
+    assert.ok(before.area.width > 60 && before.area.height > 60, `${name}: somewhere to see it`);
+    assert.deepEqual([after.christmas, after.flying, after.gifts], [0, false, 0], `${name}: nothing of Christmas`);
+  }
+  await t.page.waitForFunction(() => PET_CLIPS.every((name) => petClipBuffers.get(name)), null, { timeout: 8000 });
+  assert.deepEqual(asked.filter((url) => /santa|jingle/.test(url)), [], "Santa and his bells are not loaded");
+  assert.deepEqual(t.errors, []);
+  await t.context.close();
+  console.log("winter: snow in all six tabs, and nothing of Christmas");
+}
+
 async function checkFestive(browser) {
   const TABS = ["fish", ...PETS, "barn"];
   const go = async (t, name) => {
@@ -3078,7 +3321,7 @@ async function checkFestive(browser) {
   }, name);
 
   const inTurn = async () => {
-    const t = await openPets(browser, TABLET, "puppy");
+    const t = await openAtChristmas(browser, TABLET, "puppy");
     const started = Date.now();
     // Santa by himself, about eight seconds after the tab opened.
     await t.page.waitForFunction(() => petBoards.puppy.festive.debug().flying, null, { timeout: 11000 });
@@ -3115,7 +3358,7 @@ async function checkFestive(browser) {
   };
 
   const games = async () => {
-    const t = await openPets(browser, TABLET, "turtle");
+    const t = await openAtChristmas(browser, TABLET, "turtle");
     // A touch goes through him to what is under him.
     await onTab(t, "turtle", "visit");
     const under = await t.page.evaluate(() => {
@@ -3146,7 +3389,7 @@ async function checkFestive(browser) {
 
   // His first visit falls due in the middle of Bones: he comes after it.
   const waits = async () => {
-    const t = await openPets(browser, TABLET, "puppy");
+    const t = await openAtChristmas(browser, TABLET, "puppy");
     await wait(4000);
     await t.page.evaluate(() => petBoards.puppy.action("game"));
     await t.page.waitForFunction(() => {
@@ -3160,7 +3403,7 @@ async function checkFestive(browser) {
   };
 
   const still = async () => {
-    const t = await openPets(browser, TABLET, "puppy");
+    const t = await openAtChristmas(browser, TABLET, "puppy");
     await t.page.emulateMedia({ reducedMotion: "reduce" });
     const seen = await look(t, "puppy");
     assert.deepEqual([...seen.snow, ...seen.lights].flat(), [], "nothing falls or twinkles with reduced motion");
@@ -3179,7 +3422,7 @@ async function checkFestive(browser) {
   // On every screen each tree is big enough to see and all on the stage, and
   // his greeting is whole while he crosses the middle.
   const fits = async (viewport) => {
-    const t = await openPets(browser, viewport, "puppy");
+    const t = await openAtChristmas(browser, viewport, "puppy");
     for (const name of TABS) {
       await go(t, name);
       // (The lights' box is a little wider than the tree and its presents.)
@@ -3258,7 +3501,7 @@ async function checkGifts(browser) {
   };
 
   const everyOne = async (viewport) => {
-    const t = await openPets(browser, viewport, "puppy");
+    const t = await openAtChristmas(browser, viewport, "puppy");
     for (const scene of SCENES) {
       const label = `${viewport.label} ${scene}`;
       await go(t, scene);
@@ -3301,7 +3544,7 @@ async function checkGifts(browser) {
   };
 
   const again = async () => {
-    const t = await openPets(browser, TABLET, "horse");
+    const t = await openAtChristmas(browser, TABLET, "horse");
     const first = (await look(t, "horse")).gifts;
     await open(t, "horse", 0);
     await open(t, "horse", 2);
@@ -3356,7 +3599,7 @@ async function checkGifts(browser) {
 
   // The kittens' stockings: a treat peeks out of each until it is full again.
   const stockings = async () => {
-    const t = await openPets(browser, TABLET, "kittens");
+    const t = await openAtChristmas(browser, TABLET, "kittens");
     const first = (await look(t, "kittens")).gifts;
     await open(t, "kittens", 5);
     await t.page.waitForFunction(() => petBoards.kittens.festive.debug().gifts.every((gift) => !gift.popping));
@@ -3400,7 +3643,7 @@ async function checkGifts(browser) {
   };
 
   const touches = async () => {
-    const t = await openPets(browser, TABLET, "puppy");
+    const t = await openAtChristmas(browser, TABLET, "puppy");
     // Beside a present, but not on it, is near enough.
     let seen = await look(t, "puppy");
     const near = seen.gifts[3];
@@ -3439,7 +3682,7 @@ async function checkGifts(browser) {
   };
 
   const still = async () => {
-    const t = await openPets(browser, TABLET, "turtle");
+    const t = await openAtChristmas(browser, TABLET, "turtle");
     await t.page.emulateMedia({ reducedMotion: "reduce" });
     await open(t, "turtle", 0);
     await wait(500);
@@ -4121,6 +4364,7 @@ async function checkPoops(browser) {
     if (runs("layers")) await checkLayers(browser);
     if (runs("barn")) await checkBarn(browser);
     if (runs("stalls")) await checkStalls(browser);
+    if (runs("hay")) await checkHay(browser);
     if (runs("song")) await checkSong(browser);
     if (runs("horse-fit")) await checkHorseFit(browser);
     if (runs("puppy")) await checkPuppy(browser);
@@ -4140,6 +4384,7 @@ async function checkPoops(browser) {
     if (runs("kittens")) await checkKittens(browser);
     if (runs("yarn")) await checkYarn(browser);
     if (runs("leaps")) await checkLeaps(browser);
+    if (runs("winter")) await checkWinter(browser);
     if (runs("festive")) await checkFestive(browser);
     if (runs("gifts")) await checkGifts(browser);
     if (runs("fingers")) await checkFingers(browser);
